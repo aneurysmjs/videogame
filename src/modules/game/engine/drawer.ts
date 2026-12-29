@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Node } from 'three/webgpu';
+import { createTargetsKept } from '@/modules/game/engine/census';
 import { createGpuTimer, type GpuTimer } from '@/modules/game/engine/gpuTimer';
 import { classicSurroundings, type Surroundings } from '@/modules/game/engine/look';
 import { drawNodes } from '@/modules/game/engine/nodes';
@@ -149,6 +150,11 @@ export interface Drawer {
   ahead(scene: THREE.Scene): void;
   /** What the frame drew so far, and what is held on the GPU. */
   counts(): DrawnCounts;
+  /**
+   * What it draws into besides the canvas and the lights' shadow maps, as it stands now: the
+   * pipeline's squares, and the scope's square while the scope keeps it (`engine/census.ts`).
+   */
+  targets(): THREE.RenderTarget[];
   /** A timer of the GPU's own work, or `null` where there is none. Asked once it draws. */
   gpuTimer(): GpuTimer | null;
   /** Release the renderer and what it holds on the GPU. The canvas is the stage's to take away. */
@@ -265,6 +271,8 @@ export function classicDrawerOf(
 ): Drawer {
   const shadowDraws = countShadowDraws(renderer);
 
+  const handed = createTargetsKept();
+
   return {
     renderer,
     nodes: false,
@@ -286,10 +294,14 @@ export function classicDrawerOf(
       }
     },
 
-    lensTarget: (curved) =>
-      pipeline
+    lensTarget(curved) {
+      const lens: LensTarget = pipeline
         ? { ...pipeline.lensSquare(), encoded: false }
-        : { target: classicLensTarget(curved), encoded: curved },
+        : { target: classicLensTarget(curved), encoded: curved };
+      handed.keep(lens.target);
+
+      return lens;
+    },
 
     drawAgain(scene, camera) {
       if (pipeline) {
@@ -308,6 +320,7 @@ export function classicDrawerOf(
     },
 
     passes: () => pipeline?.running() ?? null,
+    targets: () => [...new Set([...handed.held(), ...(pipeline?.targets() ?? [])])],
 
     compile(scene, camera) {
       renderer.compile(scene, camera);

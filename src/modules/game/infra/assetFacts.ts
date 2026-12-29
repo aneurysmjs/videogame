@@ -18,8 +18,11 @@ import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import type { Manifest, ManifestEntry } from '@/modules/game/infra/assetManifest.schema';
 import type { ClipFacts, ModelInspection } from '@/modules/game/lib/assetChecks';
 import type { AssetFacts, AssetKind } from '@/modules/game/lib/budgets';
+import type { ModelUsers } from '@/modules/game/lib/gameModels';
+import type { LevelDress, SurfaceDefinition } from '@/modules/game/lib/surface';
 import { isQuantization, QUANTIZATION } from '../lib/quantization.ts';
 import { sameData, stableJson } from '../lib/stableJson.ts';
+import { modelVideoBytes } from '../lib/videoMemory.ts';
 
 /** Where the game's files are, from the repository's root. */
 export const ASSETS_DIR = 'src/modules/game/assets';
@@ -27,8 +30,10 @@ export const ASSETS_DIR = 'src/modules/game/assets';
 /**
  * Which budgets a file comes under, from its path under `assets/` (with `/`, whatever the
  * system), the way the game finds it (`infra/characterModels.ts`, `infra/propModels.ts`,
- * `infra/soundFiles.ts`, `infra/portraits.ts`);
- * `null` for one that is not shipped, as a README.
+ * `infra/surfaces.ts`, `infra/soundFiles.ts`, `infra/portraits.ts`);
+ * `null` for one that is not shipped, as a README. A surface's maps are held to a prop's
+ * budgets: they are a prop's maps on a square, and a new kind would be a new word in the
+ * manifest, which every player's first page reads.
  */
 export function assetKind(path: string): AssetKind | null {
   if (/^characters\/[^/]+\/animations\/[^/]+\.glb$/.test(path)) {
@@ -40,7 +45,7 @@ export function assetKind(path: string): AssetKind | null {
   if (/^characters\/[^/]+\/model\.glb$/.test(path)) {
     return 'enemy';
   }
-  if (/^props\/[^/]+\.glb$/.test(path)) {
+  if (/^(props|surfaces)\/[^/]+\.glb$/.test(path)) {
     return 'prop';
   }
   if (/^weapons\/[^/]+\.glb$/.test(path)) {
@@ -216,28 +221,41 @@ export async function inspectModel(bytes: Uint8Array): Promise<ModelInspection> 
 export interface ModelFacts {
   triangles: number;
   textureSide: number;
+  /** The video memory one copy of it takes, in bytes (`modelVideoBytes`). */
+  video: number;
 }
 
-/** A model's triangles, and the longest side of its largest texture (0 with none). */
+/**
+ * A model's triangles, the longest side of its largest texture (0 with none), and the video
+ * memory one copy takes: the same sum over the same facts as its manifest entry's inspection
+ * gives (`inspectModel`), so the workbench shows what `pnpm assets` prints.
+ */
 export async function readModel(bytes: Uint8Array): Promise<ModelFacts> {
   const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
   const root = (await io.readBinary(bytes)).getRoot();
   let triangles = 0;
+  let vertices = 0;
 
   for (const mesh of root.listMeshes()) {
     for (const primitive of mesh.listPrimitives()) {
       // Only plain triangle lists: what Meshy and gltf-transform write.
-      if (primitive.getMode() === 4) {
-        const corners =
-          primitive.getIndices()?.getCount() ?? primitive.getAttribute('POSITION')?.getCount() ?? 0;
-        triangles += corners / 3;
+      const position = primitive.getAttribute('POSITION');
+      if (primitive.getMode() === TRIANGLES && position) {
+        triangles += (primitive.getIndices()?.getCount() ?? position.getCount()) / 3;
+        vertices += position.getCount();
       }
     }
   }
 
-  const sides = root.listTextures().map((texture) => Math.max(0, ...(texture.getSize() ?? [])));
+  const textureSides = root
+    .listTextures()
+    .map((texture) => Math.max(0, ...(texture.getSize() ?? [])));
 
-  return { triangles, textureSide: Math.max(0, ...sides) };
+  return {
+    triangles,
+    textureSide: Math.max(0, ...textureSides),
+    video: modelVideoBytes({ textureSides, vertices, triangles }),
+  };
 }
 
 function filesUnder(dir: string): string[] {
@@ -260,11 +278,54 @@ export async function readAssetFacts(dir: string = ASSETS_DIR): Promise<AssetFac
     }
 
     const bytes = readFileSync(file);
-    const model = path.endsWith('.glb') ? await readModel(bytes) : { triangles: 0, textureSide: 0 };
+    const model = path.endsWith('.glb')
+      ? await readModel(bytes)
+      : { triangles: 0, textureSide: 0, video: 0 };
     facts.push({ path, kind, bytes: bytes.length, ...model });
   }
 
   return facts;
+}
+
+/** Where the game's definitions are, from the repository's root. */
+export const CONTENT_DIR = 'src/modules/game/content';
+
+/** Every definition in `folder` of `dir`, in order of file, as it is on disk. */
+function definitionsIn<T>(dir: string, folder: string): T[] {
+  const under = join(dir, folder);
+
+  return existsSync(under)
+    ? readdirSync(under)
+        .filter((file) => file.endsWith('.json'))
+        .sort()
+        .map((file) => JSON.parse(readFileSync(join(under, file), 'utf8')) as T)
+    : [];
+}
+
+/**
+ * What of the definitions in `dir` (`CONTENT_DIR` by default) says which models a game holds
+ * (`gameModels`, `lib/gameModels.ts`), read as they are on disk: for `pnpm assets`, which runs
+ * with no bundler to gather them. Unchecked: the tests check the definitions. What each level
+ * wears is read from `surfaces/` and `dress/` (`wornByLevel`, `lib/surface.ts`, written out here:
+ * that file imports through `@/`, which Node cannot resolve).
+ */
+export function readModelUsers(dir: string = CONTENT_DIR): ModelUsers {
+  const surfaces = definitionsIn<SurfaceDefinition>(dir, 'surfaces');
+  const worn = definitionsIn<LevelDress>(dir, 'dress').map(({ level, floor, blocks }) => {
+    const named = new Set([floor, ...Object.values(blocks)]);
+    const models = surfaces.filter(({ id }) => named.has(id)).map(({ model }) => model);
+
+    return [level, [...new Set(models)].sort()];
+  });
+
+  return {
+    characters: definitionsIn(dir, 'characters'),
+    enemies: definitionsIn(dir, 'enemies'),
+    weapons: definitionsIn(dir, 'weapons'),
+    props: definitionsIn(dir, 'props'),
+    levels: definitionsIn(dir, 'levels'),
+    worn: Object.fromEntries(worn),
+  };
 }
 
 /** The manifest's file, under `assets/`. */
@@ -276,8 +337,11 @@ export interface Provenance {
   licence: string | null;
 }
 
-/** The folders under `assets/` whose models have entries: the characters', props' and weapons'. */
-const MODEL_FOLDERS = ['characters', 'props', 'weapons'];
+/**
+ * The folders under `assets/` whose models have entries: the characters', props', weapons' and
+ * surfaces'.
+ */
+const MODEL_FOLDERS = ['characters', 'props', 'surfaces', 'weapons'];
 
 /** Every model file under `dir` (`assets/`), by its path under it: what has an entry. */
 export function modelFiles(dir: string = ASSETS_DIR): string[] {

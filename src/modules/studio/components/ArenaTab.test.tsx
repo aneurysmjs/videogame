@@ -46,6 +46,13 @@ vi.mock('@/modules/game/engine/createGame', () => ({
       setOverlay: vi.fn<Game['setOverlay']>(),
       drawnBy: vi.fn<Game['drawnBy']>(() => ({ renderer: 'WebGLRenderer', backend: 'WebGL 2' })),
       passes: vi.fn<Game['passes']>(() => null),
+      held: vi.fn<Game['held']>(() => ({
+        maps: { count: 0, bytes: 0 },
+        targets: { count: 0, bytes: 0 },
+        meshes: { count: 0, bytes: 0 },
+        bytes: 0,
+        shared: true,
+      })),
       pixelRatio: vi.fn<Game['pixelRatio']>(() => 1),
       lighting: vi.fn<Game['lighting']>(() => lightingOf(QUALITIES.medium, false)),
       play: vi.fn<Game['play']>(),

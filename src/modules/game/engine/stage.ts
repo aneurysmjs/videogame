@@ -7,7 +7,7 @@ import {
   type MakeDrawer,
 } from '@/modules/game/engine/drawer';
 import { createPicture, SKY } from '@/modules/game/engine/look';
-import { createWorld, type DrawnLevel, type World } from '@/modules/game/engine/world';
+import { createWorld, type DrawnLevel, type World, type Worn } from '@/modules/game/engine/world';
 import type { AssetStore } from '@/modules/game/infra/assetStore';
 import type { PropModels } from '@/modules/game/infra/propModels';
 import type { PropDefinition } from '@/modules/game/lib/content';
@@ -24,6 +24,8 @@ export interface CreateStageParams {
   models: PropModels;
   /** Where the props' files come from, counted by the loading bar. */
   store: AssetStore;
+  /** What the level wears (`lib/surface.ts`): nothing unless given. */
+  worn?: Worn;
   /**
    * How much of the picture it is drawn with (`lib/quality.ts`): its render scale, whether the
    * sun casts shadows and from what map, whether today's renderer is kept whatever is given, and
@@ -97,6 +99,7 @@ export function createStage(
     props,
     models,
     store,
+    worn,
     quality,
     look,
     drawer: makeDrawer = classicDrawer,
@@ -130,7 +133,13 @@ export function createStage(
   // three.js's new renderer keeps the shadows a game always had, whatever the tier asks. A tier
   // with none still has the sun set up as ever: nothing is drawn from it.
   const { sun } = lightingOf(quality, drawer.nodes);
-  const world: World = createWorld(level, { props, models, store, sun: sun ?? undefined });
+  const world: World = createWorld(level, {
+    props,
+    models,
+    store,
+    sun: sun ?? undefined,
+    worn,
+  });
   scene.add(world.root);
   const picture = createPicture({
     renderer,

@@ -8,10 +8,12 @@ import type { AssetStore } from '@/modules/game/infra/assetStore';
 import { type CharacterModel, characterModel } from '@/modules/game/infra/characterModels';
 import { propModelUrl, weaponModelUrl } from '@/modules/game/infra/propModels';
 import { SOUND_FILES } from '@/modules/game/infra/soundFiles';
+import { surfaceModelUrl } from '@/modules/game/infra/surfaces';
 import type { AssetProblem, ProblemLevel } from '@/modules/game/lib/assetChecks';
 import { BUDGETS, type Budgets, MB } from '@/modules/game/lib/budgets';
 import { clipLabel } from '@/modules/game/lib/character';
 import type { Content } from '@/modules/game/lib/content';
+import type { Dressing } from '@/modules/game/lib/surface';
 import { ModelPreview } from '@/modules/studio/components/ModelPreview';
 import {
   type StudioMessageKey,
@@ -24,10 +26,14 @@ import {
   countProblems,
   type FirstDownload,
   firstDownload,
+  type GameVideo,
+  gameVideo,
 } from '@/modules/studio/lib/assets';
 
 interface AssetsTabProps {
   content: Content;
+  /** The surfaces there are and what each level wears, as the workbench has them. */
+  dressing?: Dressing;
   store: AssetStore;
   /** The manifest and budgets to show (the shipped ones unless given: a test passes its own). */
   manifest?: Manifest;
@@ -90,6 +96,7 @@ function useSoundBytes(store: AssetStore, sounds: Record<string, string>): numbe
  */
 export const AssetsTab: FC<AssetsTabProps> = ({
   content,
+  dressing,
   store,
   manifest = MANIFEST,
   budgets = BUDGETS,
@@ -97,8 +104,12 @@ export const AssetsTab: FC<AssetsTabProps> = ({
 }) => {
   const { t } = useStudioTranslation();
   const rows = useMemo(
-    () => assetRows(manifest, { content, budgets }),
-    [manifest, content, budgets],
+    () => assetRows(manifest, { content, budgets, dressing }),
+    [manifest, content, budgets, dressing],
+  );
+  const video = useMemo(
+    () => gameVideo(rows, { content, budgets, dressing }),
+    [rows, content, budgets, dressing],
   );
   const [picked, setPicked] = useState<string | null>(rows[0]?.path ?? null);
   const row = rows.find(({ path }) => path === picked) ?? null;
@@ -108,6 +119,7 @@ export const AssetsTab: FC<AssetsTabProps> = ({
   return (
     <div className="flex h-full min-h-0 flex-col">
       <DownloadBar download={download} className="border-b px-4 py-3" />
+      <GameVideoLine video={video} content={content} className="border-b px-4 py-2" />
       <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[minmax(280px,2fr)_3fr]">
         <section
           aria-label={t('workbench.assets.files')}
@@ -127,7 +139,7 @@ export const AssetsTab: FC<AssetsTabProps> = ({
         </section>
         <section aria-label={t('workbench.assets.file')} className="min-h-0 overflow-y-auto">
           {row ? (
-            <FileDetail key={row.path} row={row} store={store} />
+            <FileDetail key={row.path} row={row} store={store} budgets={budgets} />
           ) : (
             <p className="p-6 text-sm text-muted-foreground">{t('workbench.assets.no_files')}</p>
           )}
@@ -185,6 +197,43 @@ const DownloadBar: FC<DownloadBarProps> = ({ download, className }) => {
   );
 };
 
+interface GameVideoLineProps {
+  video: GameVideo;
+  /** For the names of the heaviest game's level and character. */
+  content: Content;
+  className?: string;
+}
+
+/**
+ * What the heaviest game's models take on the graphics card, against what a game may hold: the
+ * line `pnpm assets` prints, and the test holds (`gameOverBudget`).
+ */
+const GameVideoLine: FC<GameVideoLineProps> = ({ video, content, className }) => {
+  const { t } = useStudioTranslation();
+  const megabytes = useMegabytes();
+  const { heaviest, budget } = video;
+  if (!heaviest) {
+    return null;
+  }
+
+  return (
+    <div className={cn('flex flex-col gap-1', className)}>
+      <p className={cn('text-sm font-medium', heaviest.video > budget && 'text-destructive')}>
+        {t('workbench.assets.game_video', {
+          total: megabytes(heaviest.video),
+          budget: megabytes(budget),
+          level: content.levels.find(({ id }) => id === heaviest.level)?.name ?? heaviest.level,
+          character:
+            content.characters.find(({ id }) => id === heaviest.character)?.label ??
+            heaviest.character,
+          files: heaviest.files.length,
+        })}
+      </p>
+      <p className="text-xs text-muted-foreground">{t('workbench.assets.game_video_line')}</p>
+    </div>
+  );
+};
+
 interface FileButtonProps {
   row: AssetRow;
   picked: boolean;
@@ -219,7 +268,8 @@ const FileButton: FC<FileButtonProps> = ({ row, picked, onPick }) => {
         </span>
       </span>
       <span className="text-xs text-muted-foreground tabular-nums">
-        {t(KINDS[row.entry.kind])} · {megabytes(row.entry.bytes)}
+        {t(row.surface ? 'workbench.assets.kind.surface' : KINDS[row.entry.kind])} ·{' '}
+        {megabytes(row.entry.bytes)}
         {row.entry.triangles > 0 &&
           ` · ${t('workbench.assets.triangle_count', { count: row.entry.triangles })}`}
       </span>
@@ -230,19 +280,25 @@ const FileButton: FC<FileButtonProps> = ({ row, picked, onPick }) => {
 interface FileDetailProps {
   row: AssetRow;
   store: AssetStore;
+  /** What its video memory is held against. */
+  budgets: Budgets;
 }
 
-/** What a row's preview shows: its character's model, or the prop or weapon alone. */
-function modelOf({ entry, folder }: AssetRow): CharacterModel | null {
+/**
+ * What a row's preview shows: its character's model, or the prop or weapon alone; for a
+ * surface, the square its maps are on.
+ */
+function modelOf({ entry, folder, surface }: AssetRow): CharacterModel | null {
   if (entry.kind !== 'prop' && entry.kind !== 'weapon') {
     return characterModel(folder);
   }
-  const url = entry.kind === 'prop' ? propModelUrl(folder) : weaponModelUrl(folder);
+  const still = entry.kind === 'prop' ? propModelUrl(folder) : weaponModelUrl(folder);
+  const url = surface ? surfaceModelUrl(folder) : still;
   return url === null ? null : { url, animations: {} };
 }
 
 /** A file picked: its character's model and clips, the file's facts, and every check. */
-const FileDetail: FC<FileDetailProps> = ({ row, store }) => {
+const FileDetail: FC<FileDetailProps> = ({ row, store, budgets }) => {
   const model = useMemo(() => modelOf(row), [row]);
   const { t, i18n } = useStudioTranslation();
   const megabytes = useMegabytes();
@@ -285,6 +341,13 @@ const FileDetail: FC<FileDetailProps> = ({ row, store }) => {
             <Fact term={t('workbench.assets.size')} value={megabytes(entry.bytes)} />
             {entry.kind !== 'clip' && (
               <>
+                <Fact
+                  term={t('workbench.assets.video')}
+                  value={t('workbench.assets.video_of', {
+                    size: megabytes(row.video),
+                    budget: megabytes(budgets.video[entry.kind]),
+                  })}
+                />
                 <Fact term={t('workbench.assets.triangles')} value={whole(entry.triangles)} />
                 {inspection && (
                   <Fact term={t('workbench.assets.vertices')} value={whole(inspection.vertices)} />

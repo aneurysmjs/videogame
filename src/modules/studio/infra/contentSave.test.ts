@@ -8,16 +8,26 @@ import {
 import { readContent } from '@/modules/game/infra/content.schema';
 import { LOOK_DEFINITION } from '@/modules/game/infra/look';
 import { readLook } from '@/modules/game/infra/look.schema';
+import { levelDressSchema } from '@/modules/game/infra/surfaces.schema';
 import { LOOK_BEFORE } from '@/modules/game/lib/look';
+import { NO_DRESSING, plainDress } from '@/modules/game/lib/surface';
 import type { Tuning } from '@/modules/game/lib/tuning';
 import {
+  changeAddress,
   changeFile,
   exportChanges,
   type Post,
   saveChanges,
   savePortrait,
 } from '@/modules/studio/infra/contentSave';
-import { contentChanges, lookChanges, tunedContent } from '@/modules/studio/lib/contentDiff';
+import { contentWrite } from '@/modules/studio/infra/contentWrite';
+import {
+  contentChanges,
+  dressChanges,
+  lookChanges,
+  tunedContent,
+} from '@/modules/studio/lib/contentDiff';
+import { wear } from '@/modules/studio/lib/dressEditor';
 
 const [FIRST, SECOND] = CONTENT.enemies;
 const [HER] = CONTENT.characters;
@@ -88,6 +98,52 @@ describe('exporting and saving content', () => {
     expect(changeFile({ kind: 'levels', id: 'drawn', definition: { ...level, id: 'drawn' } })).toBe(
       'levels/drawn.json',
     );
+  });
+
+  it('puts what a level wears in the file named for the level, in dress/', () => {
+    const [level] = CONTENT.levels;
+    const [change, ...more] = dressChanges(
+      NO_DRESSING,
+      wear(NO_DRESSING, { level: level.id, wearer: 'floor', surface: 'worn-concrete' }),
+    );
+
+    expect(more).toEqual([]);
+    expect(changeAddress(change)).toEqual({ kind: 'dress', name: level.id });
+    expect(changeFile(change)).toBe(`dress/${level.id}.json`);
+  });
+
+  it('exports a dress by its file, as that file reads it', () => {
+    const [level] = CONTENT.levels;
+    const dress = { ...plainDress(level.id), floor: 'worn-concrete' };
+    const changes = dressChanges(
+      NO_DRESSING,
+      wear(NO_DRESSING, { level: level.id, wearer: 'floor', surface: 'worn-concrete' }),
+    );
+    const exported = JSON.parse(exportChanges([...CHANGES, ...changes])) as Record<string, unknown>;
+
+    // After the content's own files, as the editor lists them.
+    expect(Object.keys(exported).at(-1)).toBe(`dress/${level.id}.json`);
+    expect(Object.keys(exported)).toHaveLength(CHANGES.length + 1);
+    expect(levelDressSchema.parse(exported[`dress/${level.id}.json`])).toEqual(dress);
+  });
+
+  it('saves a dress to an address the dev server writes', async () => {
+    const [level] = CONTENT.levels;
+    const changes = dressChanges(
+      NO_DRESSING,
+      wear(NO_DRESSING, { level: level.id, wearer: 'wall', surface: 'brick' }),
+    );
+    const post = vi.fn<Post>(async () => new Response('{}'));
+
+    await saveChanges(changes, post);
+
+    const [save] = JSON.parse(post.mock.calls[0][1].body as string);
+    expect(save.address).toEqual({ kind: 'dress', name: level.id });
+    expect(contentWrite({ address: save.address, body: save.definition, current: null })).toEqual({
+      ok: true,
+      path: `src/modules/game/content/dress/${level.id}.json`,
+      text: expect.stringContaining('"wall": "brick"'),
+    });
   });
 
   it('exports the definitions that changed, by file, and they read back as the tuned content', () => {

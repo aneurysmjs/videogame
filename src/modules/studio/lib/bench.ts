@@ -13,6 +13,7 @@ import {
 } from '@/modules/game/lib/quality';
 import type { DrawnBy, RendererChoice } from '@/modules/game/lib/renderer';
 import type { FrameCounts, MeasuredFrame } from '@/modules/game/lib/stats';
+import type { Held } from '@/modules/game/lib/videoMemory';
 import { droneWeaponOf } from '@/modules/game/lib/weaponRegistry';
 
 /**
@@ -737,9 +738,10 @@ export interface BenchResult {
    * whether the other players threw light (`guestLights`), and the draws into the shadow map
    * (`shadowDraws`, in each stage's counts and in the samples), 5 since it names what was drawn
    * as copies of a shape (`copies`, in each stage's counts and in the samples) and whether each
-   * view was timed (`viewTimes`, and each stage's `viewsBy`).
+   * view was timed (`viewTimes`, and each stage's `viewsBy`), 6 since it names what the game held
+   * on the graphics card at its end (`held`).
    */
-  version: 5;
+  version: 6;
   /** When it ended, as an ISO date. */
   at: string;
   /** The build's commit, where the build names it. */
@@ -768,6 +770,12 @@ export interface BenchResult {
   quality: BenchQuality;
   page: BenchPage;
   start: BenchStart;
+  /**
+   * What the game held on the graphics card as the run ended, counted from what it drew with
+   * (`Game.held`, `engine/census.ts`): its maps, what it drew into, its meshes. `shared` says
+   * how the renderer holds a file's maps (once on today's, once a copy on three.js's new one).
+   */
+  held: Held;
   summary: BenchSummary;
   samples: BenchSamples;
 }

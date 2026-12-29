@@ -10,6 +10,7 @@ import {
   weaponDefinitionSchema,
 } from '@/modules/game/infra/content.schema';
 import { lookDefinitionSchema } from '@/modules/game/infra/look.schema';
+import { levelDressSchema } from '@/modules/game/infra/surfaces.schema';
 import { stableJson } from '@/modules/game/lib/stableJson';
 import type { ContentAddress } from '@/modules/studio/infra/contentRoute';
 
@@ -24,31 +25,35 @@ export const CONTENT_DIR = 'src/modules/game/content';
 
 /**
  * A kind of definition: the schema it must pass, whether there are many (a file each, by name),
- * and whether each file is named for the definition's `id` (a level's, a weapon's or a drone's
- * is; an enemy's and a character's are not).
+ * and which of the definition's keys each file is named for (a level's, a weapon's or a drone's
+ * `id`, a dress's `level`; an enemy's and a character's files are named for neither).
  */
 interface ContentKind {
   schema: z.ZodType;
   many: boolean;
-  namedById?: boolean;
+  namedFor?: 'id' | 'level';
 }
 
 /** Each kind of definition the dev server writes. */
 const KINDS: Record<string, ContentKind> = {
   enemies: { schema: enemyDefinitionSchema, many: true },
   characters: { schema: characterDefinitionSchema, many: true },
-  levels: { schema: levelDefinitionSchema, many: true, namedById: true },
-  weapons: { schema: weaponDefinitionSchema, many: true, namedById: true },
-  drones: { schema: droneDefinitionSchema, many: true, namedById: true },
+  levels: { schema: levelDefinitionSchema, many: true, namedFor: 'id' },
+  weapons: { schema: weaponDefinitionSchema, many: true, namedFor: 'id' },
+  drones: { schema: droneDefinitionSchema, many: true, namedFor: 'id' },
+  // What a level wears (`lib/surface.ts`): beside the levels, never in them.
+  dress: { schema: levelDressSchema, many: true, namedFor: 'level' },
   squad: { schema: squadDefinitionSchema, many: false },
   camera: { schema: cameraDefinitionSchema, many: false },
   sounds: { schema: soundsDefinitionSchema, many: false },
   look: { schema: lookDefinitionSchema, many: false },
 };
 
-/** A definition's `id`, if it has one. */
-function idOf(data: unknown): unknown {
-  return typeof data === 'object' && data !== null && 'id' in data ? data.id : undefined;
+/** What a definition has under `key`, if anything. */
+function named(data: unknown, key: string): unknown {
+  return typeof data === 'object' && data !== null && key in data
+    ? (data as Record<string, unknown>)[key]
+    : undefined;
 }
 
 /** A file's name: lowercase letters, digits and dashes, so it can't leave its folder. */
@@ -128,11 +133,12 @@ export function contentWrite({ address, body, current }: ContentWriteParams): Co
       error: `Not a valid definition for ${path}: \n${z.prettifyError(parsed.error)}`,
     };
   }
-  if (KINDS[address.kind].namedById && idOf(parsed.data) !== address.name) {
+  const { namedFor } = KINDS[address.kind];
+  if (namedFor && named(parsed.data, namedFor) !== address.name) {
     return {
       ok: false,
       status: 400,
-      error: `${path} holds the definition named for its id: "${String(idOf(parsed.data))}" is not "${address.name}".`,
+      error: `${path} holds the definition named for its ${namedFor}: "${String(named(parsed.data, namedFor))}" is not "${address.name}".`,
     };
   }
 

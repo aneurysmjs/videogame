@@ -11,6 +11,7 @@ import {
 import type { EnemyType } from '@/modules/game/lib/enemies';
 import { type Look, type LookDefinition, sameLook } from '@/modules/game/lib/look';
 import { sameData } from '@/modules/game/lib/stableJson';
+import { type Dressing, isPlain, type LevelDress } from '@/modules/game/lib/surface';
 import type { Tuning } from '@/modules/game/lib/tuning';
 import { findWeapon, tunedDefinition } from '@/modules/game/lib/weaponRegistry';
 
@@ -103,6 +104,14 @@ export interface LookChange {
   definition: LookDefinition;
 }
 
+/** What a level wears, changed or new: a file of its own (`dress/<level>.json`), in no `Content`. */
+export interface DressChange {
+  kind: 'dress';
+  /** The level's id: its file's name. */
+  id: string;
+  definition: LevelDress;
+}
+
 /** A definition that differs from the project's, as it is now. */
 export type ContentChange =
   | EnemyChange
@@ -112,7 +121,8 @@ export type ContentChange =
   | CameraChange
   | WeaponChange
   | LevelChange
-  | LookChange;
+  | LookChange
+  | DressChange;
 
 /**
  * The definitions in `after` that differ from the same ones in `before` (the project's), in the
@@ -171,4 +181,18 @@ export function contentChanges(before: Content, after: Content): ContentChange[]
  */
 export function lookChanges(before: LookDefinition, look: Look): ContentChange[] {
   return sameLook(before.look, look) ? [] : [{ kind: 'look', definition: { ...before, look } }];
+}
+
+/**
+ * The dresses in `after` that differ from the project's (`before`), in order of level: what the
+ * Level tab picked. A level that had no dress and still wears nothing is left out (a file that
+ * says nothing is not written); one whose dress was emptied is written, plain.
+ */
+export function dressChanges(before: Dressing, after: Dressing): ContentChange[] {
+  return after.dress.flatMap((definition): ContentChange[] => {
+    const was = before.dress.find(({ level }) => level === definition.level);
+    const same = was ? sameData(was, definition) : isPlain(definition);
+
+    return same ? [] : [{ kind: 'dress', id: definition.level, definition }];
+  });
 }

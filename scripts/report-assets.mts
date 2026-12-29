@@ -2,15 +2,22 @@
 //
 //   pnpm assets
 //
-// One line a file in src/modules/game/assets/ (its size, and for a model its triangles and its
-// largest texture), the total a new player downloads, and every budget gone over. After a build
-// it also gives the whole site's size, the code included. It exits with 1 when a budget is gone
-// over; the same check fails the tests (src/modules/game/infra/assetFacts.test.ts).
+// One line a file in src/modules/game/assets/ (its size, and for a model its triangles, its
+// largest texture and the video memory one copy of it takes), the total a new player downloads,
+// what the heaviest game's models take of the graphics card's memory, and every budget gone
+// over. After a build it also gives the whole site's size, the code included. It exits with 1
+// when a budget is gone over; the same check fails the tests
+// (src/modules/game/infra/assetFacts.test.ts).
 
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { ASSETS_DIR, readAssetFacts } from '../src/modules/game/infra/assetFacts.ts';
+import {
+  ASSETS_DIR,
+  readAssetFacts,
+  readModelUsers,
+} from '../src/modules/game/infra/assetFacts.ts';
 import { BUDGETS, MB, overBudget } from '../src/modules/game/lib/budgets.ts';
+import { gameCosts, gameOverBudget } from '../src/modules/game/lib/gameModels.ts';
 
 const BUILT = 'dist/client';
 
@@ -30,12 +37,13 @@ function sizeOf(dir: string): number {
 const facts = await readAssetFacts(ASSETS_DIR);
 
 console.table(
-  facts.map(({ path, kind, bytes, triangles, textureSide }) => ({
+  facts.map(({ path, kind, bytes, triangles, textureSide, video }) => ({
     file: path,
     kind,
     size: megabytes(bytes),
     triangles: triangles || '',
     texture: textureSide ? `${textureSide} px` : '',
+    'video memory': video ? megabytes(video) : '',
   })),
 );
 
@@ -45,7 +53,16 @@ if (existsSync(BUILT)) {
   console.log(`${BUILT}, as last built: ${megabytes(sizeOf(BUILT))}, the code included`);
 }
 
-const problems = overBudget(facts);
+// What one game holds of the graphics card's memory, its models counted once each: the heaviest.
+const users = readModelUsers();
+const [heaviest] = gameCosts(users, facts);
+if (heaviest) {
+  console.log(
+    `A game's models on the graphics card, the heaviest (${heaviest.level} as ${heaviest.character}, ${heaviest.files.length} files): ${megabytes(heaviest.video)} of ${megabytes(BUDGETS.game)}`,
+  );
+}
+
+const problems = [...overBudget(facts), ...gameOverBudget(users, facts)];
 if (problems.length > 0) {
   console.error(`\nOver budget:\n${problems.map((problem) => `  ${problem}`).join('\n')}`);
   process.exitCode = 1;

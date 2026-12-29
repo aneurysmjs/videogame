@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { CONTENT, DEFAULT_TUNING } from '@/modules/game/infra/content';
+import { type LevelDress, plainDress } from '@/modules/game/lib/surface';
 import type { Tuning } from '@/modules/game/lib/tuning';
 import {
   CONTENT_DIR,
@@ -212,6 +213,97 @@ describe('contentWrite', () => {
       error: expect.stringMatching(/"drawn" is not "other"/),
     });
   });
+
+  /** What the yard wears: its floor in concrete, its walls in brick. */
+  const YARD: LevelDress = {
+    ...plainDress('yard'),
+    notes: 'Concrete underfoot.',
+    floor: 'worn-concrete',
+    blocks: { ...plainDress('yard').blocks, wall: 'brick' },
+  };
+
+  it('writes what a level wears to the file named for the level, in dress/', () => {
+    const written = contentWrite({
+      address: { kind: 'dress', name: 'yard' },
+      body: YARD,
+      current: null,
+    });
+
+    expect(written).toMatchObject({ ok: true, path: 'src/modules/game/content/dress/yard.json' });
+    expect(written.ok && written.path).toBe(`${CONTENT_DIR}/dress/yard.json`);
+    expect(written.ok && JSON.parse(written.text)).toEqual(YARD);
+  });
+
+  it('changes one line of a dress for one surface picked, its keys in the file’s order', () => {
+    // As a person wrote it: its notes last.
+    const { notes, ...rest } = YARD;
+    const current = `${JSON.stringify({ ...rest, notes }, null, 2)}\n`;
+    const body = { ...YARD, blocks: { ...YARD.blocks, pillar: 'brick' } };
+    const address = { kind: 'dress', name: 'yard' };
+
+    const same = contentWrite({ address, body: YARD, current });
+    const written = contentWrite({ address, body, current });
+
+    if (!written.ok) {
+      throw new Error(written.error);
+    }
+    const before = current.split('\n');
+
+    expect(same).toMatchObject({ ok: true, text: current });
+    expect(written.text.split('\n').filter((line, at) => line !== before[at])).toEqual([
+      '    "pillar": "brick",',
+    ]);
+  });
+
+  it('refuses a dress for another level than its file is named for', () => {
+    expect(
+      contentWrite({ address: { kind: 'dress', name: 'pit' }, body: YARD, current: null }),
+    ).toMatchObject({
+      ok: false,
+      status: 400,
+      error: expect.stringMatching(/named for its level: "yard" is not "pit"/),
+    });
+  });
+
+  it('refuses what is no dress, saying what is wrong with it', () => {
+    const address = { kind: 'dress', name: 'yard' };
+    const { barricade: _, ...someKinds } = YARD.blocks;
+
+    expect(contentWrite({ address, body: { ...YARD, floor: 7 }, current: null })).toMatchObject({
+      ok: false,
+      status: 400,
+      error: expect.stringContaining('floor'),
+    });
+    for (const body of [
+      {},
+      { ...YARD, ceiling: 'brick' },
+      { ...YARD, blocks: someKinds },
+      { ...YARD, floor: 'walls/brick' },
+      // A level's file is not a dress.
+      JSON.parse(LEVEL.text),
+    ]) {
+      expect(contentWrite({ address, body, current: null })).toMatchObject({
+        ok: false,
+        status: 400,
+        error: expect.stringContaining(`${CONTENT_DIR}/dress/yard.json`),
+      });
+    }
+  });
+
+  it('writes no dress outside dress/: one file a level, by a name that stays in its folder', () => {
+    for (const address of [
+      { kind: 'dress', name: null },
+      { kind: 'dress', name: '../levels/yard' },
+      { kind: 'dress', name: 'Yard' },
+      { kind: 'surfaces', name: 'brick' },
+    ]) {
+      expect(contentPath(address)).toBeNull();
+      expect(contentWrite({ address, body: YARD, current: null })).toMatchObject({
+        ok: false,
+        status: 404,
+      });
+    }
+  });
 });
 
 describe('contentWrites', () => {
@@ -246,6 +338,23 @@ describe('contentWrites', () => {
         read,
       }),
     ).toMatchObject({ ok: false, status: 400 });
+  });
+
+  it('writes a level’s dress with the rest, a new file where it had none', () => {
+    const dress = { ...plainDress('yard'), floor: 'worn-concrete' };
+    const written = contentWrites({
+      body: [
+        { address: PLAYER.address, definition: JSON.parse(PLAYER.text) },
+        { address: { kind: 'dress', name: 'yard' }, definition: dress },
+      ],
+      read,
+    });
+
+    expect(written.ok && written.files.map(({ path }) => path)).toEqual([
+      PLAYER.path,
+      `${CONTENT_DIR}/dress/yard.json`,
+    ]);
+    expect(written.ok && JSON.parse(written.files[1].text)).toEqual(dress);
   });
 
   it('refuses what is not a list of saves, and a file saved twice', () => {

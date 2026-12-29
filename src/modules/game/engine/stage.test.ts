@@ -68,6 +68,7 @@ function fakeDrawers(name: string, drawnBy: DrawnBy | null = null) {
         // As today's does: it glows where it was given passes with a bloom among them.
         glows: params.passes?.bloom ?? false,
         draw: () => undefined,
+        targets: () => [],
         setLook: (look) => drawn.looks.push(look),
         passes: () => (params.passes ? ['world', 'output'] : null),
         loop: (frame) => drawn.loops.push(frame),

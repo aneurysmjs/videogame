@@ -4,6 +4,7 @@ import {
   propDefinitionSchema,
   weaponDefinitionSchema,
 } from '@/modules/game/infra/content.schema';
+import { surfaceDefinitionSchema } from '@/modules/game/infra/surfaces.schema';
 import type { ModelKind } from '@/modules/game/lib/budgets';
 import type { ClipMap } from '@/modules/game/lib/character';
 import type {
@@ -14,6 +15,7 @@ import type {
 } from '@/modules/game/lib/content';
 import type { PropFit } from '@/modules/game/lib/propFit';
 import { stableJson } from '@/modules/game/lib/stableJson';
+import type { SurfaceDefinition } from '@/modules/game/lib/surface';
 
 /**
  * What `pnpm asset:add` writes into `content/` for a model it brings in: pure, so it is tested
@@ -32,21 +34,47 @@ export const PROPS_FOLDER = 'props';
 /** Where the weapons are, under `content/` (and their models, under `assets/`). */
 export const WEAPONS_FOLDER = 'weapons';
 
+/** Where the surfaces are, under `content/` (and their maps, under `assets/`). */
+export const SURFACES_FOLDER = 'surfaces';
+
+/** Metres a new surface's maps cover unless told: a photo of about two metres of wall or ground. */
+export const SURFACE_TILE_DEFAULT = 2;
+
 /** A model's folder in `assets/characters/`, and a new type's file name: what may be a path. */
 export const ASSET_ID = /^[a-z0-9][a-z0-9-]*$/;
 
 /**
  * What a model is brought in as (`pnpm asset:add --kind`): a character a player plays, a type of
- * enemy, a prop or a weapon.
+ * enemy, a prop, a weapon, or a surface's maps (`lib/surface.ts`).
  */
-export type IntakeKind = 'character' | 'enemy' | 'prop' | 'weapon';
+export type IntakeKind = 'character' | 'enemy' | 'prop' | 'weapon' | 'surface';
+
+/** The kinds drawn still, with no clip: each a file of its own in its folder under `assets/`. */
+export const STILL_FOLDERS: Partial<Record<IntakeKind, string>> = {
+  prop: PROPS_FOLDER,
+  weapon: WEAPONS_FOLDER,
+  surface: SURFACES_FOLDER,
+};
 
 /**
  * The budgets a model brought in as `kind` is held to, and its manifest entry's kind: a
- * character's are the player's (`ModelKind`, which the budgets name by the model's path).
+ * character's are the player's (`ModelKind`, which the budgets name by the model's path), and a
+ * surface's a prop's (its maps are a prop's, on a square).
  */
 export function modelKindOf(kind: IntakeKind): ModelKind {
+  if (kind === 'surface') {
+    return 'prop';
+  }
+
   return kind === 'character' ? 'player' : kind;
+}
+
+/** What `pnpm asset:add` was told of a surface: what is left out stays, or is the default. */
+export interface SurfaceGiven {
+  /** Metres one repeat of its maps covers (`--tile`). */
+  tile?: number;
+  /** Whether a block keeps its colour over it (`--tinted`). */
+  tinted?: boolean;
 }
 
 export interface IntakeDefinitionsParams {
@@ -57,6 +85,8 @@ export interface IntakeDefinitionsParams {
   clips: ClipMap;
   /** A prop's fit to its box (`lib/propFit.ts`): a new prop's, or the new one for a prop there. */
   fit?: PropFit;
+  /** A surface's repeat and tint: a new surface's, or the new ones for a surface there. */
+  surface?: SurfaceGiven;
   /** The definitions as they are: path under `content/` → its text. */
   files: Readonly<Record<string, string>>;
 }
@@ -87,7 +117,10 @@ function labelOf(id: string): string {
  *   own id, name, place, model and clips, to tune in the editor;
  * - an enemy's: every type whose `model` is `id` takes its clips; with none, a new type in
  *   `enemies/<id>.json`, the first type's definition with its own id, name, place, model and
- *   clips, to tune in the editor.
+ *   clips, to tune in the editor;
+ * - a surface's: a new surface in `surfaces/<id>.json`, repeating every `surface.tile` metres
+ *   (`SURFACE_TILE_DEFAULT` unless told) and tinted or not; a surface already there takes what
+ *   `surface` gives. No level wears it until its dress says so (the workbench's Level tab).
  *
  * Only what changes is written. Keys keep their file's order (`stableJson`).
  */
@@ -97,6 +130,7 @@ export function intakeDefinitions({
   clips,
   files,
   fit,
+  surface = {},
 }: IntakeDefinitionsParams): DefinitionWrite[] {
   if (!ASSET_ID.test(id)) {
     throw new Error(`"${id}" is no folder name: lowercase letters, digits and dashes.`);
@@ -120,6 +154,30 @@ export function intakeDefinitions({
               'Brought in by pnpm asset:add: say here what it is, and which blocks it dresses.',
             model: id,
             fit: fit ?? 'stretch',
+          },
+    );
+    return write(path, next, current ?? undefined);
+  }
+
+  if (kind === 'surface') {
+    const path = `${SURFACES_FOLDER}/${id}.json`;
+    const current =
+      files[path] === undefined ? null : (JSON.parse(files[path]) as SurfaceDefinition);
+    const next = surfaceDefinitionSchema.parse(
+      current
+        ? {
+            ...current,
+            tile: surface.tile ?? current.tile,
+            tinted: surface.tinted ?? current.tinted,
+          }
+        : {
+            id,
+            label: labelOf(id),
+            notes:
+              'Brought in by pnpm asset:add: say here what it is a picture of, and how much of it.',
+            model: id,
+            tile: surface.tile ?? SURFACE_TILE_DEFAULT,
+            tinted: surface.tinted ?? false,
           },
     );
     return write(path, next, current ?? undefined);

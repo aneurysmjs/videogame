@@ -36,7 +36,7 @@ Node first (below).
   - single run (CI-style): `pnpm test:unit run`
   - single file: `pnpm test:unit run src/path/to/file.test.tsx`
   - by test name: `pnpm test:unit run -t "test name"`
-- `pnpm asset:add <download.glb> --as <id> --kind character|enemy|prop|weapon` — bring a model
+- `pnpm asset:add <download.glb> --as <id> --kind character|enemy|prop|weapon|surface` — bring a model
   from Meshy into the game in one command (`scripts/add-asset.mts`): checks it, shrinks it, writes
   `assets/characters/<id>/model.glb`, its manifest entry and its definitions' `clips` (every
   character or type of enemy drawn with that folder; a new one, from the first one's numbers,
@@ -44,8 +44,17 @@ Node first (below).
   `assets/props/<id>.glb` with a definition in `content/props/`; a weapon, laid along its
   barrel first, to `assets/weapons/<id>.glb`, its definition in `content/weapons/` given the
   model (a new one from what every weapon has of the first: its look, points, shots, cut face,
-  tuning and fire, none of its parts). `--dry` writes nothing; see "The
-  character's model", "Props" and "Weapons".
+  tuning and fire, none of its parts). A surface's maps (`--tile <metres>`, 2 unless told;
+  `--tinted`) go to `assets/surfaces/<id>.glb`, held to a prop's budgets, with a definition in
+  `content/surfaces/`. A file whose maps would take more video memory than its kind may is
+  refused, as one too large to download is. `--dry` writes nothing; see "The
+  character's model", "Props", "Weapons" and "Surfaces".
+- `node scripts/make-surface.mts <photo> <out.glb>` — a surface's maps from a photo: the
+  largest square in its middle made to repeat, its light evened out, a normal map worked out
+  from its shading (`lib/photoTile.ts`). `--corners x,y x,y x,y x,y --aspect <n>` straightens
+  a flat face seen at an angle first; `--seamless` leaves a picture that already repeats as it
+  is; `--side`, `--margin`, `--even`, `--strength` and `--roughness` are its numbers. Then
+  `pnpm asset:add … --kind surface` brings the file in (`assets/surfaces/README.md`).
 - `pnpm characters` — make the characters' files small enough to ship
   (`scripts/pack-characters.mts`), and write `assets/manifest.json` again from them and the
   props: run it after adding an animation from Meshy, or changing a file in
@@ -53,7 +62,9 @@ Node first (below).
   while an animation's file still has a mesh in it, and while the manifest no longer says what
   the files are.
 - `pnpm assets` — what each file in `src/modules/game/assets/` costs (size, triangles, texture
-  size) against its budget (`scripts/report-assets.mts`, see Testing). Exits with 1 over budget.
+  size, and the video memory its maps and mesh take on the graphics card) against its budget,
+  then `assets/` against the download's and the models of the heaviest game against the
+  game's video memory (`scripts/report-assets.mts`, see Testing). Exits with 1 over budget.
 - `pnpm bench:cuts` — what the laser's cuts cost and what they leave (`scripts/bench-cuts.mts`,
   over `engine/cutBench.ts`): a cut of the soldier and each of its stages, rays, posing, the
   split on more and more triangles, the pieces a cut leaves, then every character's, test

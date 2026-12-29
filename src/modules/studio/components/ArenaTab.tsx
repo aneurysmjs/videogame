@@ -46,6 +46,7 @@ import { type Content, defaultTuning } from '@/modules/game/lib/content';
 import { type EnemyMode, ENEMY_MODES } from '@/modules/game/lib/enemies';
 import { type HudState, initialHud, reportHealth, weaponSlots } from '@/modules/game/lib/hud';
 import { characterOf, defaultCharacter } from '@/modules/game/lib/loadout';
+import type { Dressing } from '@/modules/game/lib/surface';
 import { PhysicsDebugLegend } from '@/modules/studio/components/PhysicsDebugLegend';
 import { usePhysicsDebug } from '@/modules/studio/hooks/usePhysicsDebug';
 import {
@@ -126,6 +127,8 @@ function speedFraction(speed: number): string {
 export interface ArenaTabProps {
   /** The definitions as the workbench has them: what the arena plays, its levels included. */
   content: Content;
+  /** What each level wears, as the workbench has it: what the arena is drawn with. */
+  dressing?: Dressing;
   store: AssetStore;
   /** The level it opens on, by id (the level editor's Play here): the arena's own by default. */
   initialLevel?: string;
@@ -142,6 +145,7 @@ export interface ArenaTabProps {
  */
 export const ArenaTab: FC<ArenaTabProps> = ({
   content,
+  dressing,
   store,
   initialLevel,
   initialCount = COUNT,
@@ -314,6 +318,8 @@ export const ArenaTab: FC<ArenaTabProps> = ({
       const game = createGame(container, {
         level: run.level,
         content: played,
+        // The game's own (what ships) unless the workbench has picked another.
+        ...(dressing ? { dressing } : {}),
         loadout,
         tuning: defaultTuning(played),
         seed: run.seed,

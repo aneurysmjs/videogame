@@ -2,15 +2,19 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
+import { createAssetStore } from '@/modules/game/infra/assetStore';
 import type { Content, LevelDefinition } from '@/modules/game/lib/content';
 import { TEST_CONTENT, TEST_LEVEL_DEFINITION, TEST_PROP } from '@/modules/game/lib/fixtures';
 import { COVER } from '@/modules/game/lib/level';
+import { NO_DRESSING } from '@/modules/game/lib/surface';
 import { LevelTab, type LevelPlay } from '@/modules/studio/components/LevelTab';
 
 /** The content as the tab last changed it, to read after each step. */
 interface Latest {
   content: Content;
 }
+
+const STORE = createAssetStore();
 
 interface HarnessProps {
   onContent: (content: Content) => void;
@@ -28,6 +32,9 @@ function Harness({ onContent, onPlay }: HarnessProps) {
         setContent(next);
         onContent(next);
       }}
+      dressing={NO_DRESSING}
+      onDress={() => undefined}
+      store={STORE}
       onPlay={onPlay}
       initialLevel={TEST_LEVEL_DEFINITION.id}
     />

@@ -168,7 +168,8 @@ Moved word for word from [CLAUDE.md](../CLAUDE.md), which keeps the rules most t
       decides is `contentWrites` (`studio/infra/contentWrite.ts`, pure, tested): every definition
       checked by its kind's schema, a path only inside `content/` (a character, an enemy or a
       level by its file's name, lowercase letters, digits and dashes; a level's `id` must be that
-      name), all
+      name; what a level wears, `dress/<level>.json`, by its `level`, from the workbench's
+      Level tab), all
       written or none. The text keeps the file's key order, tidies a slider's float noise and
       is laid out as oxfmt lays it out (`stableJson`), so moving one slider and saving shows
       one changed number in one file in `git diff`, a file saved unchanged is written back

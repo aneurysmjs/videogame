@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { shareMaps } from '@/modules/game/engine/sharedMaps';
 import { sharpenTextures } from '@/modules/game/engine/textures';
 import type { AssetStore } from '@/modules/game/infra/assetStore';
 import type { Box } from '@/modules/game/lib/level';
@@ -191,9 +192,12 @@ export interface LoadPropShapeParams {
  * called (as a character's are), so a game started again on the same page fetches nothing.
  */
 export async function loadPropShape({ url, store }: LoadPropShapeParams): Promise<PropShape> {
-  const gltf = await new GLTFLoader().parseAsync(await store.hold(url), '');
-  // Its materials go into the shape as they are: their textures with them.
+  const file = await store.hold(url);
+  const gltf = await new GLTFLoader().parseAsync(file, '');
+  // Its materials go into the shape as they are: their textures with them, showing the file's
+  // maps, which are on the card once however many shapes are made of it.
   sharpenTextures(gltf.scene);
+  shareMaps(gltf, file);
   const shape = propShape(gltf.scene);
   // The scene's own geometries were copied; their numbers can go.
   gltf.scene.traverse((object) => {

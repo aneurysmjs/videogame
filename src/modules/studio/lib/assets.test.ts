@@ -3,8 +3,16 @@ import type { Manifest, ManifestEntry } from '@/modules/game/infra/assetManifest
 import type { ModelInspection } from '@/modules/game/lib/assetChecks';
 import { type Budgets, MB } from '@/modules/game/lib/budgets';
 import type { Content } from '@/modules/game/lib/content';
-import { TEST_CONTENT } from '@/modules/game/lib/fixtures';
-import { assetRows, countProblems, firstDownload, modelClips } from '@/modules/studio/lib/assets';
+import { TEST_CONTENT, TEST_LEVEL_DEFINITION, TEST_PROP } from '@/modules/game/lib/fixtures';
+import { type Dressing, plainDress, type SurfaceDefinition } from '@/modules/game/lib/surface';
+import { modelVideoBytes } from '@/modules/game/lib/videoMemory';
+import {
+  assetRows,
+  countProblems,
+  firstDownload,
+  gameVideo,
+  modelClips,
+} from '@/modules/studio/lib/assets';
 
 const BUDGETS: Budgets = {
   content: 12 * MB,
@@ -12,6 +20,8 @@ const BUDGETS: Budgets = {
   triangles: { player: 20_000, enemy: 10_000, prop: 5000, weapon: 5000 },
   textureSide: { player: 2048, enemy: 2048, prop: 1024, weapon: 1024 },
   portrait: 30_000,
+  video: { player: 70 * MB, enemy: 70 * MB, prop: 18 * MB, weapon: 18 * MB },
+  game: 384 * MB,
 };
 
 const ARMS = ['Arm', 'ForeArm', 'Hand'].flatMap((bone) => [
@@ -208,6 +218,196 @@ describe('assetRows', () => {
       message:
         'It has 6000 triangles, over the 5000 budget: every copy is drawn, so remesh it lower in Meshy.',
     });
+  });
+});
+
+/** A surface's maps as the manifest has them: a square, its colour and its normals at 1,024 px. */
+const MAPS: ManifestEntry = {
+  ...model('enemy', []),
+  kind: 'prop',
+  bytes: 0.3 * MB,
+  triangles: 2,
+  inspection: {
+    ...INSPECTION,
+    quantized: false,
+    bytes: 0.3 * MB,
+    triangles: 2,
+    vertices: 4,
+    textureSides: [1024, 1024],
+    skinRoots: [],
+    bones: [],
+    clips: [],
+  },
+};
+
+const CONCRETE: SurfaceDefinition = {
+  id: 'concrete',
+  label: 'Worn concrete',
+  notes: '',
+  model: 'worn-concrete',
+  tile: 2,
+  tinted: false,
+};
+
+/** The test level's floor in concrete; a second surface drawn with the same maps, worn by nobody. */
+const DRESSING: Dressing = {
+  surfaces: [CONCRETE, { ...CONCRETE, id: 'pale-concrete', label: 'Pale concrete', tinted: true }],
+  dress: [{ ...plainDress(TEST_LEVEL_DEFINITION.id), floor: 'concrete' }],
+};
+
+describe('assetRows, what a file takes on the graphics card', () => {
+  const rows = assetRows(MANIFEST, { content: CONTENT, budgets: BUDGETS });
+  const row = (path: string) => rows.find((each) => each.path === path);
+
+  it('gives a model the video memory one copy of it takes, from what was read of its file', () => {
+    const video = modelVideoBytes(INSPECTION);
+
+    expect(video).toBe(5_592_404 + 4100 * 48 + 8000 * 3 * 2);
+    expect(row('characters/player/model.glb')?.video).toBe(video);
+    expect(row('characters/brute/model.glb')?.video).toBe(video);
+  });
+
+  it('gives a clip of its own none: it is no picture', () => {
+    expect(row('characters/player/animations/death.glb')?.video).toBe(0);
+  });
+
+  it('counts every map of a model, so one more map is one more map’s memory', () => {
+    const three: Manifest = {
+      'characters/player/model.glb': {
+        ...model('player'),
+        inspection: { ...INSPECTION, quantized: false, textureSides: [1024, 1024, 2048] },
+      },
+    };
+    const [{ video }] = assetRows(three, { content: CONTENT, budgets: BUDGETS });
+
+    expect(video).toBe(modelVideoBytes(INSPECTION) + 5_592_404 + 22_369_620);
+  });
+});
+
+describe('assetRows, a surface’s maps', () => {
+  const MANIFEST_WITH_MAPS: Manifest = {
+    ...MANIFEST,
+    'surfaces/worn-concrete.glb': MAPS,
+    // A prop whose model has the name of the surface's maps.
+    'props/worn-concrete.glb': { ...MAPS, inspection: { ...MAPS.inspection!, triangles: 12 } },
+  };
+  const content: Content = {
+    ...CONTENT,
+    props: [...CONTENT.props, { ...TEST_PROP, id: 'slab', label: 'Slab', model: 'worn-concrete' }],
+  };
+  const rows = assetRows(MANIFEST_WITH_MAPS, { content, budgets: BUDGETS, dressing: DRESSING });
+  const row = (path: string) => rows.find((each) => each.path === path);
+
+  it('names a surface’s maps by their file, and says so of them and of no other file', () => {
+    expect(row('surfaces/worn-concrete.glb')).toMatchObject({
+      folder: 'worn-concrete',
+      name: 'worn-concrete',
+      surface: true,
+    });
+    expect(rows.filter(({ surface }) => surface).map(({ path }) => path)).toEqual([
+      'surfaces/worn-concrete.glb',
+    ]);
+    expect(row('props/worn-concrete.glb')?.surface).toBe(false);
+    expect(row('characters/player/model.glb')?.surface).toBe(false);
+  });
+
+  it('says which surfaces are drawn with them, and never a prop of the same name', () => {
+    expect(row('surfaces/worn-concrete.glb')?.usedBy).toEqual([
+      { kind: 'surface', label: 'Worn concrete' },
+      { kind: 'surface', label: 'Pale concrete' },
+    ]);
+    expect(row('props/worn-concrete.glb')?.usedBy).toEqual([{ kind: 'prop', label: 'Slab' }]);
+  });
+
+  it('says nobody uses them where no surface is defined with them', () => {
+    const undressed = assetRows(MANIFEST_WITH_MAPS, { content, budgets: BUDGETS });
+
+    expect(undressed.find(({ path }) => path === 'surfaces/worn-concrete.glb')).toMatchObject({
+      surface: true,
+      usedBy: [],
+    });
+  });
+
+  it('checks them as a prop, and counts their maps as any model’s', () => {
+    expect(row('surfaces/worn-concrete.glb')?.problems).toEqual([]);
+    expect(row('surfaces/worn-concrete.glb')?.video).toBe(2 * 5_592_404 + 4 * 48 + 2 * 3 * 2);
+  });
+
+  it('says a surface with no map is none, as the intake does, and lets a prop have none', () => {
+    const bare: ManifestEntry = { ...MAPS, inspection: { ...MAPS.inspection!, textureSides: [] } };
+    const bareRows = assetRows(
+      { ...MANIFEST, 'surfaces/worn-concrete.glb': bare, 'props/worn-concrete.glb': bare },
+      { content, budgets: BUDGETS, dressing: DRESSING },
+    );
+    const errorsOf = (path: string) =>
+      bareRows
+        .find((each) => each.path === path)
+        ?.problems.filter(({ level }) => level === 'error')
+        .map(({ message }) => message);
+
+    expect(errorsOf('surfaces/worn-concrete.glb')).toEqual([
+      expect.stringContaining('It has no texture'),
+    ]);
+    expect(errorsOf('props/worn-concrete.glb')).toEqual([]);
+  });
+});
+
+describe('gameVideo', () => {
+  const SECOND = { ...TEST_LEVEL_DEFINITION, id: 'second', name: 'Second level' };
+  const TWO_LEVELS: Content = { ...CONTENT, levels: [SECOND, TEST_LEVEL_DEFINITION] };
+  const MANIFEST_WITH_MAPS: Manifest = { ...MANIFEST, 'surfaces/worn-concrete.glb': MAPS };
+  const [her] = CONTENT.characters;
+  const video = modelVideoBytes(INSPECTION);
+
+  it('gives the game whose models take the most, each file there is counted once, and the budget', () => {
+    const params = { content: CONTENT, budgets: BUDGETS };
+
+    expect(gameVideo(assetRows(MANIFEST, params), params)).toEqual({
+      heaviest: {
+        level: TEST_LEVEL_DEFINITION.id,
+        character: her.id,
+        // Her model and the two types' whose files are there: the runner's is not, and a clip
+        // is no model.
+        files: [
+          'characters/brute/model.glb',
+          'characters/enemy-type-1/model.glb',
+          'characters/player/model.glb',
+        ],
+        video: 3 * video,
+      },
+      budget: BUDGETS.game,
+    });
+  });
+
+  it('counts the maps of the surfaces a level wears, so the level dressed is the heaviest', () => {
+    const params = { content: TWO_LEVELS, budgets: BUDGETS, dressing: DRESSING };
+    const { heaviest } = gameVideo(assetRows(MANIFEST_WITH_MAPS, params), params);
+
+    expect(heaviest).toMatchObject({ level: TEST_LEVEL_DEFINITION.id, character: her.id });
+    expect(heaviest?.files).toContain('surfaces/worn-concrete.glb');
+    expect(heaviest?.video).toBe(3 * video + modelVideoBytes(MAPS.inspection!));
+  });
+
+  it('counts no surface for a level that wears none, though its maps are there', () => {
+    const params = { content: TWO_LEVELS, budgets: BUDGETS };
+    const { heaviest } = gameVideo(assetRows(MANIFEST_WITH_MAPS, params), params);
+
+    expect(heaviest?.files).not.toContain('surfaces/worn-concrete.glb');
+    expect(heaviest?.video).toBe(3 * video);
+  });
+
+  it('gives no game for a content with no level or no character, only the budget', () => {
+    for (const content of [
+      { ...CONTENT, levels: [] },
+      { ...CONTENT, characters: [] },
+    ]) {
+      const params = { content, budgets: BUDGETS };
+
+      expect(gameVideo(assetRows(MANIFEST, params), params)).toEqual({
+        heaviest: null,
+        budget: BUDGETS.game,
+      });
+    }
   });
 });
 

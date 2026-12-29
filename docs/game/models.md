@@ -32,7 +32,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     game has. Its bytes are kept while anyone holds them (`hold`, `release`); a fetch that ends
     after `dispose()` is let go of at once; a failed one is tried again at the next ask. Each
     user parses its own copy (the game closes the hands in its geometry, the preview keeps them
-    open). It says how far along it is (`progress`, against the manifest's sizes), which
+    open), and a game's copies of one file draw with the same maps (below). It says how far
+    along it is (`progress`, against the manifest's sizes), which
     `GameEvents.onLoading` takes to the `LoadingBar` (through a `createLatest` store, like the
     HUD). The game is playable meanwhile: stand-ins are drawn until each model is in.
   - **Only the models the roster needs are fetched**: the player's, and one for each type that
@@ -60,8 +61,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     alone. `infra/characterModels.test.ts` reads the files on disk and fails on an animation
     that still has a mesh or an image in it.
   - **A new model is one command** (`pnpm asset:add <download.glb> --as <id> --kind <kind>`,
-    `scripts/add-asset.mts`, the kind `enemy`, `player`, `prop` or `weapon`; a prop: see
-    Props, a weapon: Weapons). It reads the download and says what is in it
+    `scripts/add-asset.mts`, the kind `enemy`, `player`, `prop`, `weapon` or `surface`; a prop:
+    see Props, a weapon: Weapons, a surface: Surfaces). It reads the download and says what is in it
     (`inspectModel`), checks it (`checkModel`, `lib/assetChecks.ts`: an error stops, a warning
     is printed, a note says what the game will do about it), works out which clip plays what
     (`mapClips`; `--clip walk=Walking` overrides a guess), shrinks it, checks the result again
@@ -99,6 +100,30 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     centred over the collider, whatever units it came in; its meshes made ready to fade
     (`letFade`, below); skinned meshes never frustum-culled. The model only looks the part: the
     collider is still `PLAYER_SIZE`.
+  - **A file's maps are on the graphics card once a game** (`shareMaps`,
+    `engine/sharedMaps.ts`; phase 7 of the rendering plan). A copy of a model is parsed for
+    every view that draws with it (each player's of a match, each type of enemy drawn with
+    it), and each copy's pictures went up: eight players held each character's three maps of
+    2,048 px eight times and more, 67 MB a time. Now the first copy's pictures are kept for
+    the file, by the bytes the store hands every holder, and every later copy's textures are
+    pointed at them, its own closed without being uploaded. three.js holds one texture on the
+    card for every picture and way of sampling it, and lets go of it with the last texture
+    that shows it, so each view still disposes of its own and nothing is let go of early.
+    `loadModel`, `loadPropShape` and `loadSurface` call it once the copy's textures are set
+    up. The store knows nothing of it (it is on every player's first page, and this is not).
+    A second renderer (a preview in the workbench or the editor, a context of its own) holds
+    the model's maps again while it is open: a context shares nothing with another. On
+    three.js's new renderer every copy's maps go up as before.
+  - **What a model costs on the card has a budget** (`modelVideoBytes`, `lib/videoMemory.ts`;
+    `BUDGETS.video`, `BUDGETS.game`): its maps with their mipmaps at 4 bytes a pixel and its
+    mesh at 48 bytes a vertex, read from the manifest's `inspection`, so the checks run in
+    the browser too. A character may take 70 MB (each takes 67.6: three maps of 2,048 px), a
+    prop, a weapon and a surface 18 MB, and the models of one game 384 MB together
+    (`gameCosts`, `lib/gameModels.ts`: the heaviest level and character, each file once; the
+    yard as Alice is 214 MB). `checkModel` makes a file over its line an error, at the intake
+    and in the Assets tab; `infra/assetFacts.test.ts` fails over either line; `pnpm assets`
+    prints each file's. See [docs/game/content.md](content.md)'s "What a game holds on the
+    graphics card is counted".
   - **Its textures are filtered at a slant** (`sharpenTextures`, `engine/textures.ts`, as a
     model or a prop is loaded: `ANISOTROPY`, 8, which three.js holds to what the card can do):
     a wall seen along its face keeps its grain where it blurred. Phase 1 of the rendering plan;

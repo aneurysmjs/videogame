@@ -16,6 +16,7 @@ import {
   SHADOWS_AS_EVER,
 } from '@/modules/game/lib/quality';
 import type { FrameCounts, GpuTime, MeasuredFrame } from '@/modules/game/lib/stats';
+import type { Held } from '@/modules/game/lib/videoMemory';
 import type { BenchGuestsParams, GuestsCost } from '@/modules/studio/engine/benchGuests';
 import {
   type BenchEngine,
@@ -184,6 +185,7 @@ function fakeEngine(): FakeEngine {
         setOverlay: vi.fn<Game['setOverlay']>(),
         drawnBy: vi.fn<Game['drawnBy']>(() => ({ renderer: 'WebGLRenderer', backend: 'WebGL 2' })),
         // As today's renderer answers: the passes of a tier that has them, at the tier's scale.
+        held: vi.fn<Game['held']>(() => HELD),
         passes: vi.fn<Game['passes']>(() =>
           params.quality?.passes ? ['world', 'copy', 'bloom', 'output'] : null,
         ),
@@ -324,6 +326,15 @@ async function played(bench: Bench, game: MadeGame): Promise<BenchOutcome | null
 
   return bench.run.done;
 }
+
+/** What the fake game says it holds on the graphics card: the record keeps it as given. */
+const HELD: Held = {
+  maps: { count: 11, bytes: 212_500_000 },
+  targets: { count: 1, bytes: 33_600_000 },
+  meshes: { count: 40, bytes: 5_800_000 },
+  bytes: 251_900_000,
+  shared: true,
+};
 
 describe('startBenchRun', () => {
   beforeEach(() => {
@@ -472,7 +483,8 @@ describe('startBenchRun', () => {
       saved: PLAN.marks.map((mark) => settled + mark + (mark > 180 ? 1 : 0)),
     };
     expect(outcome?.result).toEqual({
-      version: 5,
+      version: 6,
+      held: HELD,
       at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
       commit: 'abc1234',
       scene: 'solo',
