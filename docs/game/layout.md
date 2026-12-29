@@ -42,6 +42,12 @@ src/modules/game/
     levels/     #   a level a file (yard.json: the game's; courtyard.json; arena.json: the
                 #   workbench's), named for its id: floor, spawn, blocks, patrols, decor
     props/      #   a prop a file: its model in assets/props/ and how it fits a box (wall.json)
+    surfaces/   #   a surface a file (none yet): its maps in assets/surfaces/, the metres a
+                #   repeat covers, whether a block's colour tints it. No part of Content
+                #   (infra/surfaces.ts reads it), as look.json is not
+    dress/      #   what a level wears, a file a level, named for the level's id (none yet): a
+                #   surface for its floor and one for each kind of its blocks. No part of
+                #   Content either
   lib/          # pure game logic: no three.js, no DOM, no React — unit-tested
     content.ts  # the definitions' types (CharacterDefinition, EnemyDefinition, WeaponDefinition,
                 #   Content…; Loadout,
@@ -74,6 +80,13 @@ src/modules/game/
     photoBox.ts # a box that wears a photo: straighten (the face seen at an angle, made
                 #   straight), reliefOf and normalMap (height from its shading), the faces laid
                 #   out on one texture, boxMesh; photoBox does it all (scripts/make-wall.mts)
+    photoTile.ts # a square that repeats, from a photo: middleSquare, meetEdges (its far
+                #   edges laid over its near ones), evenLight, tileNormals (a normal map that
+                #   wraps); photoTile does it all (scripts/make-surface.mts)
+    surface.ts  # SurfaceDefinition and LevelDress (what the floor and the plain blocks are
+                #   drawn with; no part of Content), Dressing, dressOf, dressProblems (its
+                #   check), blocksWorn (a level's blocks by what they wear), mapPlace (where a
+                #   corner is on a surface's maps, by the metre)
     clock.ts    # tick(): the fixed step as a pure function of frame time, time scale and
                 #   single steps (stepOnce); STEP, MAX_FRAME_TIME, TIME_SCALE; beatScale: the
                 #   beat of slow motion after a kill, on real time
@@ -383,6 +396,13 @@ src/modules/game/
     budgets.ts  # BUDGETS: what the game's files may cost; overBudget() names what goes over;
                 #   PIECE_BUDGET: what the pieces of cuts may cost a frame (triangles held, cuts
                 #   a step, draw calls)
+    videoMemory.ts # what a file costs on the graphics card, worked out from what was read
+                #   of it: mapBytes (a map with its mipmaps), meshBytes, modelVideoBytes;
+                #   pictureBytes and drawnIntoBytes (a picture's and a target's, for the count
+                #   in the page); Held (what a game holds: maps, targets, meshes)
+    gameModels.ts # gameModels: the files one game draws with (its character, its level's
+                #   enemies, props and surfaces, her weapons), gameCosts and gameOverBudget:
+                #   the heaviest game against BUDGETS.game
     assetChecks.ts # checkModel: what makes a model one the game can use (errors, warnings,
                 #   notes), over what was read from its file (ModelInspection); CUTTING: how
                 #   the laser takes each kind, so what an open mesh is (an error, a warning)
@@ -581,6 +601,12 @@ src/modules/game/
                    #   shadow drawn as solid)
     textures.ts    # sharpenTextures: anisotropic filtering (ANISOTROPY) on every texture of a
                    #   loaded model
+    sharedMaps.ts  # shareMaps: a file's maps on the card once a game, however many copies of
+                   #   it are parsed (a later copy's textures pointed at the first's pictures,
+                   #   by the file's bytes)
+    census.ts      # census: what a game holds on the card, counted from three.js's objects
+                   #   (Game.held): pictures, meshes, what is drawn into; createTargetsKept (the
+                   #   targets a drawer hands out), targetsOf (a pass's own)
     followCamera.ts # createFollowCamera: the camera behind a character, over her shoulder and
                    #   in front of blocks, turned by the mouse (place, aimRay, distance, lens,
                    #   setLens; setSight: moved to her eye as a scope comes up); what both
@@ -599,6 +625,9 @@ src/modules/game/
                    #   dispose (the shadow map too)
     props.ts       # propShape (a prop's model, its meshes merged), createPropMeshes
                    #   (one InstancedMesh a part for every box sharing it), loadPropShape
+    surfaces.ts    # loadSurface (a surface's maps as three.js's own material, set to repeat),
+                   #   dressedBlocks (the blocks of one surface in one mesh, each corner placed
+                   #   on the maps by where it is in the world), dressedFloor, disposeSurface
     character.ts   # createCharacterView: the player's model (a .glb) and its walk/idle, or the
                    #   capsule stand-in, weapon in hand (wield: another one; every carried
                    #   weapon's model fetched as she is made); fitModel sizes and
@@ -710,6 +739,8 @@ src/modules/game/
                    #   how to export
     props/         # a prop's model a file (<id>.glb), from `pnpm asset:add --kind prop`: wall.glb,
                    #   made from a photo (scripts/make-wall.mts); README
+    surfaces/      # a surface's maps a file (<id>.glb), from `pnpm asset:add --kind surface`
+                   #   (none yet); README: what a picture must be to tile
     weapons/       # a weapon's model a file (<id>.glb), from `pnpm asset:add --kind weapon`,
                    #   laid along its barrel: iron-reaper.glb, from Meshy.ai; README
     portraits/     # a character's portrait a file (<id>.webp, 512 × 768, his whole body, made by
@@ -748,6 +779,12 @@ src/modules/game/
                    #   before it is shrunk: Node only, for `pnpm asset:add --kind weapon`
     photoBox.ts    # readRaster (a photo, with sharp), photoBoxModel (lib/photoBox.ts's box as a
                    #   .glb): Node only, for scripts/make-wall.mts
+    photoTile.ts   # photoTileModel (lib/photoTile.ts's square as a .glb, its maps set to
+                   #   repeat): Node only, for scripts/make-surface.mts
+    surfaces.ts    # DRESSING: every surface and every level's dress, read from content/surfaces/
+                   #   and content/dress/; surfaceModelsOf, each surface's
+                   #   assets/surfaces/<model>.glb
+    surfaces.schema.ts # surfaceDefinitionSchema, levelDressSchema, readDressing
     levels.test.ts # every level file passes validateLevel; the yard as it was as code, and its
                    #   fights replayed with and without props
     soundFiles.ts  # SOUND_FILES: every recording in assets/sounds/ by file name (a glob)
@@ -820,7 +857,8 @@ src/modules/studio/             # the admin's tools, never in a player's page (s
   lib/          # pure: contentDiff.ts (tunedContent: the definitions with the editor's tuning in
                 #   them, each weapon as tunedDefinition writes it; contentChanges: those that differ
                 #   from the project's; lookChanges: the look's file, when the editor's look
-                #   is not the project's), tuningDraft.ts
+                #   is not the project's; dressChanges: each level's dress that differs),
+                #   tuningDraft.ts
                 #   (who wins between the editor's draft here and the admin's account's:
                 #   settleDraft, DraftMark: synced, unsent, closing; markAnswered), editorWidth.ts
                 #   (the editor sidebar's width limits: EDITOR_WIDTH, clampEditorWidth);
@@ -835,7 +873,9 @@ src/modules/studio/             # the admin's tools, never in a player's page (s
                 #   arsenal, on keys 1 to 4, and the drones it is given; arenaSquad: a type a
                 #   slot of hers, her own loadout's), levelEditor.ts (the
                 #   Level tab's edits: moveBlock, resizeBlock,
-                #   addBlock, addPatrol…, snapped to SNAP; floorPointOf), camera.ts (the Camera
+                #   addBlock, addPatrol…, snapped to SNAP; floorPointOf), dressEditor.ts (what
+                #   a level wears, picked: WEARERS, wornBy, wear), glbPicture.ts (a .glb's
+                #   colour map as its own bytes, for a swatch, with no three.js), camera.ts (the Camera
                 #   tab: CAMERA_GROUPS, withCamera, shownView: where a change is seen from);
                 #   portrait.ts (a portrait's framing, from his height: portraitView,
                 #   PORTRAIT_SIDE); bench.ts (the combat benchmark: benchPlan, its five
@@ -917,7 +957,8 @@ src/modules/studio/             # the admin's tools, never in a player's page (s
                 #   and PhysicsDebugLegend (its colours); SettingSlider is one number from its row
                 #   (the editor's and the workbench's); the workbench: WorkbenchPage (who may
                 #   open it), Workbench (tabs, its own definitions, one store), AssetsTab,
-                #   FitTab + FitPreview, CameraTab, LevelTab + LevelMap, ArenaTab, CutsTab,
+                #   FitTab + FitPreview, CameraTab, LevelTab + LevelMap + LevelDress (the
+                #   surface its floor and each kind of its blocks wear), ArenaTab, CutsTab,
                 #   BenchTab (the combat benchmark: its settings, its game, its result)
 ```
 

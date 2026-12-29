@@ -1,6 +1,7 @@
 import { ARM_BONE_NAMES, ARM_BONES, isArmBone } from '@/modules/game/lib/arm';
 import { type Budgets, MB, type ModelKind } from '@/modules/game/lib/budgets';
 import { type ClipMap, GROUND_PARTS } from '@/modules/game/lib/character';
+import { modelVideoBytes } from '@/modules/game/lib/videoMemory';
 
 /**
  * What makes a model one the game can use, as plain functions over what was read from its file
@@ -119,7 +120,8 @@ function megabytes(bytes: number): string {
 /**
  * Everything wrong with a model of `kind`, most serious first. Errors: a compression the game
  * cannot decode, a skin that is not one tree, an open mesh the laser cuts (`CUTTING`),
- * vertices quantized with no way back, over its budget. Warnings: no arms to hold a weapon with, no walk or no idle,
+ * vertices quantized with no way back, over its budget (its bytes, its triangles, the video
+ * memory its maps and mesh take). Warnings: no arms to hold a weapon with, no walk or no idle,
  * never welded, a texture over the budget (shrinking resizes it), data nothing uses (shrinking
  * drops it). Notes: a looping clip that travels (the game keeps it on the spot).
  *
@@ -175,6 +177,10 @@ export function checkModel(
   if (model.triangles > budgets.triangles[kind]) {
     error(`It has ${model.triangles} triangles, over the ${budgets.triangles[kind]} budget.`);
   }
+  const video = videoProblem(model, budgets.video[kind]);
+  if (video) {
+    problems.push(video);
+  }
 
   const sides = ['Right', 'Left'] as const;
   const missing = sides.flatMap((side) =>
@@ -226,6 +232,24 @@ export function checkModel(
   return problems.sort(byLevel);
 }
 
+/**
+ * A model that takes more video memory than its kind may (`Budgets.video`), counted as the game
+ * holds it (`modelVideoBytes`): its maps uncompressed with their mipmaps, and its mesh. An
+ * error: shrinking makes a map smaller than its side's budget, never fewer of them. The intake
+ * checks a download with no such budget (its maps are not yet shrunk), and the file it would
+ * write with it.
+ */
+function videoProblem(model: ModelInspection, budget: number): AssetProblem | null {
+  const video = modelVideoBytes(model);
+
+  return video > budget
+    ? {
+        level: 'error',
+        message: `It takes ${megabytes(video)} of video memory (its ${model.textureSides.length} maps uncompressed, with their mipmaps, and its mesh), over the ${megabytes(budget)} budget: fewer or smaller maps.`,
+      }
+    : null;
+}
+
 const ORDER: Record<ProblemLevel, number> = { error: 0, warning: 1, note: 2 };
 
 /** Errors first, then warnings, then notes. */
@@ -249,6 +273,10 @@ function stillProblems(
     triangles: budgets.triangles[kind],
     side: budgets.textureSide[kind],
   };
+  const video = videoProblem(model, budgets.video[kind]);
+  if (video) {
+    problems.push(video);
+  }
 
   if (model.bytes > budget.bytes) {
     problems.push({
@@ -293,6 +321,23 @@ function stillProblems(
   }
 
   return problems;
+}
+
+/**
+ * What is wrong with a surface's maps (`lib/surface.ts`), past what a prop is checked for: a
+ * surface is its maps, so a file with none is no surface. The game reads its first material and
+ * draws nothing of its mesh.
+ */
+export function checkSurface(model: ModelInspection): AssetProblem[] {
+  return model.textureSides.length === 0
+    ? [
+        {
+          level: 'error',
+          message:
+            'It has no texture: a surface is its maps (a colour map at least), repeated over what wears it.',
+        },
+      ]
+    : [];
 }
 
 /** Whether any of `problems` stops the intake. */

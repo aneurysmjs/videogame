@@ -285,6 +285,62 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
       on the CPU once a frame (`lib/` look functions, `engine/particles.ts`) and costs tens of
       microseconds with eight players; the numbers, and why none was worth a twin on the GPU,
       are in the workbench's "Phase 6 held against it".
+  - **What a game holds on the graphics card is counted, and has a budget** (phase 7 of the
+    rendering plan; `lib/videoMemory.ts`, `lib/gameModels.ts`, `engine/sharedMaps.ts`,
+    `engine/census.ts`): video memory beside the download.
+    - **A file's cost on the card is worked out from the file** (`modelVideoBytes`): each
+      map's pixels with its mipmaps at 4 bytes (a map of 2,048 px is 22.4 MB, one of 1,024 px
+      5.6 MB) and its mesh at 48 bytes a vertex. A character is 67.6 MB (three maps of
+      2,048 px), the wall 11.2 MB, the Iron Reaper 17.0 MB. `BUDGETS.video` holds each kind
+      to a line (a character 70 MB; a prop, a weapon and a surface 18 MB) and `BUDGETS.game`
+      the models of the heaviest game to 384 MB (the yard as Alice: 214 MB, three characters
+      and the wall). `pnpm assets` prints both, `infra/assetFacts.test.ts` fails over either,
+      the intake refuses a file over its line (`checkModel`), and the workbench's Assets tab
+      shows the same.
+    - **A file's maps are on the card once a game** (`shareMaps`). Each view parses its own
+      copy of a model (the game changes its copy), each copy came with its own pictures, and
+      each went up: two types of enemy drawn with one model held its maps twice, and every
+      one of eight players held every model again. three.js keeps one texture on the card for
+      every picture (a `Source`) and way of sampling it. So the first copy's pictures are kept
+      for the file, every later copy's textures are pointed at them, and the later copy's own
+      are closed at once, never uploaded. The file is known by its bytes, which the store
+      hands every holder alike; they are kept in the engine (a `WeakMap`) and never in the
+      store, which is on every player's first page. One player's game holds 67 MB less than
+      `main`'s did and eight players' 1,007 MB less; 9 maps of 2,048 px go up at load where
+      12 and 54 did. three.js's new renderer uploads a texture for each, whatever they show:
+      nothing is saved there, and the record says so (`Held.shared`).
+    - **The game counts what it holds** (`Game.held()`, `census`): every picture a material
+      in the scene draws with, the skeletons' bones, the surroundings, every mesh's buffers,
+      and what the frame is drawn into (the sun's map, the pipeline's squares, the scope's:
+      `Drawer.targets`). It is counted from three.js's own objects, sizes times bytes a
+      pixel, so tests hold the sums (`census.test.ts`) and the benchmark's record keeps them
+      (`BenchResult.held`). Held against every call WebGL was given on the real GPU it is
+      within 1.3 MB, on each tier, for one player and eight. Not in it: the canvas's own
+      picture, the programs, and what the browser and the driver keep besides.
+    - **What a game holds** at 1,920 × 1,080, in MB, one player then eight: Low 233 and 249,
+      Medium 267 and 283, High 472 and 488. The models' maps are 212.5 of each (nine of
+      2,048 px, the three characters', and two of 1,024 px, the wall's), the scope's square
+      and the surroundings 15, one player's meshes 6. Medium adds the sun's map (33.6). High
+      holds a larger one (75.5) and 164 more for what its pipeline draws into (light in half
+      floats at four samples a pixel, its depth, the bloom's chain, the scope's square in
+      light). Eight players add 16 of meshes and no map.
+    - **Every map keeps its size.** Her maps hold about 1,030 texels a metre of her. At
+      1,920 × 1,080 the camera at rest shows a metre of her on 290 pixels, so a frame reads
+      between the 1,024 and the 512 px levels of her maps; the 2,048 px level is read within
+      1.8 m of the camera, within 6.4 m through the 3.5× scope, and at 3,840 × 2,160 at rest.
+      Capped at 1,024 px, 1 to 2% of a frame's pixels change (3% through the scope on Low
+      and Medium), by one level of 255 on average, nine pixels or fewer by more than 8 and
+      none by more than 19, and the models' maps take 61.5 MB in place of 212.5.
+      No file was made smaller: what it would save is under the budget already, and it is
+      seen on the largest screens. **No tier caps a map's size**: it was measured by a switch
+      of the benchmark's page alone, and is the first thing to build if a phone's memory asks.
+    - **No KTX2.** Nothing asks for it yet: no map goes up at first sight (every model's is
+      up before the first step, in the frames the models come in on), and with a file's maps
+      held once a game is inside its budget on every tier. It would take a transcoder in the
+      page and an encoder on this machine.
+    - **What is written to the card every frame** is the skeletons' bones (a texture of
+      12 × 12 a body drawn) and the copies' places and colours (`engine/copies.ts`), about
+      24 KB a frame for one player: no map.
   - **The pipeline** (`engine/pipeline.ts`, `engine/layers.ts`, `engine/glow.ts`): what a
     frame goes through on the high tier, on today's `WebGLRenderer` alone, in three.js's
     `EffectComposer` (`three/addons/postprocessing/`). No second stack in TSL: three.js's new
@@ -629,6 +685,72 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     every script. **Done when it held**: the yard's walls
     drawn as worn slabs, one a wall, the file fetched once, and the fights on the yard step for
     step as before (`infra/levels.test.ts`).
+
+- **Surfaces** (`content/surfaces/<id>.json`, `content/dress/<level>.json`,
+  `assets/surfaces/<model>.glb`, `lib/surface.ts`, `infra/surfaces.ts`,
+  `infra/surfaces.schema.ts`, `engine/surfaces.ts`; how to bring one in:
+  `assets/surfaces/README.md`; phase 7 of the rendering plan): **what the floor and the plain
+  blocks are drawn with**. A surface is a set of maps that tile (a colour and a normal map, one
+  material on a square in a `.glb`), repeated every `tile` metres whatever it covers. A level's
+  **dress** names a surface for its floor and one for each kind of its blocks (`wall`,
+  `pillar`, `barricade`, `block`), or `null` for plain. Only a look: the level's boxes are
+  still what collides and hides, and a block that names a prop keeps its model.
+  **None ships yet.** Neither folder of definitions holds a file, `assets-raw/` holds no
+  picture of a floor or a block, and every level is drawn as it was, mesh for mesh. The whole
+  path was proven on the wall's picture, on the yard, in a copy of the tree (the workbench's
+  "Phase 7 held against it").
+  - **Neither is in `Content`**, as the look of the picture is not. `infra/surfaces.ts` reads
+    the two folders (`DRESSING`), `createGame` takes it (`CreateGameParams.dressing`: what
+    ships unless given) and hands the level's dress to `createWorld` (`worn`). No rule reads
+    it, so dressing a level moves no `contentVersion`, no content hash and no rules hash,
+    restarts no match and redeploys no game server (its bundle holds every level's file whole
+    and none of these). The online view draws no level, and so no surface.
+  - **Its check is `dressProblems`** (`lib/surface.ts`), as `contentProblems` is the
+    content's, and with the same three users: the tests run it and both schemas on what ships
+    (`infra/surfaces.test.ts`), the workbench's Level tab lists what it says, and what a script
+    or the editor writes goes through the schemas (`pnpm asset:add`, `contentWrite.ts`). Two
+    surfaces share no id and an id is a file's name; a repeat covers some ground; a level has
+    one dress, for a level there is, naming surfaces there are. A surface whose maps are not in
+    `assets/surfaces/` is no problem: what wears it is drawn plain.
+  - **They tile by the metre, and no shader of ours does it.** The material is three.js's own,
+    read from the file (`loadSurface`) with its maps set to repeat. Where each corner of a mesh
+    is on the maps is worked out as the mesh is made, from where the corner is in the world
+    (`mapPlace`: metres over `tile`; a wall's maps stand upright, the floor's and a top's lie
+    as a map of the level is read). So a repeat is the same size on a pillar and on a wall of
+    30 m, and runs on unbroken from one block to the next in its plane.
+  - **A draw a surface.** The blocks that wear one surface are one mesh (`dressedBlocks`: the
+    boxes `blocksMesh` draws, corner for corner), the floor one more (`dressedFloor`), and the
+    blocks left plain stay in `blocksMesh`'s one. Until a surface's maps are in, and for good
+    where its file is missing or does not load (a warning), what wears it is drawn plain. **A
+    dressed floor has no grid of lines**: its maps say how far and how fast. On the yard with
+    everything in one surface a frame is one draw fewer on Low and Medium and two fewer on
+    High (the grid's), and the blocks' draw is the plain blocks' with another material; each
+    surface more is one draw more, and one into the sun's shadow map.
+  - **A tint is the surface's** (`tinted`): a block that wears a tinted surface keeps its own
+    colour, multiplied into the colour map (a colour a corner); untinted, the maps show as
+    they are. The floor has no colour of its own and is never tinted.
+  - **Its maps are a file like a model's.** `assets/surfaces/<model>.glb` is in the manifest
+    as a `prop` and held to a prop's budgets (0.5 MB, maps of 1,024 px, 18 MB on the card). It
+    is fetched through the store, its maps held on the card once a game (`shareMaps`) and
+    counted with the level's models (`gameModels`, `ModelUsers.worn`). Its colours are sRGB
+    and its normals linear, as glTF has them; both are WebP as every shrunk model's are, with
+    mipmaps made as they go up and sharpened at a slant (`sharpenTextures`). On the proof's
+    normal map WebP moved a normal 1.8° on average and 3.8° at the 95th pixel in a hundred
+    from the PNG's.
+  - **Every tier draws a surface alike**: the same material and maps on Low, Medium and High,
+    lit by the tier's lights and shadows. Its programs are made at load with the level's.
+    three.js's new renderer draws it by the same path (a standard material, no node of ours).
+  - **Made from a photo** (`scripts/make-surface.mts`, `lib/photoTile.ts`, pure and tested,
+    `infra/photoTile.ts`): the largest square in the middle of a photo, its far edges laid
+    over its near ones so they meet, its light evened out, and a normal map worked out from
+    its fine shading as the wall's is. A flat face seen at an angle is straightened first
+    (`--corners`, `--aspect`); a picture that already repeats is left as it is
+    (`--seamless`). Then `pnpm asset:add <file> --as <id> --kind surface --tile <metres>`
+    checks it (`checkModel` as a prop, `checkSurface`: a surface with no map is none), shrinks
+    it and writes its file, its manifest entry and `content/surfaces/<id>.json`. Any `.glb`
+    whose first material has a colour map comes in the same way. A level then wears it in the
+    workbench's Level tab ([docs/workbench.md](../workbench.md)), or in its dress's file.
+    What a picture must be to tile is in `assets/surfaces/README.md`.
 
 - **Tuning** (`lib/tuning.ts`): what the editor can change while the game runs, the characters'
   `CharacterTunings` (`lib/character.ts`): one `CharacterTuning` per character, at

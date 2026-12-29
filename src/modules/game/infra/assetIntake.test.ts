@@ -7,6 +7,9 @@ import {
   intakeDefinitions,
   modelKindOf,
   PROPS_FOLDER,
+  STILL_FOLDERS,
+  SURFACE_TILE_DEFAULT,
+  SURFACES_FOLDER,
   WEAPONS_FOLDER,
 } from '@/modules/game/infra/assetIntake';
 import { CHARACTER_FILES, CONTENT } from '@/modules/game/infra/content';
@@ -16,6 +19,7 @@ import {
   propDefinitionSchema,
   weaponDefinitionSchema,
 } from '@/modules/game/infra/content.schema';
+import { surfaceDefinitionSchema } from '@/modules/game/infra/surfaces.schema';
 import { defaultCharacter } from '@/modules/game/lib/loadout';
 
 const CONTENT_DIR = 'src/modules/game/content';
@@ -88,6 +92,21 @@ describe('intakeDefinitions', () => {
     expect(modelKindOf('enemy')).toBe('enemy');
     expect(modelKindOf('prop')).toBe('prop');
     expect(modelKindOf('weapon')).toBe('weapon');
+  });
+
+  it("holds a surface's maps to a prop's budgets: they are a prop's maps, on a square", () => {
+    expect(modelKindOf('surface')).toBe('prop');
+  });
+
+  it('knows the folder of each kind drawn still, and none for one that has clips', () => {
+    expect(STILL_FOLDERS).toEqual({
+      prop: PROPS_FOLDER,
+      weapon: WEAPONS_FOLDER,
+      surface: SURFACES_FOLDER,
+    });
+    expect(STILL_FOLDERS.surface).toBe('surfaces');
+    expect(STILL_FOLDERS.character).toBeUndefined();
+    expect(STILL_FOLDERS.enemy).toBeUndefined();
   });
 
   it('gives every type that uses a model its new clips', () => {
@@ -243,5 +262,97 @@ describe('intakeDefinitions', () => {
       ...weapon,
       model: weapon.id,
     });
+  });
+
+  it('makes a new surface, repeating every two metres and untinted unless told', () => {
+    const [made, ...more] = intakeDefinitions({
+      id: 'worn-concrete',
+      kind: 'surface',
+      clips: {},
+      files: FILES,
+    });
+
+    expect(more).toEqual([]);
+    expect(made.path).toBe(`${SURFACES_FOLDER}/worn-concrete.json`);
+    expect(made.path).toBe('surfaces/worn-concrete.json');
+    expect(surfaceDefinitionSchema.parse(JSON.parse(made.text))).toEqual({
+      id: 'worn-concrete',
+      label: 'Worn concrete',
+      notes: expect.stringContaining('pnpm asset:add'),
+      model: 'worn-concrete',
+      tile: SURFACE_TILE_DEFAULT,
+      tinted: false,
+    });
+    expect(SURFACE_TILE_DEFAULT).toBe(2);
+  });
+
+  it('makes a new surface with the repeat and the tint it was told', () => {
+    const [made] = intakeDefinitions({
+      id: 'red-brick',
+      kind: 'surface',
+      clips: {},
+      files: FILES,
+      surface: { tile: 3.5, tinted: true },
+    });
+
+    expect(surfaceDefinitionSchema.parse(JSON.parse(made.text))).toMatchObject({
+      id: 'red-brick',
+      label: 'Red brick',
+      model: 'red-brick',
+      tile: 3.5,
+      tinted: true,
+    });
+  });
+
+  it('gives a surface already there a new repeat or tint, keeping the rest of its file', () => {
+    // As a person left it: its name and its notes their own, its maps in another file.
+    const text = `${JSON.stringify(
+      {
+        id: 'worn-concrete',
+        label: 'The yard’s floor',
+        notes: 'Two metres of the car park, photographed at noon.',
+        model: 'car-park',
+        tile: 2,
+        tinted: false,
+      },
+      null,
+      2,
+    )}\n`;
+    const files = { ...FILES, [`${SURFACES_FOLDER}/worn-concrete.json`]: text };
+    const intake = { id: 'worn-concrete', kind: 'surface', clips: {}, files } as const;
+
+    const [wider] = intakeDefinitions({ ...intake, surface: { tile: 4 } });
+    const [tinted] = intakeDefinitions({ ...intake, surface: { tinted: true } });
+
+    expect(wider.path).toBe(`${SURFACES_FOLDER}/worn-concrete.json`);
+    expect(wider.text).toBe(text.replace('"tile": 2', '"tile": 4'));
+    expect(tinted.text).toBe(text.replace('"tinted": false', '"tinted": true'));
+  });
+
+  it('writes nothing for a surface already there when nothing of it changes', () => {
+    const [made] = intakeDefinitions({
+      id: 'worn-concrete',
+      kind: 'surface',
+      clips: {},
+      files: FILES,
+      surface: { tile: 3, tinted: true },
+    });
+    const files = { ...FILES, [made.path]: made.text };
+    const intake = { id: 'worn-concrete', kind: 'surface', clips: {}, files } as const;
+
+    // Told nothing, it keeps what it has: not the defaults.
+    expect(intakeDefinitions(intake)).toEqual([]);
+    expect(intakeDefinitions({ ...intake, surface: {} })).toEqual([]);
+    expect(intakeDefinitions({ ...intake, surface: { tile: 3, tinted: true } })).toEqual([]);
+  });
+
+  it('refuses a surface whose repeat no surface may have, and one whose id is no file name', () => {
+    const intake = { kind: 'surface', clips: {}, files: FILES } as const;
+
+    // The schema's own refusal, which names what it refuses.
+    expect(() => intakeDefinitions({ ...intake, id: 'brick', surface: { tile: 0 } })).toThrow(
+      /"tile"/,
+    );
+    expect(() => intakeDefinitions({ ...intake, id: 'walls/brick' })).toThrow('no folder name');
   });
 });

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { census } from '@/modules/game/engine/census';
 import { createControls, type MakeControls } from '@/modules/game/engine/controls';
 import { createCrowd } from '@/modules/game/engine/crowd';
 import type { MakeDrawer } from '@/modules/game/engine/drawer';
@@ -43,6 +44,7 @@ import {
 } from '@/modules/game/infra/propModels';
 import { storedQuality } from '@/modules/game/infra/quality.storage';
 import { SOUND_FILES } from '@/modules/game/infra/soundFiles';
+import { DRESSING, type SurfaceModels, surfaceModelsOf } from '@/modules/game/infra/surfaces';
 import type { CameraSettings, CameraView } from '@/modules/game/lib/camera';
 import { characterTuningOf } from '@/modules/game/lib/character';
 import {
@@ -88,7 +90,9 @@ import {
   resquadGame,
   retuneGame,
 } from '@/modules/game/lib/step/state';
+import { type Dressing, dressOf } from '@/modules/game/lib/surface';
 import type { Tuning } from '@/modules/game/lib/tuning';
+import type { Held } from '@/modules/game/lib/videoMemory';
 
 export interface Game {
   /** Change how the character, drones and enemies behave. Takes effect from the next step. */
@@ -163,6 +167,12 @@ export interface Game {
    * or `null` where a frame is one draw: a tier with no passes, or a renderer with no pipeline.
    */
   passes(): string[] | null;
+  /**
+   * What the game holds on the graphics card now, counted from what it draws with
+   * (`engine/census.ts`): its maps, what it draws into and its meshes. For the benchmark's
+   * record: it walks the whole scene, so nothing asks it every frame.
+   */
+  held(): Held;
   /** The device pixels a CSS pixel is drawn with, a side: the device's and the render scale's. */
   pixelRatio(): number;
   /**
@@ -257,6 +267,14 @@ export interface CreateGameParams {
   enemyModels?: Partial<EnemyModels>;
   /** Each prop's model, by its id: a block whose prop has none is drawn as its box. */
   propModels?: PropModels;
+  /**
+   * The surfaces there are and what each level wears (`lib/surface.ts`): only seen, no rule reads
+   * it. What ships (`DRESSING`, `content/surfaces/` and `content/dress/`) unless given; the
+   * workbench gives the one it is editing.
+   */
+  dressing?: Dressing;
+  /** Each surface's maps, by its id: what wears a surface with none is drawn plain. */
+  surfaceModels?: SurfaceModels;
   /** Each weapon's model, by its id: a weapon with none is drawn from its look. */
   weaponModels?: WeaponModels;
   seed?: number;
@@ -360,6 +378,8 @@ export function createGame(
     playerModel,
     enemyModels = enemyModelsOf(content.enemies),
     propModels = propModelsOf(content.props),
+    dressing = DRESSING,
+    surfaceModels = surfaceModelsOf(dressing.surfaces),
     weaponModels = weaponModelsOf(content.weapons),
     seed = Math.floor(Math.random() * 2 ** 32),
     assets,
@@ -400,6 +420,11 @@ export function createGame(
     props: content.props,
     models: propModels,
     store,
+    worn: {
+      dress: dressOf(dressing, level.id),
+      surfaces: dressing.surfaces,
+      models: surfaceModels,
+    },
     quality,
     look,
     drawer,
@@ -849,6 +874,7 @@ export function createGame(
 
     drawnBy: stage.drawnBy,
     passes: stage.drawer.passes,
+    held: () => census({ scene, targets: stage.drawer.targets(), shared: !stage.drawer.nodes }),
     pixelRatio: () => renderer.getPixelRatio(),
     lighting: () => lighting,
 

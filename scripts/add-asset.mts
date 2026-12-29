@@ -1,8 +1,8 @@
 // Brings a model from Meshy.ai into the game, in one command:
 //
-//   pnpm asset:add <download.glb> --as <id> --kind character|enemy|prop|weapon [--dry] [--replace]
-//                  [--clip <slot>=<clip name>]… [--fit stretch|contain|tile]
-//                  [--source <text>] [--licence <text>]
+//   pnpm asset:add <download.glb> --as <id> --kind character|enemy|prop|weapon|surface [--dry]
+//                  [--replace] [--clip <slot>=<clip name>]… [--fit stretch|contain|tile]
+//                  [--tile <metres>] [--tinted] [--source <text>] [--licence <text>]
 //
 // It reads the download and says what is in it, checks it against what the game needs
 // (lib/assetChecks.ts: an error stops, a warning is printed), works out which clip plays what,
@@ -19,6 +19,11 @@
 //   A level's block then names it (`"prop": "<id>"`), in the file or the workbench's Level tab.
 //   A weapon's definition, content/weapons/<id>.json (a new one copied from the first weapon's,
 //   to fit in the workbench): a character then carries it (`"weapon": "<id>"`).
+//   A surface's maps (scripts/make-surface.mts makes them from a photo; any .glb whose first
+//   material has a colour map will do): assets/surfaces/<id>.glb, held to a prop's budgets, and
+//   its definition, content/surfaces/<id>.json, repeating every --tile metres (2 unless told),
+//   a block's colour kept over it as a tint with --tinted. A level's dress then names it
+//   (content/dress/<level>.json), in the file or the workbench's Level tab.
 //
 // --dry does all the reading, checking and shrinking, and writes nothing. --clip walk=Walking
 // overrides a guess (slots: idle, walk, run, back, jump, death, and aim-idle … aim-back for the
@@ -51,7 +56,7 @@ const ASSETS = join(ROOT, 'src/modules/game/assets');
 const CONTENT = join(ROOT, 'src/modules/game/content');
 const RAW = join(ROOT, 'assets-raw');
 const USAGE =
-  'Usage: pnpm asset:add <download.glb> --as <id> --kind character|enemy|prop|weapon [--dry] [--replace] [--clip <slot>=<name>]… [--fit stretch|contain|tile] [--source <text>] [--licence <text>]';
+  'Usage: pnpm asset:add <download.glb> --as <id> --kind character|enemy|prop|weapon|surface [--dry] [--replace] [--clip <slot>=<name>]… [--fit stretch|contain|tile] [--tile <metres>] [--tinted] [--source <text>] [--licence <text>]';
 
 function fail(message: string): never {
   console.error(message);
@@ -67,6 +72,8 @@ const { values, positionals } = parseArgs({
     replace: { type: 'boolean', default: false },
     clip: { type: 'string', multiple: true, default: [] },
     fit: { type: 'string' },
+    tile: { type: 'string' },
+    tinted: { type: 'boolean' },
     source: { type: 'string', default: 'Meshy.ai' },
     licence: { type: 'string' },
   },
@@ -77,7 +84,11 @@ const kind = values.kind;
 if (
   !download ||
   !id ||
-  (kind !== 'character' && kind !== 'enemy' && kind !== 'prop' && kind !== 'weapon') ||
+  (kind !== 'character' &&
+    kind !== 'enemy' &&
+    kind !== 'prop' &&
+    kind !== 'weapon' &&
+    kind !== 'surface') ||
   positionals.length > 1
 ) {
   fail(USAGE);
@@ -100,12 +111,14 @@ const load = <Module,>(path: string) => vite.ssrLoadModule(path) as Promise<Modu
 const facts = await load<typeof Facts>('/src/modules/game/infra/assetFacts.ts');
 const { shrinkModel } = await load<typeof Shrink>('/src/modules/game/infra/assetShrink.ts');
 const { layWeapon } = await load<typeof WeaponModel>('/src/modules/game/infra/weaponModel.ts');
-const { intakeDefinitions, ASSET_ID, modelKindOf } = await load<typeof Intake>(
+const { intakeDefinitions, ASSET_ID, modelKindOf, STILL_FOLDERS } = await load<typeof Intake>(
   '/src/modules/game/infra/assetIntake.ts',
 );
 // What the budgets and the manifest call it: a character's model is the player's kind.
 const modelKind = modelKindOf(kind);
-const { checkModel, hasErrors } = await load<typeof Checks>('/src/modules/game/lib/assetChecks.ts');
+const { checkModel, checkSurface, hasErrors } = await load<typeof Checks>(
+  '/src/modules/game/lib/assetChecks.ts',
+);
 const { BUDGETS, MB } = await load<typeof BudgetsModule>('/src/modules/game/lib/budgets.ts');
 const { mapClips, CLIP_FILES } = await load<typeof Character>('/src/modules/game/lib/character.ts');
 const { PROP_FITS } = await load<typeof PropFitModule>('/src/modules/game/lib/propFit.ts');
@@ -129,12 +142,20 @@ try {
   if (fit !== undefined && (kind !== 'prop' || !PROP_FITS.includes(fit))) {
     fail(`--fit ${fit}: a prop's, one of ${PROP_FITS.join(', ')}.`);
   }
-  // A prop and a weapon are drawn still: no clip.
-  const still = kind === 'prop' || kind === 'weapon';
+  const tile = values.tile === undefined ? undefined : Number(values.tile);
+  if (kind !== 'surface' && (tile !== undefined || values.tinted !== undefined)) {
+    fail("--tile and --tinted are a surface's.");
+  }
+  if (tile !== undefined && !(tile > 0)) {
+    fail(`--tile ${values.tile}: the metres one repeat of its maps covers.`);
+  }
+  // A prop, a weapon and a surface are drawn still: no clip.
+  const folder = STILL_FOLDERS[kind];
+  const still = folder !== undefined;
   if (still && values.clip.length > 0) {
     fail(`--clip: a ${kind} plays no clip.`);
   }
-  const target = still ? `${kind}s/${id}.glb` : `characters/${id}/model.glb`;
+  const target = still ? `${folder}/${id}.glb` : `characters/${id}/model.glb`;
   if (!values.dry && !values.replace && existsSync(join(ASSETS, target))) {
     fail(`${target} is already there: add --replace to put this one in its place.`);
   }
@@ -170,15 +191,14 @@ try {
     }`,
   );
 
-  // The download is checked for what it is; its size only matters once shrunk.
-  const unlimited = {
-    ...BUDGETS,
-    bytes: { player: Infinity, enemy: Infinity, prop: Infinity, weapon: Infinity },
-  };
-  const downloadFails = report(
-    'The download',
-    checkModel(before, { kind: modelKind, clips, budgets: unlimited }),
-  );
+  // The download is checked for what it is; its size, and what its maps take on the graphics
+  // card, only matter once shrunk.
+  const none = { player: Infinity, enemy: Infinity, prop: Infinity, weapon: Infinity };
+  const unlimited = { ...BUDGETS, bytes: none, video: none };
+  const downloadFails = report('The download', [
+    ...checkModel(before, { kind: modelKind, clips, budgets: unlimited }),
+    ...(kind === 'surface' ? checkSurface(before) : []),
+  ]);
 
   // A weapon is laid in its own frame first: its butt at the origin, its barrel along +z.
   let laid: Uint8Array = raw;
@@ -224,11 +244,22 @@ try {
           .map((file) => `${folder}/${file}`)
       : [];
   const files = Object.fromEntries(
-    [...jsonIn('characters'), ...jsonIn('enemies'), ...jsonIn('props'), ...jsonIn('weapons')].map(
-      (path) => [path, readFileSync(join(CONTENT, path), 'utf8')],
-    ),
+    [
+      ...jsonIn('characters'),
+      ...jsonIn('enemies'),
+      ...jsonIn('props'),
+      ...jsonIn('weapons'),
+      ...jsonIn('surfaces'),
+    ].map((path) => [path, readFileSync(join(CONTENT, path), 'utf8')]),
   );
-  const writes = intakeDefinitions({ id, kind, clips, files, fit });
+  const writes = intakeDefinitions({
+    id,
+    kind,
+    clips,
+    files,
+    fit,
+    surface: { tile, tinted: values.tinted },
+  });
 
   if (values.dry) {
     console.log(
@@ -238,7 +269,7 @@ try {
     mkdirSync(RAW, { recursive: true });
     copyFileSync(download, join(RAW, `${id}.glb`));
     if (still) {
-      mkdirSync(join(ASSETS, `${kind}s`), { recursive: true });
+      mkdirSync(join(ASSETS, folder), { recursive: true });
     } else {
       mkdirSync(join(ASSETS, 'characters', id, 'animations'), { recursive: true });
       const keep = join(ASSETS, 'characters', id, 'animations', '.gitkeep');
@@ -259,6 +290,11 @@ try {
     if (kind === 'weapon') {
       console.log(
         `A character carries it with "weapon": "${id}" in its definition, or pick it in the workbench's Fit tab (Carries), and fit its points there.`,
+      );
+    }
+    if (kind === 'surface') {
+      console.log(
+        `A level wears it once its dress names it: content/dress/<level>.json, or the workbench's Level tab (Surfaces).`,
       );
     }
   }

@@ -42,6 +42,7 @@ function fakePipeline(told: string[] = [], blooms = true) {
     })),
     setLook: vi.fn<Pipeline['setLook']>(),
     running: vi.fn<Pipeline['running']>(() => ['world', 'copy', 'bloom', 'output']),
+    targets: vi.fn<Pipeline['targets']>(() => []),
     dispose: vi.fn<Pipeline['dispose']>(() => {
       told.push('pipeline');
     }),

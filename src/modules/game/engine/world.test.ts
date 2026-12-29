@@ -1,10 +1,14 @@
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
-import { BLOCKS_NAME, blocksMesh, createWorld } from '@/modules/game/engine/world';
+import { describe, expect, it, vi } from 'vitest';
+import { DRESSED_NAME, FLOOR_NAME } from '@/modules/game/engine/surfaces';
+import { BLOCKS_NAME, blocksMesh, createWorld, type Worn } from '@/modules/game/engine/world';
+import type { AssetStore } from '@/modules/game/infra/assetStore';
+import { testProp } from '@/modules/game/infra/testModel';
 import { TEST_LEVEL, TEST_PROP } from '@/modules/game/lib/fixtures';
 import type { Block } from '@/modules/game/lib/level';
 import { SHADOWS_AS_EVER } from '@/modules/game/lib/quality';
 import { fitSun } from '@/modules/game/lib/sunFit';
+import { type LevelDress, plainDress, type SurfaceDefinition } from '@/modules/game/lib/surface';
 
 /** Each corner of the level's slab, floor and `height` above it. */
 const cornersOf = (halfExtent: number, height: number) =>
@@ -257,5 +261,349 @@ describe('createWorld, the blocks', () => {
 
     expect(world.root.children.some((child) => child.name === BLOCKS_NAME)).toBe(false);
     world.dispose();
+  });
+});
+
+/** A store that hands out `bytes` for any url, and counts who holds what. */
+interface CountingStore extends AssetStore {
+  holding(): number;
+}
+
+function storeOf(bytes: Uint8Array): CountingStore {
+  let holders = 0;
+  return {
+    hold: vi.fn<AssetStore['hold']>(async () => {
+      holders += 1;
+      return bytes.slice().buffer;
+    }),
+    release: vi.fn<AssetStore['release']>(() => {
+      holders -= 1;
+    }),
+    progress: () => ({ loaded: 0, total: 0 }),
+    subscribe: () => () => {},
+    fetched: () => 0,
+    dispose: () => {},
+    holding: () => holders,
+  };
+}
+
+/** The world's meshes that are no copies of a prop, by what they are called. */
+function meshesCalled(root: THREE.Object3D, name: string): THREE.Mesh[] {
+  return root.children.filter(
+    (child): child is THREE.Mesh => child instanceof THREE.Mesh && child.name === name,
+  );
+}
+
+/** How many blocks a mesh of blocks draws: 24 corners a box. */
+function blocksIn(mesh: THREE.Mesh): number {
+  return mesh.geometry.getAttribute('position').count / 24;
+}
+
+/** The plain floor: the square a world always drew, under its grid. */
+function plainFloors(root: THREE.Object3D): THREE.Object3D[] {
+  return root.children.filter(
+    (child) => child instanceof THREE.Mesh && child.geometry instanceof THREE.PlaneGeometry,
+  );
+}
+
+function grids(root: THREE.Object3D): THREE.Object3D[] {
+  return root.children.filter((child) => child instanceof THREE.GridHelper);
+}
+
+/** What a world is made of, child by child: to tell two worlds drawn alike. */
+function drawn(root: THREE.Object3D): string[] {
+  return root.children.map((child) => {
+    const corners = (child as THREE.Mesh).geometry?.getAttribute('position').count ?? 0;
+
+    return `${child.type} "${child.name}" ${corners}`;
+  });
+}
+
+describe('createWorld, what the level wears', () => {
+  const BRICK: SurfaceDefinition = {
+    id: 'brick',
+    label: 'Brick',
+    notes: '',
+    model: 'brick',
+    tile: 2,
+    tinted: true,
+  };
+  const CONCRETE: SurfaceDefinition = {
+    ...BRICK,
+    id: 'concrete',
+    label: 'Concrete',
+    tile: 4,
+    tinted: false,
+  };
+  /** The floor and the one block in concrete, the walls and the pillars in brick, the barricade plain. */
+  const DRESS: LevelDress = {
+    ...plainDress('test-level'),
+    floor: 'concrete',
+    blocks: { wall: 'brick', pillar: 'brick', barricade: null, block: 'concrete' },
+  };
+  const WORN: Worn = {
+    dress: DRESS,
+    surfaces: [BRICK, CONCRETE],
+    models: { brick: '/surfaces/brick.glb', concrete: '/surfaces/concrete.glb' },
+  };
+  const count = (kind: Block['kind']) =>
+    TEST_LEVEL.blocks.filter((block) => block.kind === kind).length;
+  /** A surface's file with no picture in it (three.js decodes none in Node): its material alone. */
+  const surfaceFile = () => testProp({ textureSide: 0 });
+
+  it('with nothing worn, draws what it always drew: the plain floor under its grid, the blocks in one mesh', () => {
+    const world = createWorld(TEST_LEVEL);
+
+    expect(plainFloors(world.root)).toHaveLength(1);
+    expect(grids(world.root)).toHaveLength(1);
+    expect(meshesCalled(world.root, BLOCKS_NAME).map(blocksIn)).toEqual([TEST_LEVEL.blocks.length]);
+    expect(meshesCalled(world.root, DRESSED_NAME)).toEqual([]);
+    expect(meshesCalled(world.root, FLOOR_NAME)).toEqual([]);
+    world.dispose();
+  });
+
+  it('draws a level in a plain dress as one that wears nothing', async () => {
+    const bare = createWorld(TEST_LEVEL);
+    const store = storeOf(new Uint8Array());
+    const world = createWorld(TEST_LEVEL, {
+      store,
+      worn: { ...WORN, dress: plainDress('test-level') },
+    });
+
+    await world.ready;
+
+    expect(drawn(world.root)).toEqual(drawn(bare.root));
+    expect(store.hold).not.toHaveBeenCalled();
+    bare.dispose();
+    world.dispose();
+  });
+
+  it('keeps plain what wears a surface whose maps are not there, fetching nothing', async () => {
+    const bare = createWorld(TEST_LEVEL);
+    const store = storeOf(new Uint8Array());
+    const world = createWorld(TEST_LEVEL, {
+      store,
+      worn: { ...WORN, models: { brick: null, concrete: null } },
+    });
+
+    await world.ready;
+
+    expect(drawn(world.root)).toEqual(drawn(bare.root));
+    expect(meshesCalled(world.root, DRESSED_NAME)).toEqual([]);
+    expect(meshesCalled(world.root, FLOOR_NAME)).toEqual([]);
+    expect(grids(world.root)).toHaveLength(1);
+    expect(store.hold).not.toHaveBeenCalled();
+    bare.dispose();
+    world.dispose();
+  });
+
+  it('keeps plain what wears a surface there is not, or one its maps are not listed for', async () => {
+    const bare = createWorld(TEST_LEVEL);
+    const store = storeOf(new Uint8Array());
+    const unknown = createWorld(TEST_LEVEL, { store, worn: { ...WORN, surfaces: [] } });
+    const unlisted = createWorld(TEST_LEVEL, { store, worn: { ...WORN, models: {} } });
+
+    await Promise.all([unknown.ready, unlisted.ready]);
+
+    for (const world of [unknown, unlisted]) {
+      expect(drawn(world.root)).toEqual(drawn(bare.root));
+      world.dispose();
+    }
+    expect(store.hold).not.toHaveBeenCalled();
+    bare.dispose();
+  });
+
+  it('keeps everything plain with no store to fetch the maps from', async () => {
+    const bare = createWorld(TEST_LEVEL);
+    const world = createWorld(TEST_LEVEL, { worn: WORN });
+
+    await world.ready;
+
+    expect(drawn(world.root)).toEqual(drawn(bare.root));
+    bare.dispose();
+    world.dispose();
+  });
+
+  it('draws what wears a surface plain until its maps are in: its blocks a mesh of their own', async () => {
+    const store = storeOf(await surfaceFile());
+    const world = createWorld(TEST_LEVEL, { store, worn: WORN });
+
+    // The barricade, plain for good; then those in brick, and the one in concrete.
+    expect(meshesCalled(world.root, BLOCKS_NAME).map(blocksIn)).toEqual([
+      count('barricade'),
+      count('wall') + count('pillar'),
+      count('block'),
+    ]);
+    expect(plainFloors(world.root)).toHaveLength(1);
+    expect(grids(world.root)).toHaveLength(1);
+    expect(meshesCalled(world.root, DRESSED_NAME)).toEqual([]);
+    expect(meshesCalled(world.root, FLOOR_NAME)).toEqual([]);
+
+    await world.ready;
+    world.dispose();
+  });
+
+  it('draws them with the surface once its maps are in: one mesh a surface, in place of the plain ones', async () => {
+    const store = storeOf(await surfaceFile());
+    const world = createWorld(TEST_LEVEL, { store, worn: WORN });
+
+    await world.ready;
+
+    const dressed = meshesCalled(world.root, DRESSED_NAME);
+    expect(dressed.map(blocksIn)).toEqual([count('wall') + count('pillar'), count('block')]);
+    // Only the barricade is left plain.
+    expect(meshesCalled(world.root, BLOCKS_NAME).map(blocksIn)).toEqual([count('barricade')]);
+    // Each surface has a material of its own, and each of its files is held once.
+    const [brick, concrete] = dressed.map((mesh) => mesh.material as THREE.MeshStandardMaterial);
+    expect(brick).not.toBe(concrete);
+    expect(brick.vertexColors).toBe(true);
+    expect(store.hold).toHaveBeenCalledTimes(2);
+    expect(store.hold).toHaveBeenCalledWith('/surfaces/brick.glb');
+    expect(store.hold).toHaveBeenCalledWith('/surfaces/concrete.glb');
+    world.dispose();
+  });
+
+  it('lays each surface as its definition says: its repeat, and its blocks’ colours where it is tinted', async () => {
+    const store = storeOf(await surfaceFile());
+    const world = createWorld(TEST_LEVEL, { store, worn: WORN });
+
+    await world.ready;
+
+    const [brick, concrete] = meshesCalled(world.root, DRESSED_NAME);
+    const bricks = TEST_LEVEL.blocks.filter(({ kind }) => kind === 'wall' || kind === 'pillar');
+    const tint = new THREE.Color().fromBufferAttribute(brick.geometry.getAttribute('color'), 0);
+    const untinted = new THREE.Color().fromBufferAttribute(
+      concrete.geometry.getAttribute('color'),
+      0,
+    );
+    // The first corner of a box is on its side towards +x, at its top: its height over the tile.
+    const height = (mesh: THREE.Mesh) => mesh.geometry.getAttribute('uv').getY(0);
+    const [block] = TEST_LEVEL.blocks.filter(({ kind }) => kind === 'block');
+
+    expect(tint.getHexString()).toBe(new THREE.Color(bricks[0].color).getHexString());
+    expect(untinted.getHexString()).toBe('ffffff');
+    expect(height(brick)).toBeCloseTo(bricks[0].max.y / BRICK.tile, 5);
+    expect(height(concrete)).toBeCloseTo(block.max.y / CONCRETE.tile, 5);
+    world.dispose();
+  });
+
+  it('draws a dressed floor as one mesh with its surface, with no plain floor and no grid of lines', async () => {
+    const store = storeOf(await surfaceFile());
+    const world = createWorld(TEST_LEVEL, { store, worn: WORN });
+
+    await world.ready;
+
+    const [floor, ...more] = meshesCalled(world.root, FLOOR_NAME);
+    const [, concrete] = meshesCalled(world.root, DRESSED_NAME);
+    expect(more).toEqual([]);
+    expect(floor.material).toBe(concrete.material);
+    expect(plainFloors(world.root)).toEqual([]);
+    expect(grids(world.root)).toEqual([]);
+    floor.geometry.computeBoundingBox();
+    expect(floor.geometry.boundingBox?.max.toArray()).toEqual([
+      TEST_LEVEL.halfExtent,
+      0,
+      TEST_LEVEL.halfExtent,
+    ]);
+    // Its maps repeat as the surface says: every 4 m.
+    const us = [0, 1, 2, 3].map((corner) => floor.geometry.getAttribute('uv').getX(corner));
+    expect(Math.max(...us) - Math.min(...us)).toBe((2 * TEST_LEVEL.halfExtent) / CONCRETE.tile);
+    world.dispose();
+  });
+
+  it('keeps the floor plain under its grid where only blocks are dressed', async () => {
+    const store = storeOf(await surfaceFile());
+    const world = createWorld(TEST_LEVEL, {
+      store,
+      worn: { ...WORN, dress: { ...DRESS, floor: null } },
+    });
+
+    await world.ready;
+
+    expect(meshesCalled(world.root, FLOOR_NAME)).toEqual([]);
+    expect(plainFloors(world.root)).toHaveLength(1);
+    expect(grids(world.root)).toHaveLength(1);
+    expect(meshesCalled(world.root, DRESSED_NAME)).toHaveLength(2);
+    world.dispose();
+  });
+
+  it('leaves a block that names a prop to its prop, whatever its kind wears', async () => {
+    const [pillar, ...rest] = TEST_LEVEL.blocks;
+    const store = storeOf(await surfaceFile());
+    const world = createWorld(
+      { ...TEST_LEVEL, blocks: [{ ...pillar, prop: TEST_PROP.id }, ...rest] },
+      { store, worn: WORN },
+    );
+
+    await world.ready;
+
+    const [brick] = meshesCalled(world.root, DRESSED_NAME);
+    expect(blocksIn(brick)).toBe(count('wall') + count('pillar') - 1);
+    // Its box of its own, as ever: the prop has no model here.
+    expect(
+      world.root.children.filter(
+        (child) => child instanceof THREE.Mesh && child.geometry instanceof THREE.BoxGeometry,
+      ),
+    ).toHaveLength(1);
+    world.dispose();
+  });
+
+  it('keeps plain what wears a surface whose file does not load, and says so', async () => {
+    const bare = createWorld(TEST_LEVEL);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const world = createWorld(TEST_LEVEL, {
+      store: storeOf(new Uint8Array([1, 2, 3])),
+      worn: WORN,
+    });
+
+    await world.ready;
+
+    expect(meshesCalled(world.root, DRESSED_NAME)).toEqual([]);
+    expect(meshesCalled(world.root, FLOOR_NAME)).toEqual([]);
+    expect(plainFloors(world.root)).toHaveLength(1);
+    expect(grids(world.root)).toHaveLength(1);
+    // Every block is still drawn, those of each surface in the mesh they waited in.
+    expect(
+      meshesCalled(world.root, BLOCKS_NAME)
+        .map(blocksIn)
+        .reduce((sum, blocks) => sum + blocks, 0),
+    ).toBe(TEST_LEVEL.blocks.length);
+    expect(meshesCalled(bare.root, BLOCKS_NAME).map(blocksIn)).toEqual([TEST_LEVEL.blocks.length]);
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(warn).toHaveBeenCalledWith(
+      'The surface "brick" is not drawn, and what wears it is plain:',
+      expect.anything(),
+    );
+    warn.mockRestore();
+    bare.dispose();
+    world.dispose();
+  });
+
+  it('lets go of the surfaces with the world: their materials, and their files in the store', async () => {
+    const store = storeOf(await surfaceFile());
+    const world = createWorld(TEST_LEVEL, { store, worn: WORN });
+    await world.ready;
+    const gone = vi.fn<() => void>();
+    for (const mesh of meshesCalled(world.root, DRESSED_NAME)) {
+      (mesh.material as THREE.Material).addEventListener('dispose', gone);
+    }
+    expect(store.holding()).toBe(2);
+
+    world.dispose();
+
+    expect(gone).toHaveBeenCalledTimes(2);
+    expect(store.holding()).toBe(0);
+  });
+
+  it('lets go of a surface that comes in after the world is gone, and draws nothing with it', async () => {
+    const store = storeOf(await surfaceFile());
+    const world = createWorld(TEST_LEVEL, { store, worn: WORN });
+
+    world.dispose();
+    await world.ready;
+
+    expect(meshesCalled(world.root, DRESSED_NAME)).toEqual([]);
+    expect(meshesCalled(world.root, FLOOR_NAME)).toEqual([]);
+    expect(store.holding()).toBe(0);
   });
 });

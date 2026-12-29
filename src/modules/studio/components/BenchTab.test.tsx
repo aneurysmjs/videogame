@@ -86,7 +86,14 @@ const FRAMES: MeasuredFrame[] = Array.from({ length: PLAN.steps }, (_, index) =>
 });
 
 const RESULT: BenchResult = {
-  version: 5,
+  version: 6,
+  held: {
+    maps: { count: 11, bytes: 212_500_000 },
+    targets: { count: 1, bytes: 33_600_000 },
+    meshes: { count: 40, bytes: 5_800_000 },
+    bytes: 251_900_000,
+    shared: true,
+  },
   at: '2026-12-25T12:00:00.000Z',
   commit: null,
   scene: 'solo',
@@ -444,6 +451,41 @@ describe('the Benchmark tab', () => {
 
     expect(fact(report, 'Quality')).toBe('Medium · × 1 (1 device pixels a CSS pixel)');
     expect(fact(report, 'Passes')).toBe('None');
+  });
+
+  it('says what the run held on the graphics card: all of it, its maps, what it drew into and its meshes', async () => {
+    const user = userEvent.setup();
+    const held = heldRun();
+    render(<BenchTab content={TEST_CONTENT} start={held.start} />);
+
+    await runWith(user, held);
+    held.finish(OUTCOME);
+    const report = await findReport();
+
+    expect(
+      within(report).getByText('251.9 MB: maps 212.5 MB, drawn into 33.6 MB, meshes 5.8 MB'),
+    ).toBeInTheDocument();
+    // The line beside the sum says a file's maps were held once.
+    expect(fact(report, 'On the graphics card')).toBe(
+      "251.9 MB: maps 212.5 MB, drawn into 33.6 MB, meshes 5.8 MBA file's maps held once, however many are drawn with it.",
+    );
+  });
+
+  it('says so of a run whose renderer held a file’s maps once for each copy', async () => {
+    const user = userEvent.setup();
+    const held = heldRun();
+    render(<BenchTab content={TEST_CONTENT} start={held.start} />);
+
+    await runWith(user, held);
+    held.finish({ ...OUTCOME, result: { ...RESULT, held: { ...RESULT.held, shared: false } } });
+    const report = await findReport();
+
+    expect(
+      within(report).getByText(
+        "A file's maps held once for each copy: this renderer does not share them.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(report).queryByText(/however many are drawn with it/)).not.toBeInTheDocument();
   });
 
   it('has the other players throw no light unless told, so a run stays what it was', async () => {

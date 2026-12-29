@@ -20,8 +20,21 @@ import {
   TEST_SWITCHING_CONTENT,
 } from '@/modules/game/lib/fixtures';
 import { type Look, type LookDefinition, LOOK_BEFORE } from '@/modules/game/lib/look';
+import {
+  type Dressing,
+  type LevelDress,
+  NO_DRESSING,
+  plainDress,
+  type SurfaceDefinition,
+} from '@/modules/game/lib/surface';
 import type { Tuning } from '@/modules/game/lib/tuning';
-import { contentChanges, lookChanges, tunedContent } from '@/modules/studio/lib/contentDiff';
+import {
+  contentChanges,
+  dressChanges,
+  lookChanges,
+  tunedContent,
+} from '@/modules/studio/lib/contentDiff';
+import { wear } from '@/modules/studio/lib/dressEditor';
 
 const TUNING = defaultTuning(TEST_CONTENT);
 const [FIRST, SECOND, THIRD] = TEST_CONTENT.enemies;
@@ -83,6 +96,85 @@ describe('lookChanges', () => {
 
   it('takes a slider’s arithmetic noise for no change', () => {
     expect(lookChanges(FILE, { ...LOOK, environment: LOOK.environment + 1e-15 })).toEqual([]);
+  });
+});
+
+describe('dressChanges', () => {
+  const BRICK: SurfaceDefinition = {
+    id: 'brick',
+    label: 'Brick',
+    notes: '',
+    model: 'brick',
+    tile: 2,
+    tinted: true,
+  };
+  /** The yard as the project has it: its floor in brick, with a note of why. */
+  const YARD: LevelDress = { ...plainDress('yard'), notes: 'Brick underfoot.', floor: 'brick' };
+  const PROJECT: Dressing = { surfaces: [BRICK], dress: [YARD] };
+
+  it('finds nothing to change while the dressing is the project’s, in whatever object', () => {
+    expect(dressChanges(PROJECT, PROJECT)).toEqual([]);
+    expect(dressChanges(PROJECT, structuredClone(PROJECT))).toEqual([]);
+    expect(dressChanges(NO_DRESSING, NO_DRESSING)).toEqual([]);
+  });
+
+  it('gives the dress of a level dressed another way, as it now is, its notes kept', () => {
+    const after = wear(PROJECT, { level: 'yard', wearer: 'wall', surface: 'brick' });
+
+    expect(dressChanges(PROJECT, after)).toEqual([
+      {
+        kind: 'dress',
+        id: 'yard',
+        definition: { ...YARD, blocks: { ...YARD.blocks, wall: 'brick' } },
+      },
+    ]);
+  });
+
+  it('gives a level newly dressed: a new dress is a new file', () => {
+    const after = wear(PROJECT, { level: 'pit', wearer: 'floor', surface: 'brick' });
+
+    expect(dressChanges(PROJECT, after)).toEqual([
+      { kind: 'dress', id: 'pit', definition: { ...plainDress('pit'), floor: 'brick' } },
+    ]);
+  });
+
+  it('leaves out a level that had no dress and still wears nothing: no file that says nothing', () => {
+    // Picked, then put back to plain: the workbench holds a dress for it, an empty one.
+    const picked = wear(PROJECT, { level: 'pit', wearer: 'floor', surface: 'brick' });
+    const putBack = wear(picked, { level: 'pit', wearer: 'floor', surface: null });
+
+    expect(putBack.dress.map(({ level }) => level)).toEqual(['pit', 'yard']);
+    expect(dressChanges(PROJECT, putBack)).toEqual([]);
+  });
+
+  it('gives a dress emptied of what it wore, written plain: its file is there to change', () => {
+    const emptied = wear(PROJECT, { level: 'yard', wearer: 'floor', surface: null });
+
+    expect(dressChanges(PROJECT, emptied)).toEqual([
+      { kind: 'dress', id: 'yard', definition: { ...plainDress('yard'), notes: YARD.notes } },
+    ]);
+  });
+
+  it('gives each level changed, in order of level, and not the ones left alone', () => {
+    const before: Dressing = { surfaces: [BRICK], dress: [plainDress('arena'), YARD] };
+    const after = wear(
+      wear(wear(before, { level: 'zoo', wearer: 'block', surface: 'brick' }), {
+        level: 'yard',
+        wearer: 'pillar',
+        surface: 'brick',
+      }),
+      { level: 'bridge', wearer: 'floor', surface: 'brick' },
+    );
+
+    expect(
+      dressChanges(before, after).map((change) => change.kind === 'dress' && change.id),
+    ).toEqual(['bridge', 'yard', 'zoo']);
+  });
+
+  it('says nothing of a surface: only what the levels wear is the workbench’s to change', () => {
+    const after: Dressing = { ...PROJECT, surfaces: [{ ...BRICK, tile: 4 }] };
+
+    expect(dressChanges(PROJECT, after)).toEqual([]);
   });
 });
 

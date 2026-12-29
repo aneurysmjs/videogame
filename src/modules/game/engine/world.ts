@@ -7,12 +7,25 @@ import {
   type PropShape,
 } from '@/modules/game/engine/props';
 import { shadowDepthFor } from '@/modules/game/engine/shadowDepth';
+import {
+  disposeSurface,
+  dressedBlocks,
+  dressedFloor,
+  loadSurface,
+} from '@/modules/game/engine/surfaces';
 import type { AssetStore } from '@/modules/game/infra/assetStore';
 import type { PropModels } from '@/modules/game/infra/propModels';
+import type { SurfaceModels } from '@/modules/game/infra/surfaces';
 import type { Decor, PropDefinition } from '@/modules/game/lib/content';
 import type { Block, Box, Level } from '@/modules/game/lib/level';
 import { SHADOWS_AS_EVER, type SunShadows } from '@/modules/game/lib/quality';
 import { fitSun } from '@/modules/game/lib/sunFit';
+import {
+  blocksWorn,
+  type LevelDress,
+  surfacesWorn,
+  type SurfaceDefinition,
+} from '@/modules/game/lib/surface';
 
 /** What `createWorld` draws: a level, and its decor if it has any. */
 export interface DrawnLevel extends Level {
@@ -28,6 +41,18 @@ export interface CreateWorldParams {
   store?: AssetStore;
   /** How the sun's shadows are drawn (a tier's, `Quality.sun`): as they always were unless given. */
   sun?: SunShadows;
+  /** What the level wears (`lib/surface.ts`): nothing unless given. */
+  worn?: Worn;
+}
+
+/** What a level wears, and what there is to wear. */
+export interface Worn {
+  /** The level's dress (`dressOf`). */
+  dress: LevelDress;
+  /** Every surface there is: a dress names one by its id. */
+  surfaces: readonly SurfaceDefinition[];
+  /** Each surface's maps, by the surface's id (`surfaceModelsOf`). */
+  models: SurfaceModels;
 }
 
 export interface World {
@@ -36,10 +61,11 @@ export interface World {
   lights: Lights;
   /**
    * Settles once every prop the level names is drawn, or is found to have no model or a file
-   * that does not load (its blocks are then drawn as boxes, and it is reported in the console).
+   * that does not load (its blocks are then drawn as boxes, and it is reported in the console),
+   * and every surface it wears is drawn, or its floor and blocks left plain the same way.
    */
   ready: Promise<void>;
-  /** Let go of the props' models, their files in the store, and the sun's shadow map. */
+  /** Let go of the props' models and the surfaces, their files in the store, and the sun's shadow map. */
   dispose(): void;
 }
 
@@ -187,18 +213,45 @@ interface PropUse {
   standIns: THREE.Mesh[];
 }
 
+/** Let go of a mesh made here for one place: its geometry, and its material where it is its own. */
+function discard(mesh: THREE.Object3D, ownMaterial: boolean): void {
+  const drawn = mesh as THREE.Mesh;
+  drawn.geometry?.dispose();
+  if (ownMaterial) {
+    for (const material of [drawn.material ?? []].flat()) {
+      material.dispose();
+    }
+  }
+}
+
 /**
  * Draws a level: floor, blocks, lights and sky. Colliders come from the same `Level` data. The
  * blocks that name no prop are one mesh (`blocksMesh`). A block that names a prop is drawn as
  * the prop's model fitted to its box (`engine/props.ts`), as its box until the model is in, and
  * for good without one; decor is drawn once its model is in.
+ *
+ * What the level wears (`worn`) is drawn the same way: the floor and the blocks of each surface
+ * plain until the surface's maps are in, then the floor as one mesh with them and the blocks
+ * that wear a surface as one mesh a surface (`engine/surfaces.ts`); plain for good where a
+ * surface has no maps or its file does not load. A dressed floor has no grid of lines over it:
+ * its maps say how far and how fast. With nothing worn, what is made is what was made before
+ * there were surfaces, mesh for mesh.
  */
 export function createWorld(
   level: DrawnLevel,
-  { props = [], models = {}, store, sun: shadows = SHADOWS_AS_EVER }: CreateWorldParams = {},
+  { props = [], models = {}, store, sun: shadows = SHADOWS_AS_EVER, worn }: CreateWorldParams = {},
 ): World {
   const world = new THREE.Group();
   const size = level.halfExtent * 2;
+  /** The surfaces the level wears that can be drawn: defined, their maps there, a store to fetch them. */
+  const drawable = worn
+    ? surfacesWorn(worn.dress).filter(
+        (id) =>
+          store !== undefined &&
+          worn.surfaces.some((surface) => surface.id === id) &&
+          (worn.models[id] ?? null) !== null,
+      )
+    : [];
 
   const floor = new THREE.Mesh(
     new THREE.PlaneGeometry(size, size),
@@ -219,9 +272,21 @@ export function createWorld(
     uses.set(prop, use);
     return use;
   };
-  const plain = blocksMesh(level.blocks.filter((block) => block.prop === undefined));
+  const sorted = worn
+    ? blocksWorn(level.blocks, worn.dress, drawable)
+    : { plain: level.blocks.filter((block) => block.prop === undefined), dressed: {} };
+  const plain = blocksMesh(sorted.plain);
   if (plain) {
     world.add(plain);
+  }
+  /** The blocks of each surface, drawn plain until its maps are in. */
+  const waiting = new Map<string, THREE.Mesh | null>(
+    Object.entries(sorted.dressed).map(([surface, blocks]) => [surface, blocksMesh(blocks)]),
+  );
+  for (const mesh of waiting.values()) {
+    if (mesh) {
+      world.add(mesh);
+    }
   }
   for (const block of level.blocks) {
     if (block.prop !== undefined) {
@@ -280,7 +345,48 @@ export function createWorld(
     }
   };
 
-  const ready = Promise.all([...uses].map(([prop, use]) => dress(prop, use))).then(() => {});
+  /** The surfaces' materials, as loaded. */
+  const laid: THREE.MeshStandardMaterial[] = [];
+
+  /** Draw what wears `id` with its maps, in place of its plain meshes, once they are in. */
+  const lay = async (id: string): Promise<void> => {
+    const surface = worn?.surfaces.find((each) => each.id === id);
+    const url = worn?.models[id] ?? null;
+    if (!worn || !surface || url === null || !store) {
+      return;
+    }
+    held.push(url);
+    try {
+      const material = await loadSurface({ url, store });
+      if (disposed) {
+        disposeSurface(material);
+        return;
+      }
+      laid.push(material);
+      const blocks = dressedBlocks(sorted.dressed[id] ?? [], material, surface);
+      if (blocks) {
+        world.add(blocks);
+      }
+      const standIn = waiting.get(id);
+      if (standIn) {
+        world.remove(standIn);
+        discard(standIn, true);
+      }
+      if (worn.dress.floor === id) {
+        world.add(dressedFloor(level.halfExtent, material, surface.tile));
+        world.remove(floor, grid);
+        discard(floor, true);
+        grid.dispose();
+      }
+    } catch (error) {
+      console.warn(`The surface "${id}" is not drawn, and what wears it is plain:`, error);
+    }
+  };
+
+  const ready = Promise.all([
+    ...[...uses].map(([prop, use]) => dress(prop, use)),
+    ...drawable.map(lay),
+  ]).then(() => {});
 
   return {
     root: world,
@@ -293,6 +399,9 @@ export function createWorld(
       }
       for (const depth of depths.splice(0)) {
         depth.dispose();
+      }
+      for (const material of laid.splice(0)) {
+        disposeSurface(material);
       }
       for (const url of held.splice(0)) {
         store?.release(url);

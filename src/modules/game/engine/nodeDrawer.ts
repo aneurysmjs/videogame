@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { WebGPURenderer } from 'three/webgpu';
+import { createTargetsKept } from '@/modules/game/engine/census';
 import type {
   Drawer,
   FrameLoop,
@@ -302,6 +303,8 @@ export function nodeDrawer(backend: NodeBackend): MakeDrawer {
       (error: unknown) => fail(error),
     );
 
+    const handed = createTargetsKept();
+
     return {
       renderer: renderer as unknown as GameRenderer,
       nodes: true,
@@ -332,17 +335,20 @@ export function nodeDrawer(backend: NodeBackend): MakeDrawer {
       // half floats, as many samples. What draws the frame then draws the lens, with nothing
       // new made, and the lens is given the light a highlight really has.
       lensTarget: () => ({
-        target: new THREE.RenderTarget(1, 1, {
-          type: THREE.HalfFloatType,
-          format: THREE.RGBAFormat,
-          colorSpace: THREE.LinearSRGBColorSpace,
-          samples: renderer.samples,
-          generateMipmaps: false,
-          minFilter: THREE.LinearFilter,
-          magFilter: THREE.LinearFilter,
-        }),
+        target: handed.keep(
+          new THREE.RenderTarget(1, 1, {
+            type: THREE.HalfFloatType,
+            format: THREE.RGBAFormat,
+            colorSpace: THREE.LinearSRGBColorSpace,
+            samples: renderer.samples,
+            generateMipmaps: false,
+            minFilter: THREE.LinearFilter,
+            magFilter: THREE.LinearFilter,
+          }),
+        ),
         encoded: false,
       }),
+      targets: handed.held,
 
       draw(scene, camera) {
         renderer.render(scene, camera);

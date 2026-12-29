@@ -22,6 +22,12 @@ editor.
   yet, as the intake does). Picking one shows its model (`ModelPreview`), its facts and clips,
   and every check. A bar on top: the first download, the characters from the manifest and the
   sounds measured through the store, against `BUDGETS.content` (the total `pnpm assets` gives).
+  **Video memory** is one of a model's facts (`modelVideoBytes` of its `inspection`, of its
+  kind's line in `BUDGETS.video`), and over its line is one of its errors. Under the bar, the
+  models of the heaviest game on the graphics card against `BUDGETS.game` (`gameVideo`: which
+  level, played as whom, how many files), the sum `pnpm assets` prints. A surface's maps are a
+  row of their own (kind Surface, used by the surfaces drawn with them, checked as a prop and
+  by `checkSurface`), shown on their square.
 - **Fit** (`FitTab`, `FitPreview`, `lib/fit.ts`, `infra/fit.schema.ts`): a character or a type of
   enemy, picked by its subject (`{ kind: 'character', id }` or `{ kind: 'enemy', id }`; Alice is
   picked first, `defaultCharacter`; the tab's work is the page's state only, so nothing saved
@@ -136,6 +142,17 @@ editor.
   `restyleBlock`, `addPatrol`…), tested; the forms are react-hook-form over the schemas in
   `infra/level.schema.ts`, held to `levelDefinitionSchema` at both ends of every row. It does
   not edit `enemyTypes` or decor (the file does).
+  - **Surfaces** (`LevelDress`, `lib/dressEditor.ts`, `lib/glbPicture.ts`): what the level's
+    floor and each kind of its plain blocks wear (`WEARERS`), a select each: Plain colour or a
+    surface of `content/surfaces/`, with a swatch of its colour map (read from the file's own
+    bytes through the store, no three.js), how far it repeats and whether it is tinted. A
+    surface whose maps are not in the project says where to put them. What `dressProblems`
+    says of the dressing is listed. The workbench keeps its own copy of the dressing
+    (`Workbench`'s `dressing`, the project's as it opens): a pick is `wear`, pure and tested,
+    and Play here, the Arena and the Benchmark draw with it. **Saving and Export are the
+    header's**: `dressChanges` lists each level whose dress differs (`dress/<level>.json`),
+    written through `levelDressSchema` like any definition (`contentWrite.ts`); a dress that
+    names nothing is written plain. With no surface in the project it says how to make one.
 - **Arena** (`ArenaTab`, `lib/arena.ts`, `infra/arena.schema.ts`): the real `createGame` on a
   level of the workbench's definitions (`ARENA_LEVEL` unless another is picked, or the one
   Play here gave), with `arenaContent(content, { type, level, count })` (a roster of one: every
@@ -284,10 +301,14 @@ editor.
     and 5 since it names what was drawn as copies of a shape, `copies` in each stage's counts
     and in the samples, and whether each view was timed, `viewTimes`, with each stage's
     `viewsBy` where they were;
+    and 6 since it names what the game held on the graphics card as the run ended, `held`
+    (`Game.held()`: its maps, what it draws into and its meshes, each a count and bytes,
+    their sum, and `shared`, whether a file's maps were held once, as on today's renderer,
+    or once a copy, as on three.js's new one);
     and with every frame's numbers as
     columns, `benchSamples`, to work them out again). The report says the same on its lines
-    "Quality", "Passes", "Sun's shadows" and "Lights thrown at once", and its table has a
-    column of the shadow draws beside the draw calls. A second table, "The frame's work part
+    "Quality", "Passes", "Sun's shadows", "Lights thrown at once" and "On the graphics card"
+    (phase 7), and its table has a column of the shadow draws beside the draw calls. A second table, "The frame's work part
     by part", gives the rules, the views and the draw each at its median and its 95th
     percentile stage by stage, with the copies drawn (phase 6 of the rendering plan: the
     numbers that phase is held to). A third, "The views' time by what is drawn", is there
@@ -1237,6 +1258,444 @@ editor.
       on two things, which that answer does not decide: the longest frame's line stays open
       (above), and the first page's 12 bytes stand. The lasers' empty meshes are left for
       another phase.
+  - **Phase 7 held against it** (2026-12-29; assets as content grows, see
+    [docs/game/content.md](game/content.md)'s "What a game holds on the graphics card is
+    counted" and "Surfaces"): the baseline's commit (`e999dfd`) and this tree, each built as its
+    site is built, each on a static server of its own, played in headless Chrome, full length,
+    seed 7. **A game of eight players holds 283 MB on the graphics card on Medium where it held
+    1,290, and one player's 267 where it held 334, because a file's maps now go up once a game;
+    video memory has a budget a file and a game, in `pnpm assets`, a test and the Assets tab;
+    with no surface named every frame is `main`'s to the pixel on every tier (258 of 258); no
+    map was made smaller, no tier caps one and no KTX2 was built, the numbers not asking; no
+    surface ships, for want of pictures, and the whole path is proven on the wall's picture on
+    the yard, in a copy of the tree; at 1920 × 1080 each tier meets every line of the budget
+    `main`'s meets, no frame time is longer than `main`'s by more than its own runs differ, and
+    eight players are ready to play 0.8 s sooner; at 3840 × 2160 on High at a render scale of
+    0.5 it meets every line `main`'s meets, and one reading on Medium with eight players leans
+    against it, not settled.** The timed runs are on mains power, from a queue that waits by
+    itself off them: the laptop was on them from 01:59 to 04:29, from 09:22 to 13:52 and from
+    14:07 on, on 2026-12-29 (see "Timed runs" below). Counts, bytes and pixels are from a fixed
+    clock and repeat to the digit; they do not depend on the power, and were read on battery.
+    Numbers in pairs are `main`'s, then this tree's. MB is a million bytes.
+    - **Video memory on `main`, counted.** The benchmark's page recorded every call that gives
+      the card something to hold (a texture's storage and each picture put in it, a render
+      buffer's storage, a buffer's data) with its size, and what was let go of (a ledger,
+      `?ledger=1`: the page's own, in no build of the site). At 1920 × 1080, at step 2,520, in
+      MB:
+
+      | Tier, players | Models' maps, `main` | Models' maps, this tree | Sun's map | Other pictures | Render buffers | Buffers | All, `main` | All, this tree |
+      | ------------- | -------------------- | ----------------------- | --------- | -------------- | -------------- | ------- | ----------- | -------------- |
+      | Low, one      | 14 · 279.6           | 11 · 212.5              | none      | 5.3            | 9.7            | 5.8     | 300.4       | 233.3          |
+      | Medium, one   | 14 · 279.6           | 11 · 212.5              | 33.6      | 5.3            | 9.7            | 5.8     | 334.0       | 266.8          |
+      | High, one     | 14 · 279.6           | 11 · 212.5              | 75.5      | 65.0           | 113.5          | 5.8     | 539.4       | 472.3          |
+      | Low, eight    | 56 · 1,219.1         | 11 · 212.5              | none      | 5.3            | 9.7            | 21.8    | 1,255.9     | 249.3          |
+      | Medium, eight | 56 · 1,219.1         | 11 · 212.5              | 33.6      | 5.3            | 9.7            | 21.9    | 1,289.5     | 282.9          |
+      | High, eight   | 56 · 1,219.1         | 11 · 212.5              | 75.5      | 65.0           | 113.5          | 21.9    | 1,495.0     | 488.4          |
+
+      A map of 2,048 px is 22.4 MB with its mipmaps, one of 1,024 px 5.6: the game's are nine of
+      the first (three characters) and two of the second (the wall). The other pictures are the
+      surroundings (4.2), the scope's square, the skeletons' bones and, on High, what the
+      pipeline draws into; the render buffers are the four samples a pixel of the scope's square
+      and, on High, of the frame's light and its depth (99.5 of the 113.5).
+
+    - **What was held more than once.** Every view parses its own copy of a model, and each
+      copy's maps went up. One player's game held 14 maps where its files have 11: Moltar's
+      model draws two types of enemy (the Soldier and the Rocketeer), so its three were there
+      twice. The benchmark's eight players held 56: 18 copies of a character's three (each
+      guest's own model and her enemy's, beside the first player's four) and the wall's two.
+      Nothing else was found twice in a game. A second renderer holds a model's maps again: a
+      preview in the editor or the workbench (`studio/engine/modelPreview.ts`) is a context of
+      its own and shares nothing with the game's, 67.6 MB a character while it is open (counted
+      from the file, not measured here).
+    - **A file's maps go up once a game** (`shareMaps`): 11 maps on every tier, for one player
+      and eight. Eight players hold 1,007 MB less and one player 67 MB less, at every tier. At
+      load 9 maps of 2,048 px go up where 12 did for one player and 54 for eight; the page was
+      in those calls for 134 ms where it was for 211, and for 157 where it was for 1,017 (High,
+      one run a site with the ledger on: a count of calls, not a timing).
+    - **What a test holds, and what only the benchmark sees.** A file's cost, its kind's line
+      and the game's are sums over the manifest, held in Node (`lib/videoMemory.test.ts`,
+      `lib/gameModels.test.ts`, `infra/assetFacts.test.ts`, which fails over either budget). The
+      count in the page is three.js's objects' sizes times bytes a pixel: jsdom holds its sums
+      and which objects it finds, on textures and targets made by hand
+      (`engine/census.test.ts`), and that a later copy's textures are pointed at the first's
+      pictures (`engine/sharedMaps.test.ts`, on hand-made files: jsdom decodes no picture). That
+      the card is given a file's maps once, when, and what the GPU process grows by, takes a
+      GPU: the ledger and the footprint, in the benchmark's page.
+    - **The budgets** (`BUDGETS.video`, `BUDGETS.game`). A character 70 MB: each takes 67.6
+      (three maps of 2,048 px and its mesh), so a fourth map does not fit without the line being
+      moved on purpose. A prop, a weapon and a surface 18 MB: three maps of 1,024 px are 16.8
+      (the Iron Reaper takes 17.0, the wall 11.2). The models of one game 384 MB: the heaviest
+      today is 214 (the yard as Alice: her model, the two its enemies are drawn with, the wall),
+      which leaves room for surfaces on the floor and the blocks, one more character and two
+      weapons' models, and not for a second new character. With what a game draws into, that is
+      a game under 700 MB on the card at 1920 × 1080 on High. **Where a phone on Low stands is
+      not measured**: Low holds 233 MB for one player, 212.5 of it the models' maps, and would
+      hold 82 with every map capped at 1,024 px.
+    - **The game's own count against the ledger** (`Game.held()`, in the record as `held`), at
+      the run's end, in MB, the count then the ledger: one player 231.2 and 232.4 on Low, 264.7
+      and 266.0 on Medium, 470.2 and 471.5 on High; eight players 249.5 and 250.7, 283.0 and
+      284.3, 488.5 and 489.8. The 1.3 between them is a second depth three.js keeps for the
+      scope's square (1.1) and buffers. The first count missed the scope's square, 16 MB on
+      High: three.js tells of a target given a new size as it tells of one let go of, and the
+      count forgot it there (`createTargetsKept`, now told apart by the size, with a test).
+    - **The GPU process's footprint** (macOS's `footprint` on Chrome's GPU process: its most
+      over a run less what it was before the page, two runs a site in turns; the tool's MB are
+      2^20 bytes; a size, not a time, and read on battery), `main`'s two then this tree's two:
+      eight players 1,487 and 1,511 against 530 and 535 on Low, 1,540 and 1,546 against 533 and
+      565 on Medium, 1,751 and 1,744 against 774 and 770 on High; one player 565 and 565 against
+      498 and 509, 612 and 559 against 451 and 494, 812 and 815 against 747 and 741. The dressed
+      yard's is the tree's: 773 for eight on High, 743 and 512 for one on High and Medium. So
+      the process grows by 970 to 990 less for eight players and by 60 to 110 less for one
+      (Medium's four runs for one player are 60 apart, so its number is the least sure): what
+      the ledger says went, 1,007 and 67 MB, 960 and 64 of the tool's. **Where the rest of the
+      process is**: on both sites 220 to 320 of the growth is nothing the game asked the card to
+      hold. By the tool's own kinds, for one player on High mid-run on this tree (756 in all, 61
+      of it there before the page): 568 is graphics memory (329 as `IOAccelerator`, 239 owned
+      and not mapped) where the ledger counts 450, and the 118 over is what the ledger cannot
+      see, the canvas's own drawing buffer, which the browser makes, and what the driver keeps
+      of its own (not told apart here: the tool names no owner); 58 is `IOSurface`, the surfaces
+      a page shares with the compositor; and about 120 is ordinary memory, 45 of which was there
+      before the page.
+    - **A map's size by its use.** Texels over a model's height, from each file's mesh and maps
+      (`scripts/`' own reading, the triangles' areas on the maps against their areas in space):
+      Alice 1,848 (about 1,030 a metre of her), the runner 1,777 (1,015 a metre), Moltar 1,427
+      (890 a metre); the wall 197 a metre; the Iron Reaper 851 a unit of its file. At 1920 ×
+      1080 a metre at a distance of `d` metres covers 935 over `d` pixels (a field of view of
+      60°), so at rest, 3.2 m behind her, a pixel covers 3.5 texels of her maps: a frame reads
+      between their 1,024 and 512 px levels. Their 2,048 px level is read in part within 1.8 m
+      of the camera and alone within 0.9 m; through the 3.5× scope, whose lens shows the zoomed
+      view pixel for pixel, within 6.4 m and 3.2 m; and at 3840 × 2160 at rest (1.8 texels a
+      pixel). The wall's maps are read at full size within 4.7 m. So no map is larger than a
+      frame ever reads, and each one's top level is read on the largest canvas and close up.
+    - **Maps made smaller, measured and not built** (`?mapcap=<px>`, the benchmark's page alone:
+      every picture decoded is made no larger a side by the browser before the game has it, so
+      no code of the game changed). Capped at 1,024 px the models' maps are 61.5 MB in place of
+      212.5 (151 less on every tier), and of a frame's pixels 0.8 to 1.9% change on High and 1.0
+      to 3.3% on Low and Medium (the most through the scope, step 1506), by 1.0 to 1.1 levels of
+      255 on average, nine pixels or fewer by more than 8, and by 19 at most. Capped at 512 px
+      they are 15.4 MB, and 3 to 7% of a frame's pixels change, 25 to 27% through the scope
+      (where the wall's maps are halved too), 0.2% of them by more than 8 and by 37 at most.
+      **No file was made smaller and no tier caps a map**: a game is inside its budget without
+      it, and the 2,048 px level is read at 3840 × 2160. It is the first thing to build if a
+      phone's memory asks, for Low first, and it needs the owner's yes: it changes what a tier
+      draws. The sheets are `cap-1024-<tier>.png` and `cap-512-<tier>.png`.
+    - **When a map goes up, and which frame pays.** Every model's map goes up on the frames its
+      model first comes in on, before the first step: for one player 87 and 43 ms of uploads on
+      two frames in a row (9 maps of 2,048 px), on every tier. None goes up at first sight
+      later: after the first step no call puts a picture of more than 12 pixels a side on the
+      card, bar the squares three.js sets aside without filling when the scope is first raised
+      (step 1,500). **What is written every frame** (phase 6 counted 6.5 `texSubImage2D` and 25
+      `bufferSubData`; here 5.8 and 28.4 for one player on High, 20.5 and 77.1 for eight, the
+      same on `main`): the skeletons' bones, a texture of 12 × 12 floats a body drawn, 13 KB a
+      frame for one player and 46 for eight; and buffers, 23 KB a frame and 179: the copies'
+      places and colours (`engine/copies.ts`: the drones', whole each frame, and the shots',
+      tracers' and impacts' two whole buffers of 10 and 12 KB), the particle effects' attributes
+      (the live particles' ranges, 30 to 56 bytes a write) and the grenades' copies. No map and
+      no mesh.
+    - **KTX2: not built, the numbers not asking.** It would answer an upload at first sight
+      (there is none: every map is up before the first step) or a game over its memory (with a
+      file's maps held once the heaviest game's models are 214 MB of 384, and a capped map is
+      the cheaper answer to a phone). It would cost a transcoder in every player's page, an
+      encoder installed on this machine, and a second form of every map.
+    - **A surface's path, proven on the wall's picture** (`assets-raw/worn-concrete.png`, the
+      only picture there is; in a copy of the tree, by the commands a real surface takes).
+      `node scripts/make-surface.mts` straightened the slab's front (`--corners`, `--aspect 2`)
+      and made a square of 512 px that repeats, with its normal map;
+      `pnpm asset:add … --kind surface --tile 2.3` checked it, shrank it and wrote
+      `assets/surfaces/worn-concrete.glb` (84 KB: a colour map of 43 KB and a normal map of 40
+      KB, WebP; 2.8 MB on the card), its manifest entry and
+      `content/surfaces/worn-concrete.json`; and `content/dress/yard.json` named it for the
+      floor and the four kinds of block. `assets/` was then 9.32 MB of 12. The yard drew in it
+      on every tier, the same from the dress's file as from the page's switch (`?wear=`),
+      repeating every 2.3 m on the floor, on a pillar and on a wall alike, unbroken from block
+      to block.
+    - **What a surface does to the counts.** One player's frame is 31 draws on Low where it was
+      32, 57 on Medium where it was 58 and 74 on High where it was 76 (the floor's grid of lines
+      is gone: one draw, two on High); with the blocks alone dressed the counts are `main`'s
+      (the blocks' one draw, with another material); eight players' 145 on Medium and 162 on
+      High where they were 146 and 164. It holds 2.8 MB more on the card, on every tier, for one
+      player and eight (two maps of 512 px, once a game). 84 KB more is fetched (7,805,316 bytes
+      against 7,720,868). Tinted, each block keeps its colour over the maps, darker by the maps'
+      grey.
+    - **Where a surface is named.** `content/surfaces/` and `content/dress/` are in no
+      `Content`: with the proof's files in the copy of the tree the rules' hash and the
+      content's are `main`'s, and the game server's bundle is `main`'s byte for byte apart from
+      region comments. Had none of that held, the phase would have stopped here.
+    - **The editor writes what the game reads.** The Level tab's Surfaces picks a surface for
+      the floor and each kind of block; Export and Save to project carry `dress/<level>.json`
+      through the dress's schema; `dressProblems` is listed there and run on what ships by a
+      test. Held in jsdom (`LevelDress.test.tsx`, `contentDiff.test.ts`, `contentWrite.test.ts`,
+      `contentSave.test.ts`); not driven in a browser, where the workbench asks for an admin's
+      sign-in. **`contentProblems` was left as it is**: a dress is no `Content`, and its check
+      is `dressProblems`, with the same three users.
+    - **What reads a block's or the floor's look**: nothing outside `createWorld`. The Level
+      tab's map draws from the level's data, the debug view from the colliders, the camera and
+      the rules from the boxes. A dressed mesh is named (`DRESSED_NAME`, `FLOOR_NAME`) as the
+      plain blocks' is.
+    - **Programs.** This tree links, before the first step and after it, the programs `main`
+      links, on the same steps, on every tier, for one player and eight (after the first step:
+      steps 1559, 2153, 2154, 2177, 2393 and 2399 for one player on Low and Medium). The dressed
+      yard links one or two more, all before the first step: the surface's own, and for one
+      player the plain floor's a second time (it is let go of with the plain floor and asked for
+      again by what shares it). None is late, and High's late programs are `main`'s (five, at
+      steps 1299, 2153, 2154, 2177 and 2399 with eight players).
+    - **On the GPU**, two games in a row, each let go of twice, with a resize at step 700 for
+      one player (Low, Medium and High) and without one for eight (Medium and High), on this
+      tree and on the dressed yard: what is left is what `main` leaves (both contexts lost,
+      nothing thrown, the second game's fingerprint the first's). Before it is let go of a game
+      of eight on High holds 66 textures where `main`'s holds 111, and the dressed yard's two
+      more.
+    - **Fingerprints** are `main`'s on every tier, for one player and eight (they count draws
+      and triangles, and nothing drawn changed): `26c18753`, `e1190a6a` and `377225f6` for one
+      player on Low, Medium and High, `e126c662`, `5e16d03c` and `cdfacfed` for eight. The
+      dressed yard's are its own (a draw fewer): `a702a704`, `93f1ebf7`, `bf874ef5`, and
+      `c4e3c609` and `3cf1e028` for eight on Medium and High.
+    - **The picture, against `main`'s same tier**, on a fixed clock at 1920 × 1080: 16 marked
+      frames for one player and eight, with the shipped look and "As it was", on Low, Medium and
+      High, and eleven paused and slowed frames a tier and scene. With no surface named and no
+      map changed, **258 of 258 frames are `main`'s to the pixel**, on the final build. The two
+      changes meant, each on its own, were shown and wait on the owner:
+      - **Where a surface is** (the yard in the wall's concrete, the proof alone: nothing of it
+        ships). The floor's flat green and its grid of lines become the maps; a plain block's
+        colour becomes the maps, or tints them. Shown near, at a slant to the horizon, far,
+        across the edge of the sun's shadow, under her beam, through the scope and where the
+        maps repeat: `surface-<tier>.png`, whole frames in `surface-whole-<tier>.png`, eight
+        players in `surface-whole-high-eight.png`, the floor alone, the blocks alone and tinted
+        in `surface-parts-high.png`. Causes: the maps' colour in place of a flat one, lit as the
+        flat one was (the sun's shadow falls on it, her beam's light on it on High, the lens
+        shows it); the normal map's shading; the grid's lines gone from a dressed floor. The
+        picture's stains come back every 2.3 m in a grid, most of all on the floor: it is one
+        slab's photo, and no floor's. Everything a surface does not cover is `main`'s: the wall
+        (a prop) is the same to the pixel.
+      - **Where a map is made smaller** (the cap above, the page's switch alone): a body's
+        finest detail softens, the most through the scope. `cap-1024-<tier>.png`,
+        `cap-512-<tier>.png`.
+    - **The interface** draws on the dressed yard the pixels it draws on `main`: 54,288 over the
+      16 frames for one player on Medium against 53,774, and 360,201 against 360,255 for eight
+      on High. Much of it is see-through, so its pixels show the world behind them: 99.98% and
+      100% of them are no further from `main`'s than the world behind them is, and the same way.
+      On this tree, with no surface, the frames with no interface are `main`'s to the pixel too.
+    - **three.js's new renderer** draws this tree as it draws `main`, to the pixel, on WebGPU
+      and on its WebGL 2 backend (64 frames: 16 for one player and eight on each). It uploads a
+      texture for each copy whatever they show, so nothing is saved there: the count gives 1,219
+      MB of maps for eight players, and the record says `shared: false`. It draws the dressed
+      yard by the same path (a standard material), with no node of ours.
+    - **Timed runs**, on mains power. One queue timed frames with the cap off, at 60 a second
+      against the budget and behind the fence, both scenes at 1920 × 1080 and 3840 × 2160, each
+      part's cost on its own (the surface on the floor, on the blocks, on both; the maps capped)
+      and loading, warm and cold. It runs only on the mains, waits by itself off them and drops
+      a run the mains left during. The laptop was on them from 01:59 to 04:29 on 2026-12-29,
+      from 09:22 to 13:52 and from 14:07 to the last run at 15:00; off them it was unplugged,
+      asleep the first time, and nothing ran. 613 runs are in, `main` and this tree one after
+      the other, the first of the two changing from pair to pair. One run was cut by the power
+      going (eight players on Medium at 60 a second, this tree's seventh) and made again nine
+      hours after its pair: that pair is in the table and noted under it. Every run of this tree
+      drew `main`'s fingerprints.
+      - **With the cap off** at 1920 × 1080, seven pairs on Medium and High and two on Low:
+
+        | Tier, players | Frames a second | Pairs with this tree's higher | The page's submit, median (ms) |
+        | ------------- | --------------- | ----------------------------- | ------------------------------ |
+        | Low, one      | 628.0 → 627.1   | 1 of 2                        | 0.41 → 0.41                    |
+        | Low, eight    | 310.3 → 304.4   | 1 of 2                        | 1.02 → 1.05                    |
+        | Medium, one   | 501.6 → 502.1   | 2 of 7                        | 0.70 → 0.72                    |
+        | Medium, eight | 261.9 → 267.1   | 5 of 7                        | 1.31 → 1.27                    |
+        | High, one     | 282.5 → 282.7   | 4 of 7                        | 2.40 → 2.37                    |
+        | High, eight   | 197.7 → 200.6   | 7 of 7                        | 2.10 → 2.07                    |
+
+        Level for one player. For eight on Medium and High this tree is 1.5 to 2% ahead, in
+        twelve pairs of fourteen. What changed for them is that every copy of a model draws with
+        its file's one set of maps, where each drew with its own; that this is the cause, and
+        whether the card or the driver gains by it, was not measured apart. Two pairs on Low do
+        not show it.
+
+      - **Behind the fence** (the card waited for after every frame, so a wait is one frame's
+        own) at 1920 × 1080, seven pairs on Medium and High and four on Low. The card's wait at
+        the median and at the 95th percentile, and the page's own part of the frame at its 95th
+        percentile, in ms:
+
+        | Tier, players | The card's wait, median | Its 95th percentile (10) | Pairs with this tree's lower | The page's part, 95th percentile |
+        | ------------- | ----------------------- | ------------------------ | ---------------------------- | -------------------------------- |
+        | Low, one      | 3.15 → 3.17             | 4.25 → 4.28              | 1 of 4                       | 3.05 → 3.05                      |
+        | Low, eight    | 4.38 → 4.27             | 5.74 → 5.71              | 2 of 4                       | 5.06 → 5.02                      |
+        | Medium, one   | 4.10 → 4.35             | 5.47 → 5.69              | 3 of 7                       | 2.52 → 2.51                      |
+        | Medium, eight | 5.26 → 5.24             | 7.48 → 7.42              | 5 of 7                       | 5.33 → 5.32                      |
+        | High, one     | 6.45 → 6.41             | 8.79 → 8.81              | 5 of 7                       | 2.72 → 2.71                      |
+        | High, eight   | 7.38 → 7.35             | 9.92 → 9.98              | 4 of 7                       | 5.93 → 5.90                      |
+
+        **Not told apart**: the pairs' differences go both ways, and two runs of one site differ
+        by more (for one player on Medium `main`'s runs read 5.40 to 5.90 ms at the 95th
+        percentile and this tree's 5.32 to 5.88; the middle of the pairs' differences is 0.02).
+        Every tier is under the line of 10 on both sites but eight players on High, on it on
+        both as phases 5 and 6 found it (9.44 to 10.41 on `main`, 9.35 to 10.36 here).
+
+      - **At 60 a second, against the budget**, at 1920 × 1080, seven pairs on Medium and High
+        and two on Low, in ms; every frame came 16.67 ms after the last on both sites:
+
+        | Tier, players | The page's work, 95th percentile (8) | The GPU's timer, 95th percentile (10) | The longest frame (50) | Runs over it |
+        | ------------- | ------------------------------------ | ------------------------------------- | ---------------------- | ------------ |
+        | Low, one      | 5.44 → 5.28                          | 3.79 → 3.22                           | 47.7 → 48.3            | none         |
+        | Low, eight    | 5.60 → 5.69                          | 5.58 → 5.69                           | 49.8 → 47.2            | 1 → 0 of 2   |
+        | Medium, one   | 5.82 → 5.85                          | 4.30 → 4.30                           | 48.3 → 50.0            | 2 → 2 of 7   |
+        | Medium, eight | 5.82 → 5.76                          | 7.60 → 7.86                           | 47.1 → 47.2            | none         |
+        | High, one     | 5.85 → 5.62                          | 16.41 → 16.56                         | 48.0 → 47.3            | 0 → 2 of 7   |
+        | High, eight   | 6.11 → 6.07                          | 16.79 → 17.19                         | 48.2 → 48.5            | none         |
+
+        **Low and Medium meet the page's line and the card's on both sites. High meets the
+        page's and misses the GPU's timer on both, as since phase 4** (the card's own time is
+        behind the fence, above: under its line for one player, on it for eight). For eight on
+        Medium the six pairs made together read the GPU's timer at 7.66 → 7.65; the seventh run
+        of this tree, made alone nine hours later, read 9.23. **The longest frame is the laser's
+        cut on both** (step 2,506, 42 to 51 ms of it the rules, which are `main`'s to the byte):
+        over its line in 3 of `main`'s 32 runs and in 4 of this tree's 32, where phase 6 found 3
+        and 5 of 48. The two sites are not told apart on it, and no part of this phase is in
+        that frame's rules.
+
+      - **3840 × 2160.** One pair a measure on every tier came with the queue, and four behind
+        the fence on Medium. Phase 6 found the card's time in these cells to read at levels that
+        change from run to run, and the first pairs disagreed, so 64 more runs were made from
+        14:07 to 15:00 for High at a render scale of 0.5 and for Medium. With them both sites
+        read at both levels, and neither is above the other across the cells.
+        - **High at a render scale of 0.5**, the cell the phase is held to: four pairs behind
+          the fence and at 60 a second, three with the cap off. At 60 a second the page's work
+          is 6.22 → 6.18 ms for eight players and 5.48 → 5.40 for one at the 95th percentile,
+          under its line on both sites in every run; the GPU's timer reads 18.44 → 19.09 and
+          18.23 → 18.52, missed on both as at 1920 × 1080; the longest frame is 48.6 → 49.2 and
+          47.4 → 48.5, the cut, over its line in one run of four on each site with eight
+          players. **So this tree meets every line `main`'s meets there.** Behind the fence the
+          card waits 9.02 → 7.70 ms at the median and 11.02 → 10.53 at the 95th percentile for
+          eight players (shorter here in three pairs of four; `main`'s runs 10.00 to 11.36, this
+          tree's 10.49 to 11.05), and 7.45 → 8.17 and 9.60 → 9.83 for one (longer here in three
+          pairs of four; 9.31 to 9.81 and 9.44 to 10.27). The two scenes go opposite ways: not
+          told apart. For eight players both sites read over the line of 10 that afternoon,
+          where phase 6 read today's `main` at 9.87 (9.84 to 10.34), and `main`'s own morning
+          run read 10.00 against 10.97 to 11.36 after 14:00. With the cap off 194.5 → 189.4
+          frames a second for eight (this tree's five runs 188.5 to 201.5, `main`'s three 192.7
+          to 214.5) and 268.3 → 265.5 for one (this tree's 253.1 to 285.9, `main`'s 261.3 to
+          277.4).
+        - **Medium.** Behind the fence for eight players, eight pairs: the card waits
+          9.16 → 9.67 ms at the median and 11.84 → 13.18 at the 95th percentile, longer here in
+          six pairs of eight (the first four, then two of the next four). The runs of both sites
+          lie at two levels, about 8.5 to 9.2 and 9.4 to 10.0: three of `main`'s eight are at
+          the higher and six of this tree's. For one player, four pairs: 9.00 → 9.05 and
+          12.60 → 12.59, two pairs each way. With the cap off, five pairs: 158.7 → 160.5 frames
+          a second for eight (higher here in four of five) and 192.7 → 192.4 for one, where
+          three pairs are within 0.3 and two of this tree's runs read lower (155.1 and 187.0).
+          At 60 a second, three pairs: the page's work 5.93 → 5.64 and 5.25 → 5.32 ms, the GPU's
+          timer 13.01 → 13.26 for eight (over its line on both sites in every run) and
+          9.46 → 10.03 for one (on it: 7.44 to 10.39 on `main`, 9.89 to 10.77 here, where phase
+          6 read 9.5 to 10.3). **Eight players' wait behind the fence leans against this tree
+          and is not settled**: six pairs of eight is what chance gives one time in seven, it is
+          one cell of some forty, nothing this tree draws differs (the frames are `main`'s to
+          the pixel and the draws the same), and the cell next to it, High at 0.5, leans the
+          other way. No budget line rests on it: no player's page draws eight players' models.
+        - **Low**, one pair: 221.2 → 231.9 and 311.0 → 303.3 frames a second with the cap off;
+          behind the fence 6.01 → 6.19 and 8.91 → 9.63 ms for eight, 4.94 → 4.99 and 7.70 → 7.57
+          for one; at 60 a second the GPU's timer 10.82 → 12.43 for eight (over its line on
+          both, as phase 6 found) and 7.44 → 7.58 for one. **High at 1**, one pair: 69.4 → 71.7
+          and 76.7 → 74.2 frames a second; behind the fence 14.44 → 14.39 and 17.41 → 17.38 for
+          eight, 13.44 → 14.82 and 16.39 → 19.59 for one. On neither site is the GPU's line in
+          reach there (its timer reads 34 to 57 ms), as before. A single pair in these cells is
+          not a finding.
+        - **The dressed yard on High at 0.5**, two rounds beside this tree: behind the fence
+          7.50 → 7.41 and 7.35 → 7.49 ms at the median for eight players (10.23 → 10.45 and
+          10.37 → 10.05 at the 95th percentile) and 6.64 → 6.70 and 6.65 → 6.58 for one; at 60 a
+          second the page's work 6.06 → 5.95 and 6.00 → 6.04 for eight and the GPU's timer
+          18.35 → 17.11 and 17.12 → 17.91; with the cap off 200.8 → 215.4 and 200.9 → 201.2
+          frames a second for eight and 285.9 → 280.0 and 284.8 → 279.3 for one. Not told apart
+          from this tree, but one player's 2% with the cap off.
+      - **Each part on its own**, at 1920 × 1080: three rounds on Medium and High and two on
+        Low, the sites in turns, each against this tree in the same round. Numbers are this
+        tree's, then the part's.
+        - **The surface** (the proof's, 512 px, the yard dressed in it). With the cap off one
+          player's frames a second fall with the floor dressed, in every round: 503 → 482 on
+          Medium (0.09 ms a frame), 284 → 280 on High, 620 → 614 on Low; the blocks alone take
+          7, 3 and 5 away, and both 23, 5 and 12. With eight players the cap off tells nothing
+          apart (267 → 264 on Medium, 201 → 201 on High). Behind the fence the card waits longer
+          for eight players with floor and blocks both dressed, in every round: 5.17 → 5.44 ms
+          at the median on Medium, 7.37 → 7.74 on High and 4.19 → 4.61 on Low, and 7.26 → 7.61,
+          10.22 → 10.60 and 5.74 → 6.19 at the 95th percentile. For one player 4.68 → 4.69,
+          6.49 → 6.52 and 3.27 → 3.38: longer by 0.1 to 0.2 in most rounds, inside what a site's
+          own runs move by (this tree's 4.01 to 4.82 on Medium). The page's own part is level
+          (5.32 → 5.28 for eight on Medium). At 60 a second, two rounds, the dressed yard meets
+          every line this tree meets: on Medium the page's work is 5.83 → 5.71 and 5.85 → 5.77
+          and the GPU's timer 7.55 → 8.41 and 4.14 → 4.54, under its line; on High the timer is
+          16.53 → 17.97 and 16.41 → 17.35, over it on both. So one surface of 512 px costs the
+          card 0.3 to 0.4 ms a frame with eight players and about 0.1 with one. A surface of
+          1,024 px was not timed. The dressed build with nothing worn is this tree's: its
+          fingerprints, and no time told apart.
+        - **The maps capped at 1,024 px** (the page's switch alone): no time is told apart. With
+          the cap off 267 → 268 and 503 → 505 frames a second on Medium and 284 → 284 for one
+          player on High; for eight on High 201 → 213, inside what that cell's rounds move by
+          (the build with the floor dressed read 208 there). Behind the fence 5.17 → 5.15 and
+          4.68 → 4.20 ms at the median on Medium, 7.37 → 7.72 and 6.49 → 6.72 on High,
+          4.19 → 4.02 and 3.27 → 3.34 on Low, and capped at 512 px on Low 4.26 and 3.18. **A cap
+          buys memory (151 MB at 1,024 px) and no frame time on this machine.**
+      - **Ready to play**, from the page's start to the first step. Over every full run at 1920
+        × 1080 (21 a site on Medium and High, 8 on Low): **eight players are ready 0.8 s
+        sooner**, 4.39 → 3.58 s on Medium, 4.47 → 3.57 on High and 4.20 → 3.35 on Low, and the
+        runs of the two sites do not meet (4.28 to 4.66 on `main` on Medium, 3.45 to 3.68 here).
+        One player is 0.02 to 0.05 s sooner: 2.70 → 2.66, 2.71 → 2.69 and 2.66 → 2.61, inside
+        the runs' spread. What this tree does not do at load is put a file's maps on the card
+        again for each copy; the files fetched (7,720,868 bytes) and the pictures decoded are
+        `main`'s.
+      - **Loading timed on its own**, warm (the browser's caches hold the files and the
+        programs), four runs a site in turns, the game stopped at step 700: ready in 4.35 → 3.48
+        s for eight players on Medium and 4.37 → 3.54 on High; for one player 2.69 → 2.65 and
+        2.72 → 2.67 (on Medium the four runs of a site do not meet: 2.68 to 2.72 against 2.64 to
+        2.67). The dressed yard is ready in 3.50 and 3.50 s for eight and 2.66 and 2.69 for one,
+        as this tree, and fetches 7,805,316 bytes, 84,448 more. **Cold** (a browser of its own
+        each run, on a profile made for it and thrown away: no file and no program kept), one
+        player on Medium, three runs a site in turns: 2.82 → 2.79 s, the dressed yard 2.80; each
+        site's first cold run is its slowest (4.19, 3.68 and 3.16 s, in the order they ran).
+      - **The pictures' decodes, timed.** One player's 14 pictures are decoded within 0.17 to
+        0.18 s of the first one's start on both sites on Medium (0.38 to 0.57 s after the page's
+        start, warm). Eight players' 56 on Medium take 1.33 s from the first to the last on
+        `main` (0.78 to 2.11 s after the start) and 0.51 s here (0.78 to 1.28 s): the same
+        decodes end sooner where the page is not putting each copy's maps on the card beside
+        them. The game's four files hold 11 pictures by their sizes, so decoding a file's
+        pictures once a game would take 3 of one player's 14 decodes away and 45 of eight
+        players' 56: for eight players some part of that half second, and for one player next to
+        nothing. The dressed yard decodes two more (16 and 58).
+      - **The frames with a name**, at 60 a second, the page's work in ms at the middle of the
+        runs: the first blast (step 2,153) 12.1 → 12.5 for eight players on Medium and
+        14.3 → 11.8 for one; step 2,399, 18.0 → 17.9 and 18.9 → 20.1; on High 11.6 → 11.0 and
+        13.9 → 13.8, then 15.6 → 15.5 and 17.1 → 17.0. Behind the fence, where a frame is its
+        own: 9.4 → 9.3 and 8.7 → 8.3, then 16.1 → 15.7 and 15.4 → 15.3 on Medium. Level.
+        **Programs made late are `main`'s**, on the same steps in every run of both sites (six
+        steps on Low and Medium: 1,299 for eight players or 1,559 for one, then 2,153, 2,154,
+        2,177, 2,393 and 2,399; five on High, without 2,393), and the dressed yard makes none
+        later than this tree does.
+    - **No rule changed.** The rules' hash is `9f038ea763f44781` and the content's
+      `60b5549e94841334`; the game server's bundle is `main`'s byte for byte apart from region
+      comments, so a merge redeploys no server; every part of `pnpm check` passes (4,582 tests)
+      and `pnpm build` passes. `pnpm assets` passes: `assets/` is 9.23 MB of 12, and the
+      heaviest game's models 214.04 MB of 384. **The first page** names the same 23 files and
+      its code is `main`'s to the byte, bar the lists of chunks three of them preload: 342,324
+      bytes gzipped against 342,234, 90 more, all of it the names of three new chunks
+      (`surface`, `videoMemory`, `surfaces`) in the lists of `badge` (37), `index` (32) and
+      `routes` (14), and a byte here and there for the chunks' new names. The store
+      (`infra/assetStore.ts`), which is on that page, is `main`'s: the first way of sharing put
+      52 bytes in it, and was moved into the engine.
+    - **Not driven**: Firefox, Safari and a phone; only this M1 Pro was measured. The
+      workbench's Level and Assets tabs in a browser (an admin's sign-in). A preview's context
+      beside a game's. The resize in the games made twice was made for one player, not for
+      eight. A surface of 1,024 px, a surface with a roughness map, and two surfaces on one
+      level were not drawn: the proof is one surface of 512 px.
+    - **Decided on 2026-12-29**: the owner took every suggestion as it was made, the first time
+      before the timed runs and the second after them. The budgets stay as made (a character 70
+      MB on the card, a prop, a weapon and a surface 18, the models of a game 384). No map is
+      made smaller, no tier caps its maps and no KTX2 is built; were a phone's memory to ask,
+      Low capped at 1,024 px is first. The dressed yard's look, a block's tint and no grid on a
+      dressed floor are accepted as a mechanism alone: nothing of it ships, and the look is
+      judged again on real pictures. `dressProblems` stays beside `contentProblems`. The first
+      page's 90 bytes of new names are accepted. Decoding a file's pictures once a game is left
+      until a page draws eight players' models, which no player's page does today (timed above:
+      45 of their 56 decodes, some part of half a second). Eight players' wait behind the fence
+      on Medium at 3840 × 2160 is left as it is, not settled: no budget line rests on it, and
+      sixteen more pairs would tell.
+    - **Still open.** The pictures of the floor and the blocks, the owner's to give
+      (`assets/surfaces/README.md` says what each must be): two to begin with, ground for the
+      floor and concrete or plate for the blocks.
 - **Done when it held**: in a browser, the player's hold was moved with a slider and the header said
   `player.json` (now `characters/player.json`) differed; the runner was watched at a quarter speed
   walking up, winding up and firing, cut in two by the laser, and shot down, its fall stepped

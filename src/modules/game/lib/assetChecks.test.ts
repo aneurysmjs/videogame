@@ -3,12 +3,14 @@ import {
   type AssetProblem,
   checkModel,
   type CheckModelParams,
+  checkSurface,
   CUTTING,
   type Cutting,
   hasErrors,
   type ModelInspection,
 } from '@/modules/game/lib/assetChecks';
 import { type Budgets, MB, type ModelKind } from '@/modules/game/lib/budgets';
+import { modelVideoBytes } from '@/modules/game/lib/videoMemory';
 
 const BUDGETS: Budgets = {
   content: 12 * MB,
@@ -16,6 +18,8 @@ const BUDGETS: Budgets = {
   triangles: { player: 20_000, enemy: 10_000, prop: 2000, weapon: 1500 },
   textureSide: { player: 2048, enemy: 1024, prop: 512, weapon: 256 },
   portrait: 30_000,
+  video: { player: 70 * MB, enemy: 70 * MB, prop: 18 * MB, weapon: 18 * MB },
+  game: 384 * MB,
 };
 
 /** A prop with nothing wrong with it: no skin, no clips, open at the bottom. */
@@ -64,6 +68,16 @@ const AS_ENEMY: CheckModelParams = {
   kind: 'enemy',
   clips: { idle: 'Idle', walk: 'Walking' },
   budgets: BUDGETS,
+};
+
+/**
+ * The budgets a download is checked with: no video memory budget at all. The intake checks what
+ * came as it came, its maps not yet shrunk, with these (`scripts/add-asset.mts` does exactly
+ * that), and the file it would write with the budgets whole.
+ */
+const DOWNLOAD_BUDGETS: Budgets = {
+  ...BUDGETS,
+  video: { player: Infinity, enemy: Infinity, prop: Infinity, weapon: Infinity },
 };
 
 function check(changes: Partial<ModelInspection>, params = AS_ENEMY): AssetProblem[] {
@@ -155,6 +169,39 @@ describe('checkModel', () => {
     expect(check({ triangles: 12_000 }, { ...AS_ENEMY, kind: 'player' })).toEqual([]);
   });
 
+  it('stops a model whose maps and mesh take more video memory than its kind may, naming the megabytes', () => {
+    const four = { textureSides: [2048, 2048, 2048, 2048] };
+    const problems = check(four, { ...AS_ENEMY, kind: 'player' });
+
+    // Four maps of 22.37 MB each, and its mesh.
+    expect(modelVideoBytes({ ...SOUND, ...four })).toBe(89_723_280);
+    expect(problems).toEqual([
+      {
+        level: 'error',
+        message:
+          'It takes 89.72 MB of video memory (its 4 maps uncompressed, with their mipmaps, and its mesh), over the 70.00 MB budget: fewer or smaller maps.',
+      },
+    ]);
+    expect(hasErrors(check(four))).toBe(true);
+  });
+
+  it('finds nothing wrong with the video memory of a model within its budget, three maps of 2,048 px', () => {
+    const three = { textureSides: [2048, 2048, 2048] };
+
+    expect(modelVideoBytes({ ...SOUND, ...three })).toBeLessThan(BUDGETS.video.player);
+    expect(check(three, { ...AS_ENEMY, kind: 'player' })).toEqual([]);
+  });
+
+  it('says nothing of video memory with no budget for it, as the intake checks a download', () => {
+    const maps = { textureSides: [4096, 4096, 4096, 4096] };
+    const problems = check(maps, { ...AS_ENEMY, budgets: DOWNLOAD_BUDGETS });
+
+    expect(hasErrors(problems)).toBe(false);
+    expect(problems.some(({ message }) => message.includes('video memory'))).toBe(false);
+    // The same file, checked as it would be written: stopped.
+    expect(messages(check(maps), 'error')).toEqual([expect.stringContaining('video memory')]);
+  });
+
   it('warns of a model with no arm bones: its weapon is drawn with no hands on it', () => {
     const problems = check({ bones: ['mixamorig:Hips', 'mixamorig:Spine'] });
 
@@ -175,7 +222,12 @@ describe('checkModel', () => {
   });
 
   it('warns of what shrinking fixes: never welded, a texture too large, data nothing uses', () => {
-    const problems = check({ vertices: 24_000, textureSides: [1024, 4096], unusedBytes: MB / 2 });
+    // Checked as a download is, with no video memory budget: a 4,096 px map is over an enemy's
+    // on the card (an error of its own, below), and shrinking is what makes it smaller.
+    const problems = check(
+      { vertices: 24_000, textureSides: [1024, 4096], unusedBytes: MB / 2 },
+      { ...AS_ENEMY, budgets: DOWNLOAD_BUDGETS },
+    );
 
     expect(hasErrors(problems)).toBe(false);
     expect(messages(problems, 'warning')).toEqual([
@@ -232,6 +284,19 @@ describe('checkModel', () => {
     ]);
   });
 
+  it('stops a prop or a weapon whose maps take more video memory than it may, and not a download', () => {
+    // Four maps of 5.59 MB each, and its mesh.
+    const four = { ...CRATE, openEdges: 0, textureSides: [1024, 1024, 1024, 1024] };
+
+    for (const params of [AS_PROP, AS_WEAPON]) {
+      expect(messages(checkModel(four, params), 'error')).toEqual([
+        'It takes 22.41 MB of video memory (its 4 maps uncompressed, with their mipmaps, and its mesh), over the 18.00 MB budget: fewer or smaller maps.',
+      ]);
+      expect(hasErrors(checkModel(four, { ...params, budgets: DOWNLOAD_BUDGETS }))).toBe(false);
+    }
+    expect(checkModel({ ...CRATE, textureSides: [512, 512, 512] }, AS_PROP)).toEqual([]);
+  });
+
   it('takes a hard-edged prop as welded, and one that shares no corner as not', () => {
     // A box: each face keeps its own four corners, 24 for 12 triangles.
     expect(checkModel({ ...CRATE, triangles: 12, vertices: 24 }, AS_PROP)).toEqual([]);
@@ -274,5 +339,25 @@ describe('checkModel', () => {
       'A texture is 512 px: over 256 px (shrinking resizes it).',
       'Its mesh is open (4 edges with no triangle on one side): the laser cuts it, and leaves a cut through there open.',
     ]);
+  });
+});
+
+describe('checkSurface', () => {
+  it('stops a file with no texture: a surface is its maps', () => {
+    const problems = checkSurface({ ...CRATE, textureSides: [] });
+
+    expect(hasErrors(problems)).toBe(true);
+    expect(problems).toEqual([
+      {
+        level: 'error',
+        message:
+          'It has no texture: a surface is its maps (a colour map at least), repeated over what wears it.',
+      },
+    ]);
+  });
+
+  it('finds nothing more to say of a file with a map, or with several', () => {
+    expect(checkSurface(CRATE)).toEqual([]);
+    expect(checkSurface({ ...CRATE, textureSides: [1024, 1024, 1024] })).toEqual([]);
   });
 });

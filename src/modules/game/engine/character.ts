@@ -11,6 +11,7 @@ import {
   findArms,
 } from '@/modules/game/engine/hold';
 import { shadowDepthFor } from '@/modules/game/engine/shadowDepth';
+import { shareMaps } from '@/modules/game/engine/sharedMaps';
 import { sharpenTextures } from '@/modules/game/engine/textures';
 import { createWeaponShapes } from '@/modules/game/engine/weapon';
 import type { AssetStore } from '@/modules/game/infra/assetStore';
@@ -501,7 +502,8 @@ export interface LoadModelParams {
  * still shows.
  *
  * The bytes come from `store`, held until `release()`; each call parses its own copy, since the
- * game changes its model (fitted, its hands closed) and the preview shows it as it is.
+ * game changes its model (fitted, its hands closed) and the preview shows it as it is. Its maps
+ * alone are every copy's (`shareMaps`).
  */
 export async function loadModel(
   { url, animations }: CharacterModel,
@@ -514,9 +516,14 @@ export async function loadModel(
       store.release(file);
     }
   };
+  /** Each file's bytes, as the store handed them out: what its maps are shared by. */
+  const files = new Map<string, ArrayBuffer>();
   const parse: Parse = async (file) => {
     held.push(file);
-    return loader.parseAsync(await store.hold(file), '');
+    const bytes = await store.hold(file);
+    files.set(file, bytes);
+
+    return loader.parseAsync(bytes, '');
   };
   const wanted = Object.entries(animations).filter(
     ([name]) => everything || clipFileUse(name) !== null,
@@ -532,6 +539,8 @@ export async function loadModel(
     // its pose is worked out on the CPU and the laser cuts it.
     dequantize(model.scene);
     sharpenTextures(model.scene);
+    // Its maps are the file's, on the card once however many copies are parsed.
+    shareMaps(model, files.get(url) as ArrayBuffer);
 
     return {
       scene: model.scene,

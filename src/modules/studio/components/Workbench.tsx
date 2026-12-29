@@ -12,7 +12,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { createAssetStore } from '@/modules/game/infra/assetStore';
 import { CONTENT } from '@/modules/game/infra/content';
 import { modelFileSize } from '@/modules/game/infra/propModels';
+import { DRESSING } from '@/modules/game/infra/surfaces';
 import type { Content } from '@/modules/game/lib/content';
+import type { Dressing } from '@/modules/game/lib/surface';
 import { ArenaTab } from '@/modules/studio/components/ArenaTab';
 import { AssetsTab } from '@/modules/studio/components/AssetsTab';
 import { BenchTab } from '@/modules/studio/components/BenchTab';
@@ -23,7 +25,7 @@ import { FitTab } from '@/modules/studio/components/FitTab';
 import { type LevelPlay, LevelTab } from '@/modules/studio/components/LevelTab';
 import { useStudioTranslation } from '@/modules/studio/hooks/useStudioTranslation';
 import type { SavePortrait } from '@/modules/studio/infra/contentSave';
-import { contentChanges } from '@/modules/studio/lib/contentDiff';
+import { contentChanges, dressChanges } from '@/modules/studio/lib/contentDiff';
 
 type Tab = 'assets' | 'fit' | 'camera' | 'level' | 'arena' | 'cuts' | 'bench';
 
@@ -47,7 +49,8 @@ interface WorkbenchProps {
  * game, the same every run, and times its frames: the loop's work and the GPU's own.
  *
  * It works on its own copy of the definitions, starting from the project's files (not the
- * editor's draft): what Fit, Camera and Level change, Arena and Benchmark play, and Export or
+ * editor's draft), and of what each level wears (`lib/surface.ts`, beside the content and never
+ * in it): what Fit, Camera and Level change, Arena and Benchmark play, and Export or
  * Save to project takes to the files, as the editor's do. Only one tab is drawn at a time (the others are unmounted), so only
  * one WebGL context is alive; the files they load come from one store, each fetched once.
  */
@@ -60,7 +63,12 @@ export const Workbench: FC<WorkbenchProps> = ({
   const [tab, setTab] = useState<Tab>(initialTab);
   /** The definitions as the workbench has made them: the project's until something is fitted. */
   const [content, setContent] = useState<Content>(CONTENT);
-  const changes = useMemo(() => contentChanges(CONTENT, content), [content]);
+  /** What each level wears, as the Level tab has picked it: the project's until something is. */
+  const [dressing, setDressing] = useState<Dressing>(DRESSING);
+  const changes = useMemo(
+    () => [...contentChanges(CONTENT, content), ...dressChanges(DRESSING, dressing)],
+    [content, dressing],
+  );
   /** The page's files, shared by every tab: never disposed, each user lets go of what it holds. */
   const [store] = useState(() => createAssetStore({ sizeOf: modelFileSize }));
   /** What "Play here" asked the arena for, the next time it opens. */
@@ -110,7 +118,7 @@ export const Workbench: FC<WorkbenchProps> = ({
         <ContentActions changes={changes} onSave={onSave} />
       </header>
       <TabsContent value="assets" className="min-h-0">
-        <AssetsTab content={content} store={store} />
+        <AssetsTab content={content} dressing={dressing} store={store} />
       </TabsContent>
       <TabsContent value="fit" className="min-h-0">
         <FitTab
@@ -127,6 +135,9 @@ export const Workbench: FC<WorkbenchProps> = ({
         <LevelTab
           content={content}
           onChange={setContent}
+          dressing={dressing}
+          onDress={setDressing}
+          store={store}
           initialLevel={play?.level}
           onPlay={(next) => {
             setPlay(next);
@@ -137,6 +148,7 @@ export const Workbench: FC<WorkbenchProps> = ({
       <TabsContent value="arena" className="min-h-0">
         <ArenaTab
           content={content}
+          dressing={dressing}
           store={store}
           initialLevel={play?.level}
           initialCount={play?.count}
@@ -146,7 +158,7 @@ export const Workbench: FC<WorkbenchProps> = ({
         <CutsTab store={store} />
       </TabsContent>
       <TabsContent value="bench" className="min-h-0">
-        <BenchTab content={content} />
+        <BenchTab content={content} dressing={dressing} />
       </TabsContent>
     </Tabs>
   );

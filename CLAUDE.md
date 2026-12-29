@@ -38,8 +38,8 @@ section listed below).
   engine, the damage resolver, switching her weapons, the registry of weapons, Rocket launcher
 - [docs/game/grenades-and-explosions.md](docs/game/grenades-and-explosions.md): Explosions,
   Grenade launcher, its salvo
-- [docs/game/content.md](docs/game/content.md): Content, the look of the picture, Levels, Props,
-  Tuning
+- [docs/game/content.md](docs/game/content.md): Content, the look of the picture (what a game
+  holds on the graphics card with it), Levels, Props, Surfaces, Tuning
 
 A change to something one of them describes updates that file, as it updated this one.
 
@@ -191,8 +191,8 @@ workbench's page. The game (`src/modules/game/`) knows none of it.
   What keeps the tools to admins is the page's role check, and the API's on the draft's routes.
 - **What stays in the game though only tools use it**: the cut bench (`engine/cutBench.ts`, its
   test shapes and mesh checks), which the slicer's own tests use, and the Node-only asset
-  pipeline in `game/infra/` (`assetShrink`, `assetFacts`, `assetIntake`, `photoBox`), which the
-  scripts and tests use and the browser never loads.
+  pipeline in `game/infra/` (`assetShrink`, `assetFacts`, `assetIntake`, `photoBox`,
+  `photoTile`), which the scripts and tests use and the browser never loads.
 
 Files must not be named `*.client.ts` or `*.server.ts`: TanStack Start reserves those patterns and
 its import protection refuses them in the other environment, breaking the build's prerender.
@@ -273,6 +273,24 @@ Every file of `src/modules/game/` and `src/modules/studio/`, and what it holds:
   A view makes no instanced mesh of its own for these, and a level's plain blocks are one mesh
   (`blocksMesh`, `engine/world.ts`). See [docs/game/content.md](docs/game/content.md)'s "What
   there are many of is drawn in copies".
+- **A file's maps are on the graphics card once a game, and what a game holds is counted.**
+  Whatever parses a copy of a model's file calls `shareMaps` (`engine/sharedMaps.ts`) with the
+  bytes the store gave it, once the copy's textures are set up: the first copy's pictures are
+  kept for the file and every later copy draws with them (`loadModel`, `loadPropShape`,
+  `loadSurface`). They are kept in the engine, by the file's bytes: **the store
+  (`infra/assetStore.ts`) gains nothing**, it is on every player's first page. `Game.held()`
+  (`engine/census.ts`) counts what the game holds from three.js's own objects, and the
+  benchmark's record keeps it; a target a drawer makes for its frames is in `Drawer.targets`,
+  or the count misses it. See [docs/game/content.md](docs/game/content.md)'s "What a game
+  holds on the graphics card is counted".
+- **What a level's floor and plain blocks are drawn with is neither content nor tuning**
+  (`content/surfaces/`, `content/dress/`, `lib/surface.ts`, `infra/surfaces.ts`,
+  `engine/surfaces.ts`): a surface is maps that tile by the metre, a dress names one for a
+  level's floor and each kind of its blocks. No rule reads either, so they stay out of
+  `Content`: dressing a level moves no content version and redeploys no game server. Their
+  check is `dressProblems`, with the users `contentProblems` has. A surface's maps tile by
+  where each corner is in the world (`mapPlace`), worked out as the mesh is made: no shader
+  of ours. None ships yet. See [docs/game/content.md](docs/game/content.md)'s "Surfaces".
 - **Only the high tier has a pipeline** (`engine/pipeline.ts`, three.js's `EffectComposer` on
   today's renderer: the world as light, anti-aliased, bloomed, then graded and put through the
   look's own curve by one pass written as nodes). A game's frame is drawn by `Drawer.draw`, never
@@ -446,7 +464,12 @@ There is no shadcn `form` component in this style. Use the **`field`** primitive
   report with every file's cost. A file over budget is shrunk (`pnpm characters`), or the budget
   is changed on purpose, in that file. A model may be 3.5 MB (the largest, shrunk and
   quantized, is 2.88 MB); a prop or a weapon 0.5 MB, 5,000 triangles and a 1,024 px texture;
-  a character's portrait (`portraits/<id>.webp`) 32 KB; `assets/` is about 8.7 MB of 12.
+  a character's portrait (`portraits/<id>.webp`) 32 KB; `assets/` is 9.23 MB of 12.
+  **Video memory has budgets beside the download's** (`BUDGETS.video`, `BUDGETS.game`,
+  worked out from each file by `modelVideoBytes`, `lib/videoMemory.ts`): a character may take
+  70 MB on the graphics card (each takes 67.6: three maps of 2,048 px with their mipmaps), a
+  prop, a weapon and a surface 18 MB, and the models of the heaviest game 384 MB (214 today).
+  The same test and the same report hold them, and the intake refuses a file over its line.
   `PIECE_BUDGET` is what the pieces of cuts may cost a frame (see Laser).
 
 ## Skills

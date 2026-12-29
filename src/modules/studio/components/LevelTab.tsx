@@ -22,10 +22,13 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
+import type { AssetStore } from '@/modules/game/infra/assetStore';
 import { GAME_LEVEL } from '@/modules/game/infra/content';
 import type { Content, LevelDefinition } from '@/modules/game/lib/content';
 import { BLOCK_KINDS, type BlockKind } from '@/modules/game/lib/level';
 import { type LevelCheck, type LevelProblem, validateLevel } from '@/modules/game/lib/levelChecks';
+import type { Dressing } from '@/modules/game/lib/surface';
+import { LevelDress } from '@/modules/studio/components/LevelDress';
 import { KIND_NAMES, LevelMap, type MapSelection } from '@/modules/studio/components/LevelMap';
 import { SettingSlider } from '@/modules/studio/components/SettingSlider';
 import {
@@ -66,6 +69,11 @@ export interface LevelPlay {
 export interface LevelTabProps {
   content: Content;
   onChange: (content: Content) => void;
+  /** What each level wears, as the workbench has it (`lib/surface.ts`), and what picks it. */
+  dressing: Dressing;
+  onDress: (dressing: Dressing) => void;
+  /** The page's files: a surface's picture is read from its maps' file. */
+  store: AssetStore;
   onPlay: (play: LevelPlay) => void;
   /** The level it opens on: the game's, unless told. */
   initialLevel?: string;
@@ -100,7 +108,15 @@ function openingLevel(content: Content, wanted?: string): string {
  * is drawn, and marked where it is. "Play here" opens the arena on it as it is drawn; the header's
  * Export and Save to project take it to `content/levels/<id>.json`, as the other tabs' changes.
  */
-export const LevelTab: FC<LevelTabProps> = ({ content, onChange, onPlay, initialLevel }) => {
+export const LevelTab: FC<LevelTabProps> = ({
+  content,
+  onChange,
+  dressing,
+  onDress,
+  store,
+  onPlay,
+  initialLevel,
+}) => {
   const { t } = useStudioTranslation();
   const pickerId = useId();
   const [levelId, setLevelId] = useState(() => openingLevel(content, initialLevel));
@@ -115,6 +131,15 @@ export const LevelTab: FC<LevelTabProps> = ({ content, onChange, onPlay, initial
           props={content.props}
           onChange={(next) => onChange(withLevel(content, next))}
           onPlay={() => onPlay({ level: level.id, count: level.enemies.length })}
+          dress={
+            <LevelDress
+              level={level.id}
+              levels={content.levels.map(({ id }) => id)}
+              dressing={dressing}
+              onChange={onDress}
+              store={store}
+            />
+          }
         >
           <Field className="gap-1.5">
             <FieldLabel id={pickerId}>{t('workbench.level.pick')}</FieldLabel>
@@ -158,12 +183,21 @@ interface LevelWorkspaceProps {
   props: Content['props'];
   onChange: (level: LevelDefinition) => void;
   onPlay: () => void;
+  /** What the level wears, under its settings in the side panel. */
+  dress: ReactNode;
   /** The picker and the new level's form, at the top of the side panel. */
   children: ReactNode;
 }
 
 /** One level being drawn: the map, its tools, and the side panel. */
-const LevelWorkspace: FC<LevelWorkspaceProps> = ({ level, props, onChange, onPlay, children }) => {
+const LevelWorkspace: FC<LevelWorkspaceProps> = ({
+  level,
+  props,
+  onChange,
+  onPlay,
+  dress,
+  children,
+}) => {
   const { t } = useStudioTranslation();
   const [selection, setSelection] = useState<MapSelection | null>(null);
   const [drawing, setDrawing] = useState<FloorPoint[] | null>(null);
@@ -270,6 +304,7 @@ const LevelWorkspace: FC<LevelWorkspaceProps> = ({ level, props, onChange, onPla
           </p>
         </div>
         <LevelSettings level={level} onChange={onChange} />
+        {dress}
         <Picked
           level={level}
           props={props}

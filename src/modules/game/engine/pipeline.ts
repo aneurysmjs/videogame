@@ -21,6 +21,7 @@ import {
   vec4,
 } from 'three/tsl';
 import { type Node, type NodeBuilder, NodeMaterial } from 'three/webgpu';
+import { targetsOf } from '@/modules/game/engine/census';
 import { expectInterface, INTERFACE_LAYER } from '@/modules/game/engine/layers';
 import { displayOf, type PutsOut } from '@/modules/game/engine/nodes';
 import type { Look } from '@/modules/game/lib/look';
@@ -120,6 +121,8 @@ export interface Pipeline {
   setLook(look: Look): void;
   /** The passes a frame goes through now, by name, in order (for the readout and the tests). */
   running(): string[];
+  /** Every target it draws into, each once: its own, the composer's and each pass's. */
+  targets(): THREE.RenderTarget[];
   /** Release the composer, its passes and every target. */
   dispose(): void;
 }
@@ -505,6 +508,15 @@ export function createPipeline({ renderer, passes }: PipelineParams): Pipeline {
     },
 
     running: () => all.filter((pass) => pass.enabled).map((pass) => pass.name),
+
+    targets: () => [
+      ...new Set([
+        world,
+        composer.renderTarget1,
+        composer.renderTarget2,
+        ...[...composer.passes, lensBloom].flatMap(targetsOf),
+      ]),
+    ],
 
     dispose() {
       if (disposed) {

@@ -23,6 +23,7 @@ export function changeAddress(change: ContentChange): ContentAddress {
     case 'drones':
     case 'levels':
     case 'weapons':
+    case 'dress':
       return { kind: change.kind, name: change.id };
     default:
       return { kind: change.kind, name: null };

@@ -23,9 +23,11 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { GAME_LEVEL } from '@/modules/game/infra/content';
+import { MB } from '@/modules/game/lib/budgets';
 import type { Content } from '@/modules/game/lib/content';
 import { QUALITIES, QUALITY_TIERS, qualityOf, RENDER_SCALE } from '@/modules/game/lib/quality';
 import { DEFAULT_RENDERER, fellBack, RENDERERS } from '@/modules/game/lib/renderer';
+import type { Dressing } from '@/modules/game/lib/surface';
 import type {
   BenchOutcome,
   BenchProgress,
@@ -208,6 +210,8 @@ function release({ file, images }: Shown) {
 interface BenchTabProps {
   /** What a run plays: the workbench's definitions, as they are now. */
   content: Content;
+  /** What each level wears, as the workbench has it: what a run is drawn with. */
+  dressing?: Dressing;
   /** What starts a run: the runner's own (`engine/benchRun.ts`), unless a test gives its own. */
   start?: StartBench;
 }
@@ -219,7 +223,7 @@ interface BenchTabProps {
  * GPU's own work stage by stage, holds them against the budget, and gives the run as a file.
  * With eight players, seven more play beside her, drawn by the game's own views.
  */
-export const BenchTab: FC<BenchTabProps> = ({ content, start = startInPage }) => {
+export const BenchTab: FC<BenchTabProps> = ({ content, dressing, start = startInPage }) => {
   const { t } = useStudioTranslation();
   const [state, setState] = useState<BenchState>({ kind: 'idle' });
   const containerRef = useRef<HTMLDivElement>(null);
@@ -289,6 +293,7 @@ export const BenchTab: FC<BenchTabProps> = ({ content, start = startInPage }) =>
         guestLights: settings.guestLights,
         viewTimes: settings.viewTimes,
         content,
+        dressing,
         onProgress(progress) {
           if (session.current === mine) {
             setState({ kind: 'running', steps: plan.steps, progress });
@@ -592,6 +597,8 @@ const Report: FC<ReportProps> = ({ shown: { result, file, name, images } }) => {
   const { shadows, lights } = quality;
   const { overall } = summary;
   const spread = (times: Spread) => together([ms(times.median), ms(times.p95)]);
+  const megabytes = (bytes: number) =>
+    t('workbench.assets.megabytes', { size: (bytes / MB).toFixed(1) });
   const every = [...summary.stages, overall];
   /** The views timed, the costliest over the run first: none where the run timed none. */
   const timed = Object.entries(overall.viewsBy ?? {})
@@ -631,6 +638,17 @@ const Report: FC<ReportProps> = ({ shown: { result, file, name, images } }) => {
             scale: quality.renderScale,
             ratio: quality.pixelRatio,
           })}
+        </Fact>
+        <Fact label={t('workbench.bench.held')}>
+          {t('workbench.bench.held_value', {
+            total: megabytes(result.held.bytes),
+            maps: megabytes(result.held.maps.bytes),
+            targets: megabytes(result.held.targets.bytes),
+            meshes: megabytes(result.held.meshes.bytes),
+          })}
+          <span className="ml-2 text-xs text-muted-foreground">
+            {t(result.held.shared ? 'workbench.bench.held_shared' : 'workbench.bench.held_apart')}
+          </span>
         </Fact>
         <Fact label={t('workbench.bench.passes')}>
           {quality.passes

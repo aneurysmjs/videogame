@@ -13,6 +13,7 @@ import { type Quality, QUALITIES } from '@/modules/game/lib/quality';
 import { DEFAULT_RENDERER, type DrawnBy, type RendererChoice } from '@/modules/game/lib/renderer';
 import type { FrameCounts, GpuTime, MeasuredFrame } from '@/modules/game/lib/stats';
 import { gameSetup } from '@/modules/game/lib/step/setup';
+import type { Dressing } from '@/modules/game/lib/surface';
 import type { Tuning } from '@/modules/game/lib/tuning';
 import { createBenchControls } from '@/modules/studio/engine/benchControls';
 import {
@@ -129,6 +130,8 @@ export interface BenchRunParams {
   viewTimes?: boolean;
   /** What it is played with: what ships, as it is tuned, unless given. */
   content?: Content;
+  /** What its level wears (`lib/surface.ts`): what ships, unless given. */
+  dressing?: Dressing;
   tuning?: Tuning;
   /** The build's commit, where the page knows it. */
   commit?: string | null;
@@ -241,6 +244,7 @@ export function startBenchRun({
   guestLights = false,
   viewTimes = false,
   content = CONTENT,
+  dressing,
   tuning = defaultTuning(content),
   commit = null,
   onProgress,
@@ -440,7 +444,7 @@ export function startBenchRun({
       const canvas = canvasOf();
       const players = BENCH_PLAYERS[scene];
       const result: Omit<BenchResult, 'renderer'> = {
-        version: 5,
+        version: 6,
         at: new Date().toISOString(),
         commit,
         scene,
@@ -460,6 +464,7 @@ export function startBenchRun({
           passes: game.passes(),
           lighting: game.lighting(),
         }),
+        held: game.held(),
         page: {
           userAgent: navigator.userAgent,
           width: canvas?.width ?? 0,
@@ -524,6 +529,7 @@ export function startBenchRun({
     const game = engine.createGame(container, {
       level,
       content,
+      ...(dressing ? { dressing } : {}),
       tuning,
       loadout,
       seed,
