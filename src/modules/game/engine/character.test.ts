@@ -59,7 +59,7 @@ const clip = (name: string) => new THREE.AnimationClip(name, 1.1, []);
  * file's bytes are its address, and the loader parses them back into what was served there.
  */
 const served = vi.hoisted(() => ({
-  files: new Map<string, { scene: object; animations: object[] }>(),
+  files: new Map<string, { scene: object; animations: object[]; parser?: object }>(),
   asked: [] as string[],
 }));
 
@@ -160,6 +160,37 @@ describe('loadModel', () => {
     await loadModel({ url: '/model.glb', animations: { run: '/run.glb' } }, { store: fakeStore() });
 
     expect(thrown).toHaveBeenCalled();
+  });
+
+  it('takes the mask of a suit’s lights off its material, and lights it only where told', async () => {
+    const masked = () => {
+      const scene = serve('/model.glb', []);
+      const mesh = scene.children[0] as THREE.SkinnedMesh;
+      const material = mesh.material as THREE.MeshStandardMaterial;
+      material.emissiveMap = new THREE.Texture();
+      material.emissive.set('#ffffff');
+      // A file with a map has the loader's table of which texture each is (`shareMaps`).
+      served.files.set('/model.glb', {
+        scene,
+        animations: [],
+        parser: { associations: new Map() },
+      });
+
+      return material;
+    };
+
+    // Unless told (the online view, the editor's previews): paint, and the flashes' colour dark.
+    const paint = masked();
+    await loadModel({ url: '/model.glb', animations: {} }, { store: fakeStore() });
+    expect(paint.emissiveMap).toBeNull();
+    expect(paint.lightMap).toBeNull();
+    expect(paint.emissive.getHex()).toBe(0x000000);
+
+    const lit = masked();
+    const mask = lit.emissiveMap;
+    await loadModel({ url: '/model.glb', animations: {} }, { store: fakeStore(), glows: true });
+    expect(lit.emissiveMap).toBeNull();
+    expect(lit.lightMap).toBe(mask);
   });
 
   it('fails when the model itself does not load', async () => {

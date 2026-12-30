@@ -42,8 +42,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   - **Shrunk without looking different** (`shrinkModel`, `infra/assetShrink.ts`, with
     gltf-transform and sharp, dev dependencies): the data nothing uses dropped (Meshy's files
     carry up to 1 MB of it), a mesh that never was welded, the mesh quantized (below),
-    textures WebP at 2K at most. Every clip stays (the preview plays them; the unplayed ones
-    cost a few kB). A file already done is given back as it is.
+    textures WebP at 2K at most, a suit's lights made a mask (below). Every clip stays (the
+    preview plays them; the unplayed ones cost a few kB). A file already done is given back as
+    it is.
   - **Quantized, then put back on load** (`lib/quantization.ts`, `engine/dequantize.ts`): the
     mesh is stored in 16-bit integers (about 300 kB less a model). gltf-transform folds the way
     back into the skin's inverse bind matrices, so it would still draw right, but its numbers
@@ -124,6 +125,52 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     and in the Assets tab; `infra/assetFacts.test.ts` fails over either line; `pnpm assets`
     prints each file's. See [docs/game/content.md](content.md)'s "What a game holds on the
     graphics card is counted".
+  - **A suit's lights are a mask in the file, and a glow where a bloom is**
+    (`engine/suitLights.ts`; phase 8 of the rendering plan). A model says where its lights
+    are with glTF's emissive map (`emissiveTexture`), and what colour they are in its colour
+    map, where they are painted as they always were. No shipped model has one yet: the path
+    was proven on a copy of the runner, its painted strips keyed into a mask, that never
+    shipped.
+    - **The intake makes the map a mask** (`maskLights`, `LIGHTS` in `infra/assetShrink.ts`):
+      grey, each pixel as bright as its brightest colour, 512 px a side at most, written
+      without loss (flat black and white is a few kB that way: the runner's copy grew by
+      1,336 bytes). An emissive map that is
+      also the file's colour map is copied first, so the colours stay. At 512 px it is 1.4 MB
+      on the card: three maps of 2,048 px and it leave a character's mesh 1.49 MB of its
+      70 MB, enough for an enemy's 15,000 triangles, and for her 30,000 on 27,355 vertices or
+      fewer. A fourth map of 2,048 px, or a mask of 1,024 px, does not fit.
+    - **It cannot stay the emissive map.** three.js multiplies a material's emissive colour by
+      that map, and the emissive colour is the flashes' (her body red as she is hurt, an
+      enemy's white as it is hit): under a mask a flash would show on the lights alone. So
+      `lightSuit` takes it off the material as the file is loaded (`loadModel`, once the
+      file's maps are shared), and both flashes keep the whole body.
+    - **Where a bloom spreads light** (`Drawer.glows`: the high tier on today's renderer,
+      `PlayerLook.glows`, `CreateEnemyViewParams.glows`) the mask is the material's light map:
+      the paint under it gives off `GLOW.lights` (8) times its own colour, less what of it is
+      metal, past the screen's white, and the bloom spreads it. So a suit's lights are painted
+      as what is not metal. **Everywhere else** (low, medium, three.js's new renderer, the
+      online view, the editor's previews) they are paint: the mask is on no material and
+      never goes up to the card, and the body is drawn by the program it always was.
+    - **A lit body's programs are its own, made as its model comes in and kept**
+      (`isLit`; `keepFades`, `engine/fade.ts`; `keepLooks`, `engine/standIn.ts`). three.js
+      lets go of a program with the last material drawn with it. Every other body is drawn
+      with the same three (solid, and its back and front as it fades), so one is always there
+      to keep them; a lit runner's went with the last runner, and were made again in the
+      middle of the fight as the next came in (on the runner's copy, three programs at step
+      2744 of the benchmark until this was built). The enemies' view gives a lit model two
+      stand-ins, drawn once out of
+      sight as the model loads, and lets go of them with the game. A player's lit body
+      keeps its own: it is there all game.
+    - **A body cut apart has its lights out** (`lightsOut` on the enemies' `wrecks`): its
+      pieces are drawn with the node material they always were.
+  - **What a model's triangles cost was measured, and none were added** (phase 8 of the
+    rendering plan; [docs/workbench.md](../workbench.md)'s "Phase 8 held against it"). An
+    enemy's are paid at every cut: with both enemies at 15,000 the cut that kills, the longest
+    frame there is, was 52 to 59 ms of the 50 the benchmark allows in sixteen runs of sixteen,
+    so an enemy stays at 10,000. Hers are paid by the card, 0.013 ms a frame for each 1,000 of
+    each player drawn on the medium and high tiers: one player's game takes 30,000, the
+    benchmark's eight miss the GPU's line on the medium tier at that count, and about 15,000
+    is what her head, hands and shoulders ask for. `assets/characters/README.md` says what to ask Meshy for.
   - **Its textures are filtered at a slant** (`sharpenTextures`, `engine/textures.ts`, as a
     model or a prop is loaded: `ANISOTROPY`, 8, which three.js holds to what the card can do):
     a wall seen along its face keeps its grain where it blurred. Phase 1 of the rendering plan;
@@ -253,5 +300,5 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   - Down, the death clip plays and the body fades out over the last `FADE_OUT` seconds before
     the respawn (robots and a model without one squash and fade at once). Cut up, the body is
     hidden and its pieces keep the model's textures (`wrecks`: opaque copies of its
-    materials, as the enemy's own fade and flash).
+    materials, as the enemy's own fade and flash), with its suit's lights out (above).
   - What can be hit is still `ENEMY`'s box: `height` and `turn` only change the look.

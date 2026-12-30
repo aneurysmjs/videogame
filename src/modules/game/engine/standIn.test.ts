@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { holdLooks, isStandIn } from '@/modules/game/engine/standIn';
+import { holdLooks, isStandIn, keepLooks } from '@/modules/game/engine/standIn';
 
 /** A mesh in a scene, under a group: where a weapon's flash or an enemy's part is. */
 function inScene(material: THREE.Material | THREE.Material[] = new THREE.MeshBasicMaterial()) {
@@ -190,5 +190,58 @@ describe('holdLooks', () => {
 
     expect(released).toEqual(['first', 'first']);
     expect(standInsOf(scene)).toHaveLength(256);
+  });
+});
+
+describe('keepLooks', () => {
+  it('gives the scene a stand-in for each look of a mesh that is in no scene', () => {
+    const scene = new THREE.Scene();
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+    const solid = new THREE.MeshBasicMaterial();
+    const faded = new THREE.MeshBasicMaterial({ transparent: true });
+
+    keepLooks({ mesh, scene, looks: [[solid], [faded]] });
+
+    const made = standInsOf(scene);
+    expect(made.map((standIn) => standIn.material)).toEqual([solid, faded]);
+    for (const standIn of made) {
+      expect(standIn.geometry).toBe(mesh.geometry);
+      expect(standIn.parent).toBe(scene);
+      expect(standIn.castShadow).toBe(false);
+      expect(standIn.position.y).toBeLessThan(-1000);
+    }
+    expect(mesh.parent).toBeNull();
+  });
+
+  it('keeps them whatever becomes of the mesh’s own materials, hidden once drawn', () => {
+    const scene = new THREE.Scene();
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+    keepLooks({ mesh, scene, looks: [[new THREE.MeshBasicMaterial()]] });
+    const [standIn] = standInsOf(scene);
+
+    drawn(standIn);
+    mesh.material.dispose();
+
+    expect(standIn.visible).toBe(false);
+    expect(standIn.parent).toBe(scene);
+  });
+
+  it('lets go of them, and of their materials, when told: once', () => {
+    const scene = new THREE.Scene();
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+    const looks = [[new THREE.MeshBasicMaterial()], [new THREE.MeshBasicMaterial()]];
+    let disposed = 0;
+    for (const [copy] of looks) {
+      copy.addEventListener('dispose', () => {
+        disposed += 1;
+      });
+    }
+    const letGo = keepLooks({ mesh, scene, looks });
+
+    letGo();
+    letGo();
+
+    expect(standInsOf(scene)).toHaveLength(0);
+    expect(disposed).toBe(2);
   });
 });

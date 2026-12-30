@@ -299,6 +299,15 @@ Every file of `src/modules/game/` and `src/modules/studio/`, and what it holds:
   drawn after the passes, as it always was. What glows is drawn brighter only where its light
   is spread (`glowOf`, `engine/glow.ts`). Every program a pass needs is made at load. See
   [docs/game/content.md](docs/game/content.md)'s "The pipeline".
+- **A suit's lights are a mask in the model's file, never a material's emissive map**
+  (`engine/suitLights.ts`): the emissive colour is the flashes' (her body red as she is hurt,
+  an enemy's white as it is hit), and a map there would keep a flash to the lights. A file's
+  emissive map is made a grey mask of 512 px by the intake, taken off the material as the
+  file is loaded, and lit through the paint as a light map only where a bloom is
+  (`Drawer.glows`); everywhere else the lights are paint and the mask never goes up to the
+  card. A body lit so is drawn with programs of its own, which whoever draws its copies has
+  made at load and keeps (`keepFades`). No shipped model has one yet. See
+  [docs/game/models.md](docs/game/models.md)'s "A suit's lights are a mask in the file".
 - **The engine draws through a `Drawer`, and a player's is today's `WebGLRenderer`**
   (`engine/drawer.ts`, `lib/renderer.ts`): the engine asks the drawer, never a renderer by its
   class. three.js's `WebGPURenderer` is the admin's to try (the editor's Renderer section, the
@@ -467,8 +476,10 @@ There is no shadcn `form` component in this style. Use the **`field`** primitive
   a character's portrait (`portraits/<id>.webp`) 32 KB; `assets/` is 9.23 MB of 12.
   **Video memory has budgets beside the download's** (`BUDGETS.video`, `BUDGETS.game`,
   worked out from each file by `modelVideoBytes`, `lib/videoMemory.ts`): a character may take
-  70 MB on the graphics card (each takes 67.6: three maps of 2,048 px with their mipmaps), a
-  prop, a weapon and a surface 18 MB, and the models of the heaviest game 384 MB (214 today).
+  70 MB on the graphics card (each takes 67.6: three maps of 2,048 px with their mipmaps; the
+  mask of a suit's lights, 512 px and 1.4 MB, fits beside them, a fourth map of 2,048 px does
+  not), a prop, a weapon and a surface 18 MB, and the models of the heaviest game 384 MB (214
+  today).
   The same test and the same report hold them, and the intake refuses a file over its line.
   `PIECE_BUDGET` is what the pieces of cuts may cost a frame (see Laser).
 

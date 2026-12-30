@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createEnemyView } from '@/modules/game/engine/enemies';
 import { type SolidPart, type SolidPiece, sliceSolid } from '@/modules/game/engine/fragments';
 import { INTERFACE_LAYER } from '@/modules/game/engine/layers';
+import { isStandIn } from '@/modules/game/engine/standIn';
 import { createWeapon } from '@/modules/game/engine/weapon';
 import { type AssetStore, createAssetStore } from '@/modules/game/infra/assetStore';
 import { shippedTestWeapon } from '@/modules/game/infra/testModel';
@@ -75,13 +76,26 @@ function boxModel() {
   };
 }
 
-const loads = vi.hoisted(() => ({ urls: [] as string[] }));
+const loads = vi.hoisted(() => ({ urls: [] as string[], glows: [] as boolean[] }));
+
+/** What the view asks of the loader besides the files. */
+interface LoadAsked {
+  glows?: boolean;
+}
 
 vi.mock('@/modules/game/engine/character', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/modules/game/engine/character')>()),
-  loadModel: (model: { url: string }) => {
+  loadModel: (model: { url: string }, { glows = false }: LoadAsked) => {
     loads.urls.push(model.url);
-    return Promise.resolve({ ...boxModel(), release() {} });
+    loads.glows.push(glows);
+    const loaded = boxModel();
+    if (glows) {
+      // As the loader leaves a suit with lights where a bloom spreads light (`lightSuit`).
+      const [mesh] = loaded.scene.children as THREE.SkinnedMesh[];
+      (mesh.material as THREE.MeshStandardMaterial).lightMap = new THREE.Texture();
+    }
+
+    return Promise.resolve({ ...loaded, release() {} });
   },
 }));
 
@@ -140,11 +154,14 @@ function coloursOf(piece: SolidPiece): string[] {
   );
 }
 
-/** Meshes drawn with a texture-less copy of the box's material: the model, not a robot. */
+/**
+ * Meshes drawn with a texture-less copy of the box's material: the model, not a robot, nor what
+ * keeps a lit model's programs out of sight.
+ */
 function modelMeshes(scene: THREE.Scene): THREE.SkinnedMesh[] {
   const found: THREE.SkinnedMesh[] = [];
   scene.traverse((object) => {
-    if (object instanceof THREE.SkinnedMesh) {
+    if (object instanceof THREE.SkinnedMesh && !isStandIn(object)) {
       found.push(object);
     }
   });
@@ -208,6 +225,47 @@ describe('createEnemyView', () => {
     expect(overlay).toHaveLength(3);
     expect(world).toContain(modelMeshes(scene)[0]);
     view.dispose();
+  });
+
+  it('loads a model’s lights as the game draws them, and cuts it into pieces with them out', async () => {
+    for (const glows of [false, true]) {
+      loads.glows.length = 0;
+      const scene = new THREE.Scene();
+      const view = createEnemyView(scene, {
+        definitions: DEFINITIONS,
+        weapons: WEAPONS,
+        models: { enemyType1: MODEL },
+        store: createAssetStore(),
+        glows,
+      });
+      const enemy = oneEnemy();
+      await vi.waitFor(() => {
+        draw(view, [enemy]);
+        expect(modelMeshes(scene)).toHaveLength(1);
+      });
+
+      expect(loads.glows).toEqual([glows]);
+      // The body is lit where the game says; no piece of it ever is.
+      const [body] = modelMeshes(scene);
+      expect((body.material as THREE.MeshStandardMaterial).lightMap !== null).toBe(glows);
+      const surfaces = view
+        .solid(enemy.id, standing(enemy))!
+        .parts.flatMap((part) => part.surfaces as THREE.MeshStandardMaterial[]);
+      expect(surfaces.length).toBeGreaterThan(0);
+      for (const surface of surfaces) {
+        expect(surface.lightMap).toBeNull();
+      }
+      // What draws a lit body is its own: kept from the model's load, out of sight, both ways.
+      const kept = scene.children.filter((child) => isStandIn(child));
+      expect(kept).toHaveLength(glows ? 2 : 0);
+      // The last enemy of its type gone (back as another), they stay: the next of it finds
+      // everything made.
+      draw(view, [{ ...enemy, type: 'enemyType2', lives: 1, age: 0 }]);
+      expect(modelMeshes(scene)).toHaveLength(0);
+      expect(scene.children.filter((child) => isStandIn(child))).toHaveLength(glows ? 2 : 0);
+      view.dispose();
+      expect(scene.children.filter((child) => isStandIn(child))).toHaveLength(0);
+    }
   });
 
   it('draws robots without a model, cut as they are', () => {

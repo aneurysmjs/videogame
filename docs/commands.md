@@ -37,7 +37,8 @@ Node first (below).
   - single file: `pnpm test:unit run src/path/to/file.test.tsx`
   - by test name: `pnpm test:unit run -t "test name"`
 - `pnpm asset:add <download.glb> --as <id> --kind character|enemy|prop|weapon|surface` — bring a model
-  from Meshy into the game in one command (`scripts/add-asset.mts`): checks it, shrinks it, writes
+  from Meshy into the game in one command (`scripts/add-asset.mts`): checks it, shrinks it (a
+  map of its suit's lights, its emissive map, made a grey mask of 512 px at most), writes
   `assets/characters/<id>/model.glb`, its manifest entry and its definitions' `clips` (every
   character or type of enemy drawn with that folder; a new one, from the first one's numbers,
   gets a definition: `content/characters/<id>.json` or `content/enemies/<id>.json`). A prop (`--fit stretch|contain|tile`) goes to

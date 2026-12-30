@@ -203,6 +203,10 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
       has an emissive colour, an emissive map or an emissive strength, so no part of a model
       was given a glow. What feeds the high tier's bloom is what did before: blasts, flames
       and a hot barrel (additive particles), her beam and a powered drone's eye (`GLOW`).
+      A model that comes in with an emissive map has its lights glow there (phase 8:
+      `engine/suitLights.ts`, see [docs/game/models.md](models.md)'s "A suit's lights are a
+      mask in the file"): the glow is the model's own paint drawn brighter, and throws no
+      light on anything, so it takes none of the pool's.
     - **Through the scope** the lens draws the same scene with the frame's own shadow map
       (`drawAgain` draws no shadows again) and the pool's lights as the frame lit them, so the
       finer shadows show magnified there. The scope's own two lights (`engine/scope.ts`) are
@@ -372,7 +376,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     - **What blooms**: light past the threshold, 1 being the screen's white. Blasts and
       flames are past it of themselves. A beam and a powered drone's eye are unlit, in the
       screen's own range, so where a bloom runs they are drawn brighter (`GLOW`: the beam 4
-      times, an eye 2.5; `Drawer.glows`), and as they always were where none does.
+      times, an eye 2.5; `Drawer.glows`), and as they always were where none does. A suit's
+      lights are lit paint: where a bloom runs the paint under their mask gives off 8 times
+      its own colour (`GLOW.lights`, phase 8), and is paint where none does.
     - **The interface stays out of it** (`INTERFACE_LAYER`, `asInterface`): an enemy's health
       bar and marker, the salvo's circle and arc, the studio's physics debug lines. They are
       on a layer of their own, left out of the world's draw, and drawn after the output onto

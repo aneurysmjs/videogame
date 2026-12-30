@@ -82,7 +82,7 @@ export interface GameViewsParams {
   fogInLight?: boolean;
   /**
    * Whether what gives off light is drawn brighter than the screen's white, for a bloom to
-   * spread (`Drawer.glows`): her beam and the drones' eyes. Not unless told.
+   * spread (`Drawer.glows`): her beam, the drones' eyes and a suit's lights. Not unless told.
    */
   glows?: boolean;
 }
@@ -140,6 +140,7 @@ export function createGameViews(
     weaponModels,
     store,
     follow,
+    glows,
   });
 
   /** Her guns, each drawing its shots as its own look: those in flight, and its tracers. */
@@ -156,6 +157,7 @@ export function createGameViews(
     weaponModels,
     store,
     onSolid: fragments.expect,
+    glows,
   });
   // Only the types that can spawn are fetched.
   enemies.want(spawningTypes(setup.world.roster));

@@ -17,6 +17,12 @@ export const GLOW = {
   beam: 4,
   /** A drone's eye and band, while it is powered. */
   eye: 2.5,
+  /**
+   * A suit's lights (`engine/suitLights.ts`): how many times its own colour the paint under
+   * the lights' mask gives off. Paint is darker than an unlit colour of the screen's, so it
+   * takes more of it to pass white.
+   */
+  lights: 8,
 } as const;
 
 /** How many times brighter `kind` is drawn: `GLOW`'s where a bloom spreads light, 1 without. */

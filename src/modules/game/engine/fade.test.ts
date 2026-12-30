@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { holdFades, letFade, showOpacity } from '@/modules/game/engine/fade';
+import { holdFades, keepFades, letFade, showOpacity } from '@/modules/game/engine/fade';
 import { isStandIn } from '@/modules/game/engine/standIn';
 
 /** The renderer has drawn `mesh`: what it calls on every mesh once it has. */
@@ -333,5 +333,82 @@ describe('holdFades', () => {
     expect(holdFades(mesh)).toBe(true);
 
     expect(standInsOf(scene)).toHaveLength(4);
+  });
+});
+
+describe('keepFades', () => {
+  /** A model's body as its copies are made from it: in no scene, its materials not made to fade. */
+  function model(material: THREE.Material | THREE.Material[] = new THREE.MeshStandardMaterial()) {
+    const scene = new THREE.Scene();
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(), material);
+    const body = new THREE.Group().add(new THREE.Group().add(mesh));
+
+    return { scene, body, mesh };
+  }
+
+  /** The stand-ins a scene holds. */
+  function keptIn(scene: THREE.Scene): THREE.Mesh[] {
+    return scene.children.filter((child): child is THREE.Mesh => isStandIn(child));
+  }
+
+  it('keeps each mesh of a model both ways, solid and see-through, with copies of its materials', () => {
+    const lights = new THREE.Texture();
+    const material = new THREE.MeshStandardMaterial({ lightMap: lights });
+    const { scene, body, mesh } = model(material);
+
+    keepFades({ body, scene });
+
+    const [solid, faded] = keptIn(scene).map(
+      (standIn) => standIn.material as THREE.MeshStandardMaterial,
+    );
+    expect(keptIn(scene)).toHaveLength(2);
+    expect([solid.transparent, solid.depthWrite]).toEqual([false, true]);
+    expect([faded.transparent, faded.depthWrite]).toEqual([true, false]);
+    // Copies, drawn as the body is: the model's own material is left as it came.
+    expect(solid).not.toBe(material);
+    expect(faded).not.toBe(material);
+    expect([solid.lightMap, faded.lightMap]).toEqual([lights, lights]);
+    expect(material.transparent).toBe(false);
+    expect(material.userData.fades).toBeUndefined();
+    expect(body.parent).toBeNull();
+    expect(mesh.parent?.parent).toBe(body);
+  });
+
+  it('keeps glass see-through both ways: it is never drawn solid', () => {
+    const { scene, body } = model(new THREE.MeshStandardMaterial({ transparent: true }));
+
+    keepFades({ body, scene });
+
+    expect(
+      keptIn(scene).map((standIn) => (standIn.material as THREE.Material).transparent),
+    ).toEqual([true, true]);
+  });
+
+  it('keeps every mesh of a body, and every material of each', () => {
+    const { scene, body } = model([
+      new THREE.MeshStandardMaterial(),
+      new THREE.MeshStandardMaterial(),
+    ]);
+    body.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial()));
+
+    keepFades({ body, scene });
+
+    expect(keptIn(scene).map((standIn) => [standIn.material].flat().length)).toEqual([2, 2, 1, 1]);
+  });
+
+  it('lets go of them all when told, and of their materials', () => {
+    const { scene, body } = model();
+    const letGo = keepFades({ body, scene });
+    let disposed = 0;
+    for (const standIn of keptIn(scene)) {
+      (standIn.material as THREE.Material).addEventListener('dispose', () => {
+        disposed += 1;
+      });
+    }
+
+    letGo();
+
+    expect(keptIn(scene)).toHaveLength(0);
+    expect(disposed).toBe(2);
   });
 });

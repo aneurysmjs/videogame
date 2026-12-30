@@ -47,6 +47,63 @@ Everything below holds for every character; the enemies' own notes are at the en
 She needs at least a **walk**, and an **idle** if you can (without one, she stops by holding
 her walk still, mid-stride).
 
+### What the file must be, to come in and to hold up close
+
+The intake refuses a file over a budget (`src/modules/game/lib/budgets.ts`), so ask Meshy for
+one that is under them. Shrinking makes a map smaller, never the mesh, and never fewer maps.
+
+| What                      | Alice (`--kind character`)                                    | An enemy (`--kind enemy`)            |
+| ------------------------- | ------------------------------------------------------------- | ------------------------------------ |
+| Triangles                 | 30,000 at most; about 15,000 keeps the frame for eight of her | 15,000 at most; 10,000 keeps the cut |
+| Vertices, once welded     | 27,355 at most with a map of lights                           | any                                  |
+| Maps                      | colour, roughness and metal, normals                          | the same                             |
+| Their side                | 2K (4K is made 2K here)                                       | the same                             |
+| A map of lights           | optional, any side (made 512 px)                              | the same                             |
+| Mesh                      | one skin, one skeleton                                        | the same, and closed: no holes       |
+| On the card, all together | 70 MB at most                                                 | 70 MB at most                        |
+
+- **Three maps, not four.** Three of 2,048 px are 67.1 MB of the 70 MB a character may take on
+  the graphics card. A separate occlusion map, or any fourth map of that side, is refused.
+  Occlusion, if a file has it, goes in the red channel of the roughness and metal map (glTF's
+  own layout), which three.js reads with no map more.
+- **An enemy's triangles are paid for at every cut.** The laser cuts the posed mesh on the
+  CPU: at 10,000 triangles a cut of Moltar takes 4.5 to 5.0 ms, at 15,000 it takes 6.2 to
+  6.6 ms (`pnpm bench:cuts`, phase 8 of the rendering plan). In a game the cut that kills is
+  the longest frame there is, 46 to 50 ms of the 50 the benchmark allows: with both enemies
+  at 15,000 it was 52 to 59 ms in sixteen runs of sixteen. So an enemy comes in at 10,000.
+- **Alice is never cut: her triangles are paid for by the graphics card, a player drawn.**
+  Each 1,000 of hers make a frame 0.013 ms longer for each player on screen on the medium
+  and high tiers (a body is drawn twice there, into the picture and into the sun's map), 27
+  kB of file and 0.03 MB on the card. One player's game takes 30,000 with room. The
+  benchmark's eight players do not: at 30,000 they miss the GPU's 10 ms on the medium tier
+  in three runs of three, at 18,820 two runs of three meet it. Her head and neck twice over,
+  her hands five times over (fingers apart) and her shoulders twice over are 4,400 triangles
+  more than today's 10,000: ask for about 15,000
+  ([docs/workbench.md](../../../../../docs/workbench.md)'s "Phase 8 held against it").
+- **No shadow in the colour map.** Whatever shading is in the picture Meshy is given ends up
+  painted on the model, and stays there under every light of the game. Give it pictures lit
+  flat and even, with no shadow cast and no dark creases painted in.
+- **A suit's lights** are painted in the colour map, bright, on parts that are not metal (a
+  glow is the paint's own colour drawn brighter, less what of it is metal), and named by an
+  emissive map: white where a light is, black everywhere else. `pnpm asset:add` makes that
+  map a grey mask of 512 px at most. With it the lights glow on the high tier and are paint
+  on the others; without it they are paint on all three. See
+  [docs/game/models.md](../../../../../docs/game/models.md)'s "A suit's lights are a mask in
+  the file".
+- **Keep the clips' names.** A definition's `clips` are content: the game server and every
+  page agree on them by a hash. A new model with the same clips under the same names changes
+  no definition. Today's are, for Alice: `Idle_11`, `Walking`, `Running`, `Regular_Jump`,
+  `Run_and_Shoot`, `Walk_Backward_While_Shooting_inplace` (her death is
+  `player/animations/death.glb`, fitted to a new rig with `scripts/take-animation.mts`); for
+  Moltar: `Idle`, `Walking`, `Running`, `Regular_Jump`, `Fall_Dead_from_Abdominal_Injury`,
+  `Run_and_Shoot`; for the runner: `Idle_7`, `Walking`, `Running`, `Walk_Backward`,
+  `Regular_Jump`, `Dead`. A clip added besides can change what the intake guesses: say which
+  is which with `--clip idle=Idle_11`, and look at its "Plays:" line with `--dry` first.
+- **Keep the build.** The model is fitted to its definition's `height` whatever its size, but
+  where a weapon sits in its hands is the definition's `hold`, content too: a new rig whose
+  hands are elsewhere needs the hold fitted again in the workbench, which moves the content's
+  hash and redeploys the game server.
+
 ## Bringing in a model: `pnpm asset:add`
 
 ```sh
@@ -322,7 +379,11 @@ each file where it is:
     0.013 mm of where each point was;
   - **its textures are WebP, at 2K at most** (`EXT_texture_webp`). Nearly all of a model's size
     is its textures: Moltar's model went from 45 MB (two 4K PNGs) to 2.4 MB in all, and it
-    looks the same in the game.
+    looks the same in the game;
+  - **a map of its suit's lights is made a mask**: an emissive map becomes grey, 512 px a side
+    at most, written without loss (a few kB), whatever it came as. The game reads where the
+    lights are from it, and their colour from the colour map. One that is the file's colour
+    map too is copied first, and the colours stay as they were.
 
   Every clip stays, played or not: the editor's preview plays them, and they cost a few kB.
 
