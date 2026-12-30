@@ -63,7 +63,8 @@ import { inHand } from '@/modules/game/lib/inventory';
 import type { Look } from '@/modules/game/lib/look';
 import { tiltWithin } from '@/modules/game/lib/mouse';
 import { wrapAngle } from '@/modules/game/lib/orbit';
-import { type Lighting, lightingOf, type Quality } from '@/modules/game/lib/quality';
+import type { ProbesDrawn } from '@/modules/game/lib/probes';
+import type { Lighting, Quality } from '@/modules/game/lib/quality';
 import type { DrawnBy } from '@/modules/game/lib/renderer';
 import { NO_TALLY, type PlayedGame, tallyAfter } from '@/modules/game/lib/run';
 import {
@@ -176,10 +177,16 @@ export interface Game {
   /** The device pixels a CSS pixel is drawn with, a side: the device's and the render scale's. */
   pixelRatio(): number;
   /**
-   * The light and shadow it is drawn with (`lightingOf`): the sun's shadow map and the lights
-   * thrown at once, as the tier asks, or those a game always had on three.js's new renderer.
+   * The light and shadow it is drawn with (`lightingOf`): the sun's shadow map, the lights
+   * thrown at once and the grid of light probes, as the tier asks, or those a game always had on
+   * three.js's new renderer.
    */
   lighting(): Lighting;
+  /**
+   * Its grid of light probes (`engine/probes.ts`): how many each way, and how long the bake took
+   * once it is made. `null` for a game with none.
+   */
+  probes(): ProbesDrawn | null;
   dispose(): void;
 }
 
@@ -430,6 +437,8 @@ export function createGame(
     drawer,
     // Only the admin's readout and a benchmark time the GPU.
     timed: Boolean(events.onStats || events.onFrame),
+    // The shade lit by what the level reflects, where the tier has a grid of light probes.
+    probes: true,
     onFailure: (error) => events.onFailure?.(error),
   });
   const { renderer, scene } = stage;
@@ -476,7 +485,7 @@ export function createGame(
    * The lights the game throws (her beam's, a flame's, a blast's): as many as the tier has, all
    * made now and dark until used. three.js's new renderer keeps those a game always had.
    */
-  const lighting = lightingOf(quality, stage.drawer.nodes);
+  const { lighting } = stage;
   const lightPool = createLightPool(scene, lighting.lights);
   /**
    * What the game draws in copies (`engine/crowd.ts`): its drones, its shots and their impacts,
@@ -874,9 +883,16 @@ export function createGame(
 
     drawnBy: stage.drawnBy,
     passes: stage.drawer.passes,
-    held: () => census({ scene, targets: stage.drawer.targets(), shared: !stage.drawer.nodes }),
+    held: () =>
+      census({
+        scene,
+        targets: [...stage.drawer.targets(), ...(stage.probes?.targets() ?? [])],
+        shared: !stage.drawer.nodes,
+      }),
     pixelRatio: () => renderer.getPixelRatio(),
     lighting: () => lighting,
+    probes: () =>
+      stage.probes && { counts: { ...stage.probes.counts }, baked: stage.probes.baked() },
 
     dispose() {
       disposed = true;

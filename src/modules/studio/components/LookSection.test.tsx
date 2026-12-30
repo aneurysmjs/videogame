@@ -18,6 +18,7 @@ const OTHER: Look = {
   environment: DEFAULT_LOOK.environment + 0.5,
   sky: DEFAULT_LOOK.sky + 0.5,
   sun: DEFAULT_LOOK.sun + 0.5,
+  bounce: DEFAULT_LOOK.bounce + 0.5,
   bloom: DEFAULT_LOOK.bloom + 0.5,
   bloomRadius: DEFAULT_LOOK.bloomRadius + 0.25,
   bloomThreshold: DEFAULT_LOOK.bloomThreshold + 0.5,

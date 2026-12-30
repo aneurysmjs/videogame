@@ -86,7 +86,7 @@ const FRAMES: MeasuredFrame[] = Array.from({ length: PLAN.steps }, (_, index) =>
 });
 
 const RESULT: BenchResult = {
-  version: 6,
+  version: 7,
   held: {
     maps: { count: 11, bytes: 212_500_000 },
     targets: { count: 1, bytes: 33_600_000 },
@@ -122,6 +122,7 @@ const RESULT: BenchResult = {
     passes: null,
     shadows: SHADOWS_AS_EVER,
     lights: LIGHTS_AS_EVER,
+    probes: null,
     lighting: 'tier',
   },
   page: { userAgent: 'test', width: 1920, height: 1080, isolated: false },
@@ -131,6 +132,7 @@ const RESULT: BenchResult = {
     ready: 2.6,
     fetched: 7_700_000,
     made: { pipelines: 29, shaders: 58 },
+    bake: null,
   },
   summary: benchSummary({ frames: FRAMES, saved: [] }, PLAN),
   samples: benchSamples({ frames: FRAMES }),

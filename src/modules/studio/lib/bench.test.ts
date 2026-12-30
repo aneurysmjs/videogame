@@ -196,7 +196,9 @@ describe('benchQuality', () => {
       const quality = QUALITIES[tier];
       const lighting = lightingOf(quality, false);
 
-      expect(benchQuality({ quality, pixelRatio: 2, passes: null, lighting })).toEqual({
+      expect(
+        benchQuality({ quality, pixelRatio: 2, passes: null, lighting, probes: null }),
+      ).toEqual({
         tier,
         renderScale: 1,
         pixelRatio: 2,
@@ -204,6 +206,7 @@ describe('benchQuality', () => {
         passes: null,
         shadows: lighting.sun,
         lights: lighting.lights,
+        probes: null,
         lighting: 'tier',
       });
     }
@@ -218,6 +221,7 @@ describe('benchQuality', () => {
       pixelRatio: 1,
       passes: null,
       lighting: medium,
+      probes: null,
     });
 
     expect(recorded).toMatchObject({ shadows: SHADOWS_AS_EVER, lights: LIGHTS_AS_EVER });
@@ -225,7 +229,13 @@ describe('benchQuality', () => {
     expect(recorded.shadows).not.toBe(medium.sun);
     expect(recorded.lights).not.toBe(medium.lights);
     expect(
-      benchQuality({ quality: QUALITIES.low, pixelRatio: 1, passes: null, lighting: low }),
+      benchQuality({
+        quality: QUALITIES.low,
+        pixelRatio: 1,
+        passes: null,
+        lighting: low,
+        probes: null,
+      }),
     ).toMatchObject({ shadows: null, lights: QUALITIES.low.lights, lighting: 'tier' });
   });
 
@@ -243,6 +253,7 @@ describe('benchQuality', () => {
         pixelRatio: 1,
         passes: null,
         lighting: lightingOf(asked, true),
+        probes: null,
       }),
     ).toMatchObject({ shadows: SHADOWS_AS_EVER, lights: LIGHTS_AS_EVER, lighting: 'renderer' });
     expect(
@@ -251,6 +262,7 @@ describe('benchQuality', () => {
         pixelRatio: 1,
         passes: null,
         lighting: lightingOf(asked, false),
+        probes: null,
       }),
     ).toMatchObject({ shadows: asked.sun, lights: asked.lights, lighting: 'tier' });
   });
@@ -264,6 +276,7 @@ describe('benchQuality', () => {
       pixelRatio: 1.5,
       passes,
       lighting: lightingOf(quality, false),
+      probes: null,
     });
 
     expect(recorded).toMatchObject({
@@ -285,6 +298,7 @@ describe('benchQuality', () => {
         pixelRatio: 1,
         passes: null,
         lighting: lightingOf(QUALITIES.high, true),
+        probes: null,
       }),
     ).toMatchObject({
       tier: 'high',

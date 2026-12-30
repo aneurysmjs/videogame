@@ -278,13 +278,15 @@ src/modules/game/
                 #   (the camera from her shoulder to her eye), sightPivot, turnToward and
                 #   moveProgress (what the crosshair is on kept under it through the move)
     look.ts     # the look of the picture, only seen (Look: curve, exposure, environment, sky,
-                #   sun, and the high tier's six: bloom, bloomRadius, bloomThreshold, occlusion,
-                #   contrast, saturation; TONE_CURVES; LOOK_FIELDS, the editor's sliders;
-                #   LOOK_BEFORE, the picture as it was before it had a curve; sameLook;
-                #   LookDefinition, its file)
+                #   sun, bounce (the share kept of a grid of light probes' light), and the high
+                #   tier's six: bloom, bloomRadius, bloomThreshold, occlusion, contrast,
+                #   saturation; TONE_CURVES; LOOK_FIELDS, the editor's sliders; LOOK_BEFORE,
+                #   the picture as it was before it had a curve; sameLook; LookDefinition,
+                #   its file)
     quality.ts  # how much of the picture is drawn, a tier (QUALITY_TIERS: low, medium, high;
                 #   Quality: its render scale, shadows and how they are drawn (SunShadows),
-                #   the lights thrown at once (a LightBudget), classicOnly and passes,
+                #   the lights thrown at once (a LightBudget), its grid of light probes
+                #   (probes: a ProbeGrid, or null for none), classicOnly and passes,
                 #   QualityPasses; QUALITIES, each tier as shipped; SHADOWS_AS_EVER and
                 #   LIGHTS_AS_EVER, what a game always had; lightingOf, what a renderer draws
                 #   of them, and isLightingAsAsked): defaultQualityTier (low on
@@ -299,6 +301,14 @@ src/modules/game/
     sunFit.ts   # the box the sun's shadows are drawn from, fitted to a level (SunBox, fitSun:
                 #   turned so a side of the floor runs along the map, the smallest that holds
                 #   the level's slab; sunTexel: what a pixel of the map covers)
+    probes.ts   # a grid of light probes over a level, what lights the shade with what the
+                #   level reflects (ProbeGrid: spacing and rise, a tier's; ProbeCounts;
+                #   ProbeLayout; probeLayout: the box over the whole floor up to
+                #   PROBE_HEADROOM over the tallest block, cut into the cells nearest the
+                #   spacing; probeCount; probeBytes, what its light takes on the card;
+                #   ProbesDrawn, what Game.probes says; BAKED_FROM and bakedAlike, whether a
+                #   grid baked with one look holds the light of another, here and not in
+                #   look.ts, which is on the first page)
     sky.ts      # the surroundings as light (SkyColours: horizon, zenith, ground): skyLight
                 #   (the light from one height), skyPixels (a picture of it all round, which
                 #   the engine makes its environment from)
@@ -467,6 +477,15 @@ src/modules/game/
                    #   blast's), as many PointLights as the tier has, made with the game and
                    #   dark until used; the views offer sources, light gives them out by
                    #   pickLights (lib/lightPool.ts) once a frame; lights, dispose
+    probes.ts      # createProbes: three.js's LightProbeGridWebGL in the level's group from
+                   #   the first frame, dark until baked; bake (at a share of the level's
+                   #   light, each time asked, into the same target, then what the addon drew
+                   #   into and with let go of), baked, targets (its 3D target, for the
+                   #   census), dispose; litForBake (the scene as the probes see it: the level
+                   #   alone, the lights thrown beside it dark, its own light, the
+                   #   surroundings, the sky's colour and the fog's at the share); holdsProbes
+                   #   (floats drawn into and read smoothly, and no more probes than the
+                   #   largest picture is tall)
     copies.ts      # createCopies: one shape drawn many times in one draw (an InstancedMesh
                    #   of a fixed capacity, a place and a colour a copy, an opacity too where
                    #   they fade): add (what a view draws this frame; false once full), show
@@ -537,7 +556,12 @@ src/modules/game/
                    #   classicOnly; the shadows and their map (lightingOf), the pixel ratio
                    #   and the passes its Quality says) and its canvas, the
                    #   scene with its sky, fog and the level (createWorld), drawn with the look
-                   #   it is given (createPicture; setLook: another); loop (a frame at a time,
+                   #   it is given (createPicture; setLook: another); the grid of light probes
+                   #   where the game asks for one and its tier has one (createProbes), baked
+                   #   once the level and its props are in, at the look's bounce, and again
+                   #   REBAKE_AFTER a setLook that changed what it was baked from (bakedAlike);
+                   #   lighting (what it is drawn with),
+                   #   probes; loop (a frame at a time,
                    #   once the renderer can draw), drawnBy, onFailure (it did not start, or
                    #   lost its device); fit (the canvas and a
                    #   camera's aspect to the container, as it resizes); width and height (the
@@ -613,7 +637,8 @@ src/modules/game/
                    #   it are parsed (a later copy's textures pointed at the first's pictures,
                    #   by the file's bytes)
     census.ts      # census: what a game holds on the card, counted from three.js's objects
-                   #   (Game.held): pictures, meshes, what is drawn into; createTargetsKept (the
+                   #   (Game.held): pictures, meshes, what is drawn into (every layer of a 3D
+                   #   target, as a grid of light probes' light); createTargetsKept (the
                    #   targets a drawer hands out), targetsOf (a pass's own)
     followCamera.ts # createFollowCamera: the camera behind a character, over her shoulder and
                    #   in front of blocks, turned by the mouse (place, aimRay, distance, lens,

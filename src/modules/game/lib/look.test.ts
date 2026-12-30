@@ -13,6 +13,7 @@ const LOOK: Look = {
   environment: 0.4,
   sky: 0.4,
   sun: 2.2,
+  bounce: 0.3,
   bloom: 0.5,
   bloomRadius: 0.4,
   bloomThreshold: 1.2,
@@ -36,6 +37,10 @@ describe('the look before it had a curve', () => {
     expect(LOOK_BEFORE).toMatchObject({ bloom: 0, occlusion: 0, contrast: 1, saturation: 1 });
   });
 
+  it('keeps none of a grid of light probes’ light: the shade lit as it was', () => {
+    expect(LOOK_BEFORE.bounce).toBe(0);
+  });
+
   it('is a look the editor could make: every number within its slider, on a step of it', () => {
     for (const { key, min, max, step } of LOOK_FIELDS) {
       expect(LOOK_BEFORE[key]).toBeGreaterThanOrEqual(min);
@@ -55,6 +60,7 @@ describe('LOOK_FIELDS', () => {
       'bloom',
       'bloomRadius',
       'bloomThreshold',
+      'bounce',
       'contrast',
       'environment',
       'exposure',
@@ -113,6 +119,7 @@ describe('sameLook', () => {
         bloomThreshold: 1.2,
         bloomRadius: 0.4,
         bloom: 0.5,
+        bounce: 0.3,
         sun: 2.2,
         sky: 0.4,
         environment: 0.4,

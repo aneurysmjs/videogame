@@ -320,7 +320,10 @@ Moved word for word from [CLAUDE.md](../CLAUDE.md), which keeps the rules most t
   fitted to the level, "None" on a tier without) and the lights thrown at once ("Lights": the
   pool's size and each kind's share; both from `GameStats.lighting`, `Game.lighting`, and
   followed by "(as ever on this renderer)" where three.js's new renderer keeps what a game
-  always had in place of the tier's, `isLightingAsAsked`), what
+  always had in place of the tier's, `isLightingAsAsked`), the grid of light probes that lights
+  the shade ("Light probes": its spacing across and upward, "None" on a tier without, and "None"
+  followed by the same where the tier asks for one and the renderer or the device has none;
+  `Lighting.probes`, phase 9), what
   draws the game (`GameStats.drawnBy`, from `Drawer.drawnBy`: three.js's renderer and the
   browser's API it draws through, as "WebGPURenderer on WebGPU"; "Starting…" until the new
   renderer has started; "not what was picked" after it where the two differ, `fellBack`: WebGPU

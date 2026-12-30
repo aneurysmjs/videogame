@@ -4,6 +4,7 @@ import type { EnemyMode } from '@/modules/game/lib/enemies';
 import { WEAPON_KEYS } from '@/modules/game/lib/inventory';
 import type { LightBudget } from '@/modules/game/lib/lightPool';
 import { defaultCharacter } from '@/modules/game/lib/loadout';
+import type { ProbeCounts, ProbeGrid, ProbesDrawn } from '@/modules/game/lib/probes';
 import {
   isLightingAsAsked,
   type Lighting,
@@ -599,10 +600,20 @@ export interface BenchQuality {
   /** The pool of lights the run threw from: its size, and each kind's share (`lib/lightPool.ts`). */
   lights: LightBudget;
   /**
-   * Whether those shadows and lights are the tier's own (`tier`), or the renderer's that drew
-   * them in their place (`renderer`): three.js's new renderer keeps those a game always had.
+   * The grid of light probes the shade was lit by (`lib/probes.ts`): how far apart, and how many
+   * each way. `null` for none: a tier without, or three.js's new renderer, whatever the tier.
+   */
+  probes: BenchProbes | null;
+  /**
+   * Whether those shadows, lights and probes are the tier's own (`tier`), or the renderer's that
+   * drew them in their place (`renderer`): three.js's new renderer keeps those a game always had.
    */
   lighting: BenchLighting;
+}
+
+/** A run's grid of light probes: as the tier lays it, and how many that made each way. */
+export interface BenchProbes extends ProbeGrid {
+  counts: ProbeCounts;
 }
 
 export type BenchLighting = 'tier' | 'renderer';
@@ -616,6 +627,8 @@ export interface BenchQualityParams {
   passes: readonly string[] | null;
   /** The light and shadow it was drawn with (`Game.lighting`). */
   lighting: Lighting;
+  /** Its grid of light probes as drawn (`Game.probes`), `null` for none. */
+  probes: ProbesDrawn | null;
 }
 
 /** What a run's record says of its tier: what was asked for, and what a frame really was. */
@@ -624,6 +637,7 @@ export function benchQuality({
   pixelRatio,
   passes,
   lighting,
+  probes,
 }: BenchQualityParams): BenchQuality {
   return {
     tier: quality.tier,
@@ -633,6 +647,7 @@ export function benchQuality({
     passes: passes ? [...passes] : null,
     shadows: lighting.sun ? { ...lighting.sun } : null,
     lights: { ...lighting.lights },
+    probes: lighting.probes && probes ? { ...lighting.probes, counts: { ...probes.counts } } : null,
     lighting: isLightingAsAsked(quality, lighting) ? 'tier' : 'renderer',
   };
 }
@@ -659,6 +674,11 @@ export interface BenchStart {
   fetched: number;
   /** What was made for the GPU to draw with before the plan's first step. */
   made: Made;
+  /**
+   * How long its grid of light probes took to bake, in milliseconds (`Game.probes`): `null` for
+   * a run with none.
+   */
+  bake: number | null;
 }
 
 /** A run's frames, a column a number, to work them out again: times in ms, to the microsecond. */
@@ -739,9 +759,10 @@ export interface BenchResult {
    * (`shadowDraws`, in each stage's counts and in the samples), 5 since it names what was drawn
    * as copies of a shape (`copies`, in each stage's counts and in the samples) and whether each
    * view was timed (`viewTimes`, and each stage's `viewsBy`), 6 since it names what the game held
-   * on the graphics card at its end (`held`).
+   * on the graphics card at its end (`held`), 7 since it names the grid of light probes the shade
+   * was lit by (`quality.probes`) and how long it took to bake (`start.bake`).
    */
-  version: 6;
+  version: 7;
   /** When it ended, as an ISO date. */
   at: string;
   /** The build's commit, where the build names it. */

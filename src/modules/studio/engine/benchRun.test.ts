@@ -7,11 +7,13 @@ import { STEP } from '@/modules/game/lib/clock';
 import { defaultTuning } from '@/modules/game/lib/content';
 import { TEST_CONTENT, TEST_LEVEL_DEFINITION } from '@/modules/game/lib/fixtures';
 import { chance } from '@/modules/game/lib/hash';
+import type { ProbeCounts } from '@/modules/game/lib/probes';
 import {
   isLightingAsAsked,
   LIGHTS_AS_EVER,
   lightingOf,
   QUALITIES,
+  type Quality,
   qualityOf,
   SHADOWS_AS_EVER,
 } from '@/modules/game/lib/quality';
@@ -30,6 +32,7 @@ import {
   BENCH_STAGES,
   benchLoadout,
   type BenchPlan,
+  type BenchProbes,
   benchSamples,
   benchSummary,
 } from '@/modules/studio/lib/bench';
@@ -194,6 +197,12 @@ function fakeEngine(): FakeEngine {
         lighting: vi.fn<Game['lighting']>(() =>
           lightingOf(params.quality ?? QUALITIES.medium, false),
         ),
+        // As a game on today's renderer answers: the tier's grid, baked in a second and a half.
+        probes: vi.fn<Game['probes']>(() =>
+          (params.quality ?? QUALITIES.medium).probes
+            ? { counts: PROBE_COUNTS, baked: 1500 }
+            : null,
+        ),
         play: vi.fn<Game['play']>(),
         played: vi.fn<Game['played']>(() => ({ enemiesDown: 0, deaths: 0, gameSeconds: 0 })),
         dispose: vi.fn<Game['dispose']>(() => canvas.remove()),
@@ -325,6 +334,14 @@ async function played(bench: Bench, game: MadeGame): Promise<BenchOutcome | null
   }
 
   return bench.run.done;
+}
+
+/** How many probes the fake game's grid has each way, where its tier has one. */
+const PROBE_COUNTS: ProbeCounts = { x: 30, y: 5, z: 30 };
+
+/** The grid a run on `quality` records, as the fake game answers. */
+function recordedProbes(quality: Quality): BenchProbes | null {
+  return quality.probes && { ...quality.probes, counts: PROBE_COUNTS };
 }
 
 /** What the fake game says it holds on the graphics card: the record keeps it as given. */
@@ -483,7 +500,7 @@ describe('startBenchRun', () => {
       saved: PLAN.marks.map((mark) => settled + mark + (mark > 180 ? 1 : 0)),
     };
     expect(outcome?.result).toEqual({
-      version: 6,
+      version: 7,
       held: HELD,
       at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
       commit: 'abc1234',
@@ -513,6 +530,7 @@ describe('startBenchRun', () => {
         passes: null,
         shadows: SHADOWS_AS_EVER,
         lights: LIGHTS_AS_EVER,
+        probes: recordedProbes(QUALITIES.medium),
         lighting: 'tier',
       },
       page: { userAgent: navigator.userAgent, width: 1920, height: 1080, isolated: false },
@@ -523,6 +541,7 @@ describe('startBenchRun', () => {
         ready: expect.closeTo((ready - 1000) / 1000, 6),
         fetched: 0,
         made: { pipelines: 0, shaders: 0 },
+        bake: QUALITIES.medium.probes ? 1500 : null,
       },
       summary: benchSummary(record, PLAN),
       samples: benchSamples(record),
@@ -699,6 +718,7 @@ describe('startBenchRun', () => {
       // The tier's own shadows and lights, as today's renderer draws them.
       shadows: QUALITIES.high.sun,
       lights: QUALITIES.high.lights,
+      probes: recordedProbes(QUALITIES.high),
       lighting: 'tier',
     });
   });
@@ -718,6 +738,8 @@ describe('startBenchRun', () => {
       // No shadows, and her beam's light alone.
       shadows: null,
       lights: QUALITIES.low.lights,
+      // No grid of light probes.
+      probes: null,
       lighting: 'tier',
     });
   });

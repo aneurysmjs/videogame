@@ -48,6 +48,7 @@ vi.mock('@/modules/game/engine/createGame', () => ({
       })),
       pixelRatio: vi.fn<Game['pixelRatio']>(() => 1),
       lighting: vi.fn<Game['lighting']>(() => lightingOf(QUALITIES.medium, false)),
+      probes: vi.fn<Game['probes']>(() => null),
       play: vi.fn<Game['play']>(),
       played: vi.fn<Game['played']>(() => ({ enemiesDown: 0, deaths: 0, gameSeconds: 0 })),
       dispose: vi.fn<Game['dispose']>(),

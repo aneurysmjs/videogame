@@ -444,7 +444,7 @@ export function startBenchRun({
       const canvas = canvasOf();
       const players = BENCH_PLAYERS[scene];
       const result: Omit<BenchResult, 'renderer'> = {
-        version: 6,
+        version: 7,
         at: new Date().toISOString(),
         commit,
         scene,
@@ -463,6 +463,7 @@ export function startBenchRun({
           pixelRatio: game.pixelRatio(),
           passes: game.passes(),
           lighting: game.lighting(),
+          probes: game.probes(),
         }),
         held: game.held(),
         page: {
@@ -477,6 +478,7 @@ export function startBenchRun({
           ready: (ready - began) / 1000,
           fetched: store.fetched(),
           made: madeFirst,
+          bake: game.probes()?.baked ?? null,
         },
         summary: benchSummary(record, plan),
         samples: benchSamples(record),

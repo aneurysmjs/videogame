@@ -306,10 +306,14 @@ editor.
     (`Game.held()`: its maps, what it draws into and its meshes, each a count and bytes,
     their sum, and `shared`, whether a file's maps were held once, as on today's renderer,
     or once a copy, as on three.js's new one);
+    and 7 since it names the grid of light probes, `quality.probes` (its spacing across and
+    upward and the probes along each way, `null` for none), and how long its bake took,
+    `start.bake` in milliseconds (`null` for no grid; on the fixed clock the page's clock does
+    not move, so it reads 0 there), and `held` counts the grid's light among the targets;
     and with every frame's numbers as
     columns, `benchSamples`, to work them out again). The report says the same on its lines
-    "Quality", "Passes", "Sun's shadows", "Lights thrown at once" and "On the graphics card"
-    (phase 7), and its table has a column of the shadow draws beside the draw calls. A second table, "The frame's work part
+    "Quality", "Passes", "Sun's shadows", "Lights thrown at once", "On the graphics card"
+    (phase 7) and "Light probes" (phase 9: the grid, and the bake's time beside it), and its table has a column of the shadow draws beside the draw calls. A second table, "The frame's work part
     by part", gives the rules, the views and the draw each at its median and its 95th
     percentile stage by stage, with the copies drawn (phase 6 of the rendering plan: the
     numbers that phase is held to). A third, "The views' time by what is drawn", is there
@@ -2235,6 +2239,123 @@ editor.
       model, no bake being built until then. An enemy's triangles: 10,000 as today, or more with a
       mesh for cutting apart from the one drawn (not built). The plan's own suggestions for this
       phase and the next, which stay suggestions.
+  - **Phase 9 held against it** (2026-12-30; light that bounces, see
+    [docs/game/content.md](game/content.md)'s "Light that bounces"): the baseline's commit
+    (`b704ef1`) and this tree, each built as its site is built, each on a static server of its
+    own, played in headless Chrome, seed 7. **The high tier's shade takes the light the level
+    reflects, from a grid of light probes 3 m apart, baked once as a game loads (about 0.35 s on
+    the yard), at the share of it the look keeps (`bounce`, "Bounced light": a quarter ships);
+    low and medium have none, and every frame of theirs is `main`'s to the pixel.** The grid's
+    light is added to the sky's light and the surroundings', which were not turned down: kept
+    whole, it lit High's shade twice and the whole picture lighter, so the look keeps a quarter.
+    The grid costs the GPU 0.7 to 2.3 ms a frame at the median and 0.1 to 3.6 at the 95th
+    percentile, whatever its spacing; on Medium it put eight players over the GPU's line in every
+    run, at 2 m and at 3 m, so Medium was given none, and no budget was given more room. The
+    owner took every choice below on 2026-12-30 ("go with your recommendations"): High alone at
+    3 m, none on the new renderer nor online, the look at a quarter, the differences with it, the
+    cut's pieces' step and the bake's freeze; then, the same day and in the same words, the first
+    page's 116 bytes for the look's new row, and the grid's cost on High left as measured.
+    - **The pictures** (the fixed clock, 1920 × 1080, the 16 marked frames and the paused and
+      quarter-speed ones, one player and eight). Low and Medium are `main`'s in 107 frames of 108;
+      the other, frame 2154 on Low, differs in one pixel (830, 1012) by 3 levels, a pixel that
+      changes between runs of `main` itself: its three runs again read as this tree does. With the
+      whole of the grid's light (the first build, before the look kept a share), High
+      differs everywhere the world is lit, in these kinds: the shade is lighter (the grid's light
+      added to what lit it before: on the yard, frame 1100 close up, a floor in shade from 89 to
+      153 in sRGB, a wall in shade 54 to 98); what the sun lights is lighter too (152 to 191: the
+      grid adds what the sky and the floor give back there as well); a surface takes its
+      neighbours' colour (a wall the floor's green and the sky's blue, a floor a block's colour);
+      the characters, the enemies and the drones are lighter (her suit 17 to 27); a cut's pieces
+      are darker than the body they were cut from in the shade (drawn as nodes, they do not read
+      the grid: on Medium at 2 m a piece read 46 with the grid and without, the body beside it 57
+      without and 67 with); and the floor dips by a thin wall (below). What is unlit (the
+      particles, the beam, the scope's lens) is drawn as before, over a lighter world. Her walk
+      from sun into shade beside the grey wall (#18, steps 1015 to 1130), past the blue block
+      (#5, 715 to 745) and the orange one (#0, 1405 to 1440), close up: the light on her changes
+      with no step, the grid adding 7 to 10 levels to her frame after frame. That she takes a
+      wall's colour is hard to see: her suit is nearly black.
+    - **The interface keeps its pixels.** The 16 marks on High drawn again with nothing of the
+      interface (`nointerface`): of the pixels the interface covers in both, all but 27 of
+      55,097 with one player and 44 of 359,880 with eight differ by no more than the world behind
+      them does, those by one level; 18 and 453 pixels are the interface's in one alone, at its
+      translucent edges.
+    - **Light through walls**: none. The grid's light alone, drawn from above by the yard's two
+      thinnest walls (#18 and #23) at 2, 3 and 4 m: nothing passes to the far side. The floor
+      beside each dips on both sides below the open floor's, where the probes nearest the wall
+      see mostly wall: at 2 m to 108 to 114 against about 125 (a row of probes 0.1 m from #23's
+      sunlit face), at 3 m by 1 to 6 levels, at 4 m less. Probes stand inside blocks at every
+      spacing (32 at 2 m, 240 at 1 m, 3,764 at 0.5 m), so no spacing ends it, and 1 m cannot be
+      baked: 36,000 probes are more than the 16,384 rows three.js's addon gathers them in, and it
+      bakes black (`holdsProbes` now refuses it).
+    - **The bake** (in a page of its own, three runs a level): on the yard at 3 m 345 to 367 ms
+      with Chrome's programs kept and 373 to 421 ms in a fresh profile (macOS keeps the
+      programs Chrome made outside the profile); at 2 m 1.21 to 1.36 s, and 3.1 s the very
+      first time on the machine. The arena at 3 m 123 to 152 ms, the courtyard 168 to 195. On
+      the card the yard's grid takes 147,840 bytes at 3 m and 537,600 at 2 m; `Game.held()`
+      counts it (High holds 147,840 bytes more than `main`, one target more).
+    - **At 60 a second against the budget** (1920 × 1080, `main` and this tree in turns, three
+      pairs each, on mains power, the GPU's 95th percentile in ms, the median of three): at 2 m,
+      Medium with eight players 9.18 against 11.30 (over the line in two runs of three, `main`
+      in none), with one 4.43 against 5.47; High with eight 19.32 against 19.46, with one 18.06
+      against 19.08 (High was over the line before it). At 3 m, Medium with eight 8.80 against
+      10.92 (over in three of three), High with one 18.33 against 18.82. Last, the tree as it
+      ships (a quarter kept), High at 3 m, to see whether the long frames came back: with one
+      17.17 against 18.94, with eight 17.34 against 20.96. At the median the grid adds 0.66 to
+      1.38 ms in the first six cells and 1.63 and 2.29 in the last two. A quarter costs the GPU
+      what the whole does (the same reads); in the last queue `main` read 1 to 2 ms faster than
+      in the ones before and the tree about as before, so one cell, one player on High at 3 m,
+      read +0.71 ms in one queue and +1.63 in the other: what the grid costs on High is 0.7 to
+      2.3 ms at the median, and which queue is nearer is not settled. The frames a second, the
+      loop's work and the late programs are `main`'s in every run, and High's frames come on
+      time with the grid as without; 7 or 8 more programs are made before the first step on
+      High, 12 on Medium. The longest frame went over its 50 ms line in 5 of this tree's 24 runs
+      (73.5 and 82.3 ms in two, 50.6 to 54.3 in the others) and in 3 of `main`'s 24 (50.3 to
+      53.4). The last six read 45.6 to 48.5 ms against `main`'s 44.8 to 50.0: the long ones did
+      not come back.
+    - **Loading**: High with one player is ready at 3.16 s against 2.79 at 3 m (3.98 against
+      2.74 at 2 m), the first frame as soon as on `main`.
+    - **What it lets go of**: two games in a row, each let go of twice, with a resize, on Medium
+      and High, leave what `main` leaves on the GPU (6 framebuffers, 8 pictures, 2 programs, 2
+      buffers, both contexts lost).
+    - **No rule changed.** The rules' hash is `9f038ea763f44781` and the content's
+      `a8bc13641b65790a`, as on `main`; `dist/play/server.mjs` is `main`'s byte for byte but for
+      its 142 region comments, which name each build's folder (464,247 bytes without them). The
+      first page is 24 files on both. Before the look kept a share it was 1,192,480 bytes on
+      both, every file the same but for the names of chunks inside (14 bytes gzipped; the
+      Benchmark tab works out the probes' count itself: importing it from `lib/probes.ts` made
+      that file a chunk of its own, named in two of the first page's files). **With the share it
+      is 1,192,596 bytes against 1,192,480, 359,706 gzipped against 359,653: the 116 are the
+      look's new row and its two numbers** (`bounce` 0.25 in `content/look.json`, 0 in
+      `LOOK_BEFORE`), on the first page because `GameView` reads the shipped look: taken by the
+      owner on 2026-12-30, though the phase was to grow it by nothing. Nothing else
+      of it is there: `bakedAlike` is in `lib/probes.ts`, which only the engine imports, and
+      `look.json`'s notes are `main`'s (the reasoning is in
+      [docs/game/content.md](game/content.md)). Behind it the chunk with three.js's addon is
+      4,285 bytes larger gzipped and the whole site's chunks 5,495 (2,660,253). Every part of
+      `pnpm check` passes (4,628 tests) and `pnpm build` passes.
+    - **The look keeps a quarter of it** (proposed to the owner with the pictures above, and
+      built once they took it): one row of `LOOK_FIELDS`, "Bounced light" (`bounce`), from 0 to
+      1 in steps of 0.05, 0.25 in `content/look.json`: the share of the grid's light kept. Light
+      adds up, so the grid is baked with every light, the surroundings, the sky's colour and the
+      fog's at that share, and nothing is drawn differently. In the editor a change of the sun,
+      the sky, the surroundings or the share bakes the grid again 300 ms after the last
+      (`bakedAlike`, `REBAKE_AFTER`); a game never bakes it again. At 0.25 a floor in shade reads
+      109, a sunlit floor 163, a wall in shade 78, her suit 23; the grid adds 4 to 5 levels to her
+      a frame along her walk, and a cut's piece is 3 levels darker than the body beside it (10 at
+      the whole). This tree's High is the copy it was proposed from to the pixel in 53 marked and
+      paused frames of 54 (the other: pixel 830, 1012 again) and 54 close-ups of 54. Turning the
+      sky's light down instead (to 0, with 0.4 of the grid) was left: the pieces would lose the
+      sky's light, which is all their shade has.
+    - **Not verified.** Firefox, Safari and a phone were not driven, nor another GPU than this
+      M1 Pro's. Online matches have no grid (`createOnlineGame` asks for none). three.js's new
+      renderer has no grid. How the cut's pieces look at 3 m on High (measured on Medium at
+      2 m). The bake mid-play, as props come in, was not timed in a game being played. Where
+      in its range the grid's cost on High is (above).
+    - **Still open, the owner's.** The plan's own suggestions for this phase's text, the order of
+      the phases, the phones rule and the roadmap drawing, which stay suggestions (its heading
+      alone was accepted, so the phase could be recorded under it). Firefox, Safari and a phone,
+      by hand. Where in its range the grid's cost on High is was left as measured: to measure
+      again only if High is ever a default or offered on a phone.
 - **Done when it held**: in a browser, the player's hold was moved with a slider and the header said
   `player.json` (now `characters/player.json`) differed; the runner was watched at a quarter speed
   walking up, winding up and firing, cut in two by the laser, and shot down, its fall stepped

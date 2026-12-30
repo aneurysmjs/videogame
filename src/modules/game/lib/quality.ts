@@ -1,4 +1,5 @@
 import type { LightBudget } from '@/modules/game/lib/lightPool';
+import type { ProbeGrid } from '@/modules/game/lib/probes';
 
 /**
  * How much of the picture a game is drawn with: three tiers, a player's to pick on the
@@ -12,10 +13,12 @@ import type { LightBudget } from '@/modules/game/lib/lightPool';
  *   and nothing is done to the frame after. The default everywhere else.
  * - `high`: the pipeline (`engine/pipeline.ts`): the world drawn as light, with four samples
  *   a pixel, then bloom, the grading and the look's tone curve laid on the whole frame. And,
- *   since phase 5 of the plan, the sun's shadows from a larger map fitted to the whole level.
+ *   since phase 5 of the plan, the sun's shadows from a larger map fitted to the whole level;
+ *   since phase 9, the shade lit by what the level reflects, from a grid of light probes.
  *
  * How the shadows are drawn (`sun`) and how many lights are thrown at once (`lights`) are fields
- * of a tier since phase 5: low and medium ask for what a game always had.
+ * of a tier since phase 5: low and medium ask for what a game always had. Whether the shade is
+ * lit by a grid of light probes (`probes`) is one since phase 9: high alone has one.
  *
  * Data only: what a tier asks for. The engine reads it as a game is made (`createStage`), so a
  * change of tier makes the game again.
@@ -73,6 +76,12 @@ export interface Quality {
    * light: on its ground a glow stands in.
    */
   lights: LightBudget;
+  /**
+   * The grid of light probes that lights the shade with what the level reflects (`lib/probes.ts`,
+   * `engine/probes.ts`), baked as the game loads, or `null` for none: the shade is then lit by the
+   * surroundings and the sky's light alone, as a game always had it.
+   */
+  probes: ProbeGrid | null;
   /** Drawn by today's renderer whatever is asked for: three.js's new one is never fetched. */
   classicOnly: boolean;
   /**
@@ -96,6 +105,17 @@ export interface Quality {
  */
 const HIGH_SHADOWS: SunShadows = { mapSize: 3072, fitted: true };
 
+/**
+ * The high tier's grid of light probes (phase 9 of the rendering plan): 3 m apart across and up,
+ * 1,200 probes over the yard, 0.15 MB on the card, baked in about 0.35 s as the game loads.
+ * Measured on an M1 Pro at 1920 x 1080, at 60 a second: the grid's light costs the GPU 0.7 to
+ * 2.3 ms a frame at the median and 0.1 to 3.6 at the 95th percentile, whatever the spacing (each
+ * lit pixel reads seven pictures), so 2 m (4,500 probes, 1.25 s to bake) buys nothing a frame and
+ * 1 m (36,000) cannot be baked here. On the medium tier it put eight players over the GPU's line
+ * in every run at 3 m (8.8 ms to 10.9), so medium has none: the picture a game always had.
+ */
+const HIGH_PROBES: ProbeGrid = { spacing: 3, rise: 3 };
+
 /** Each tier as it ships. */
 export const QUALITIES: Readonly<Record<QualityTier, Quality>> = {
   low: {
@@ -105,6 +125,7 @@ export const QUALITIES: Readonly<Record<QualityTier, Quality>> = {
     sun: SHADOWS_AS_EVER,
     // Her laser's beam alone, where it lands, as a phone always had it.
     lights: { size: 1, beams: 1, flames: 0, blasts: 0 },
+    probes: null,
     classicOnly: true,
     passes: null,
   },
@@ -114,6 +135,7 @@ export const QUALITIES: Readonly<Record<QualityTier, Quality>> = {
     shadows: true,
     sun: SHADOWS_AS_EVER,
     lights: LIGHTS_AS_EVER,
+    probes: null,
     classicOnly: false,
     passes: null,
   },
@@ -126,6 +148,7 @@ export const QUALITIES: Readonly<Record<QualityTier, Quality>> = {
     // the medium tier, eight of them take 10 frames in 100 from a game of one, and sixteen
     // take 35 and put the eight-player scene over the GPU's line. A tier may ask for more.
     lights: LIGHTS_AS_EVER,
+    probes: HIGH_PROBES,
     classicOnly: false,
     // No ambient occlusion: three.js's pass (worked out from depth alone) speckles a floor made
     // of tiles, and measured it makes a frame about a fifth longer than the tier's without it
@@ -197,6 +220,7 @@ export function isShippedQuality(quality: Quality): boolean {
     quality.shadows === shipped.shadows &&
     JSON.stringify(quality.sun) === JSON.stringify(shipped.sun) &&
     JSON.stringify(quality.lights) === JSON.stringify(shipped.lights) &&
+    JSON.stringify(quality.probes) === JSON.stringify(shipped.probes) &&
     quality.classicOnly === shipped.classicOnly &&
     JSON.stringify(quality.passes) === JSON.stringify(shipped.passes)
   );
@@ -208,12 +232,15 @@ export interface Lighting {
   sun: SunShadows | null;
   /** The lights it throws at once. */
   lights: LightBudget;
+  /** The grid of light probes that lights the shade, or `null` for none. */
+  probes: ProbeGrid | null;
 }
 
 /**
  * The light and shadow `quality` is drawn with once it is known what draws it: three.js's new
  * renderer (`nodes`) keeps the shadows and the lights a game always had, whatever the tier
- * asks. Phase 5 of the rendering plan was built for today's renderer alone.
+ * asks, and no grid of light probes. Phases 5 and 9 of the rendering plan were built for
+ * today's renderer alone.
  */
 export function lightingOf(quality: Quality, nodes: boolean): Lighting {
   const sun = nodes ? SHADOWS_AS_EVER : quality.sun;
@@ -221,13 +248,15 @@ export function lightingOf(quality: Quality, nodes: boolean): Lighting {
   return {
     sun: quality.shadows ? sun : null,
     lights: nodes ? capped(quality.lights) : quality.lights,
+    probes: nodes ? null : quality.probes,
   };
 }
 
 /**
  * Whether `lighting`, what a game is drawn with, is what `quality` asks for. It is not where
- * three.js's new renderer draws a tier that asks for other shadows or more lights than a game
- * always had.
+ * three.js's new renderer draws a tier that asks for other shadows, more lights than a game
+ * always had or a grid of light probes, nor where a device cannot hold a grid's light
+ * (`holdsProbes`, `engine/probes.ts`).
  */
 export function isLightingAsAsked(quality: Quality, lighting: Lighting): boolean {
   return JSON.stringify(lightingOf(quality, false)) === JSON.stringify(lighting);
