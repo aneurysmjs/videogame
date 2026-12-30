@@ -42,8 +42,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   - **Shrunk without looking different** (`shrinkModel`, `infra/assetShrink.ts`, with
     gltf-transform and sharp, dev dependencies): the data nothing uses dropped (Meshy's files
     carry up to 1 MB of it), a mesh that never was welded, the mesh quantized (below),
-    textures WebP at 2K at most. Every clip stays (the preview plays them; the unplayed ones
-    cost a few kB). A file already done is given back as it is.
+    textures WebP at 2K at most, a suit's lights made a mask (below). Every clip stays (the
+    preview plays them; the unplayed ones cost a few kB). A file already done is given back as
+    it is.
   - **Quantized, then put back on load** (`lib/quantization.ts`, `engine/dequantize.ts`): the
     mesh is stored in 16-bit integers (about 300 kB less a model). gltf-transform folds the way
     back into the skin's inverse bind matrices, so it would still draw right, but its numbers
@@ -96,6 +97,24 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     name) is put back where it was, the leg bent to reach. `player/animations/death.glb` is the
     earlier player model's `Dead`, made that way (that model is at
     `07f95f2:src/modules/game/assets/characters/player.glb`).
+  - **A model that rests in another pose is fitted as Meshy fitted a clip both have**
+    (`--like Walking,Running`). Alice's model of 2026-12-30 (18,000 triangles, 52 bones with
+    her fingers) came from Meshy with `Walking` and `Running` only, resting her arms down in an
+    A where the model before rested them out in a T. Fitted as above, her hands came out 37 to
+    41 cm from where Meshy puts them. With `--like`, each bone's turn is the old one's times a
+    turn learnt from the clips both files have; `--own-stride` leaves a moving clip's feet
+    where the new legs take them, `--fingers` holds the bones the clip does not move as they
+    are in the model's own clips, and `--into` writes the clip into the download, so
+    `pnpm asset:add` brings it in with today's clips under today's names and her definition,
+    and both hashes, stay as they were. Her `Idle_11`, `Regular_Jump`, `Run_and_Shoot` and
+    `Walk_Backward_While_Shooting_inplace` were fitted so from the model before, and her
+    death from the first model's `Dead`. Without the new options the script writes what it
+    always did, to the byte. How: `assets/characters/README.md`'s "An animation from another
+    file". Her strides were set to the new legs after it: 1.5 and 3 where they were 1.4 and
+    2.8, since Meshy's walk and run carry the new model about 6% farther a loop (1.49 and 2.97
+    measured; the sliders step by 0.1). Her walk backward's would be 1.24, so it stays 1.2.
+    That, unlike the model, is content: it moved the content's hash and every level's version,
+    so every level's bests start again (the owner's choice, 2026-12-30).
   - **Fitted on load** (`fitModel`): scaled to `CharacterTuning.height`, feet on the floor,
     centred over the collider, whatever units it came in; its meshes made ready to fade
     (`letFade`, below); skinned meshes never frustum-culled. The model only looks the part: the
@@ -117,13 +136,59 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   - **What a model costs on the card has a budget** (`modelVideoBytes`, `lib/videoMemory.ts`;
     `BUDGETS.video`, `BUDGETS.game`): its maps with their mipmaps at 4 bytes a pixel and its
     mesh at 48 bytes a vertex, read from the manifest's `inspection`, so the checks run in
-    the browser too. A character may take 70 MB (each takes 67.6: three maps of 2,048 px), a
+    the browser too. A character may take 70 MB (each takes 67.6 to 67.9: three maps of 2,048 px), a
     prop, a weapon and a surface 18 MB, and the models of one game 384 MB together
     (`gameCosts`, `lib/gameModels.ts`: the heaviest level and character, each file once; the
     yard as Alice is 214 MB). `checkModel` makes a file over its line an error, at the intake
     and in the Assets tab; `infra/assetFacts.test.ts` fails over either line; `pnpm assets`
     prints each file's. See [docs/game/content.md](content.md)'s "What a game holds on the
     graphics card is counted".
+  - **A suit's lights are a mask in the file, and a glow where a bloom is**
+    (`engine/suitLights.ts`; phase 8 of the rendering plan). A model says where its lights
+    are with glTF's emissive map (`emissiveTexture`), and what colour they are in its colour
+    map, where they are painted as they always were. No shipped model has one yet: the path
+    was proven on a copy of the runner, its painted strips keyed into a mask, that never
+    shipped.
+    - **The intake makes the map a mask** (`maskLights`, `LIGHTS` in `infra/assetShrink.ts`):
+      grey, each pixel as bright as its brightest colour, 512 px a side at most, written
+      without loss (flat black and white is a few kB that way: the runner's copy grew by
+      1,336 bytes). An emissive map that is
+      also the file's colour map is copied first, so the colours stay. At 512 px it is 1.4 MB
+      on the card: three maps of 2,048 px and it leave a character's mesh 1.49 MB of its
+      70 MB, enough for an enemy's 15,000 triangles, and for her 30,000 on 27,355 vertices or
+      fewer. A fourth map of 2,048 px, or a mask of 1,024 px, does not fit.
+    - **It cannot stay the emissive map.** three.js multiplies a material's emissive colour by
+      that map, and the emissive colour is the flashes' (her body red as she is hurt, an
+      enemy's white as it is hit): under a mask a flash would show on the lights alone. So
+      `lightSuit` takes it off the material as the file is loaded (`loadModel`, once the
+      file's maps are shared), and both flashes keep the whole body.
+    - **Where a bloom spreads light** (`Drawer.glows`: the high tier on today's renderer,
+      `PlayerLook.glows`, `CreateEnemyViewParams.glows`) the mask is the material's light map:
+      the paint under it gives off `GLOW.lights` (8) times its own colour, less what of it is
+      metal, past the screen's white, and the bloom spreads it. So a suit's lights are painted
+      as what is not metal. **Everywhere else** (low, medium, three.js's new renderer, the
+      online view, the editor's previews) they are paint: the mask is on no material and
+      never goes up to the card, and the body is drawn by the program it always was.
+    - **A lit body's programs are its own, made as its model comes in and kept**
+      (`isLit`; `keepFades`, `engine/fade.ts`; `keepLooks`, `engine/standIn.ts`). three.js
+      lets go of a program with the last material drawn with it. Every other body is drawn
+      with the same three (solid, and its back and front as it fades), so one is always there
+      to keep them; a lit runner's went with the last runner, and were made again in the
+      middle of the fight as the next came in (on the runner's copy, three programs at step
+      2744 of the benchmark until this was built). The enemies' view gives a lit model two
+      stand-ins, drawn once out of
+      sight as the model loads, and lets go of them with the game. A player's lit body
+      keeps its own: it is there all game.
+    - **A body cut apart has its lights out** (`lightsOut` on the enemies' `wrecks`): its
+      pieces are drawn with the node material they always were.
+  - **What a model's triangles cost was measured, and none were added** (phase 8 of the
+    rendering plan; [docs/workbench.md](../workbench.md)'s "Phase 8 held against it"). An
+    enemy's are paid at every cut: with both enemies at 15,000 the cut that kills, the longest
+    frame there is, was 52 to 59 ms of the 50 the benchmark allows in sixteen runs of sixteen,
+    so an enemy stays at 10,000. Hers are paid by the card, 0.013 ms a frame for each 1,000 of
+    each player drawn on the medium and high tiers: one player's game takes 30,000, the
+    benchmark's eight miss the GPU's line on the medium tier at that count, and about 15,000
+    is what her head, hands and shoulders ask for. `assets/characters/README.md` says what to ask Meshy for.
   - **Its textures are filtered at a slant** (`sharpenTextures`, `engine/textures.ts`, as a
     model or a prop is loaded: `ANISOTROPY`, 8, which three.js holds to what the card can do):
     a wall seen along its face keeps its grain where it blurred. Phase 1 of the rendering plan;
@@ -253,5 +318,5 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   - Down, the death clip plays and the body fades out over the last `FADE_OUT` seconds before
     the respawn (robots and a model without one squash and fade at once). Cut up, the body is
     hidden and its pieces keep the model's textures (`wrecks`: opaque copies of its
-    materials, as the enemy's own fade and flash).
+    materials, as the enemy's own fade and flash), with its suit's lights out (above).
   - What can be hit is still `ENEMY`'s box: `height` and `turn` only change the look.

@@ -76,9 +76,10 @@ editor.
   clip, the weapon he carries lowered whatever "In her hands" shows. It poses him with an animator
   and an armament of its own, which settle at once, so what the preview was doing changes nothing:
   taken twice, it is the same bytes. Encoded by the canvas (`toBlob('image/webp', 0.85)`): Alice's
-  is 16.2 KB, Moltar's 21.7 KB, under `BUDGETS.portrait` (32 KB; at 0.9 they were 20.2 and 26.7, at
-  0.8 13.9 and 18.3). A browser that makes no WebP (Safari gives a PNG) is refused, and the tab says
-  so. The tab shows the picture and its size in KB as it is taken, then what became of it.
+  is 15.0 KB (16.2 with her first model), Moltar's 21.1 KB (21.7 in the look before phase 1), under
+  `BUDGETS.portrait` (32 KB; at 0.9 they were 20.2 and 26.7, at 0.8 13.9 and 18.3). A browser that
+  makes no WebP (Safari gives a PNG) is refused, and the tab says so. The tab shows the picture and
+  its size in KB as it is taken, then what became of it.
   - **The framing** (`portraitView`, `lib/portrait.ts`, pure and tested): one for every character,
     worked out from his drawn height (`look.height`) alone, so a shorter one is framed the same from
     nearer: from just under his feet (-0.03 of his height) to just over his head (1.05), two wide to
@@ -1696,6 +1697,544 @@ editor.
     - **Still open.** The pictures of the floor and the blocks, the owner's to give
       (`assets/surfaces/README.md` says what each must be): two to begin with, ground for the
       floor and concrete or plate for the blocks.
+  - **Phase 8 held against it** (2026-12-29 and 30; characters that hold up close, see
+    [docs/game/models.md](game/models.md)'s "A suit's lights are a mask in the file"): the
+    baseline's commit (`5f1ca82`) and this tree, each built as its site is built, each on a static
+    server of its own, played in headless Chrome, full length, seed 7. **No model was given, so none
+    came in and no shipped file changed: what is built is what the code needs for a model that holds
+    up close, proven on copies of today's three that are in no build. A suit's lights are a small
+    grey mask in the model's file: they glow on High, through the bloom, and are paint on Low and
+    Medium, where the mask never goes up to the card; both flashes cover the whole body as they did,
+    and the pieces of a cut have their lights out. With today's models every frame is `main`'s to
+    the pixel on every tier (258 of 258), and what a game holds, links and frees is `main`'s to the
+    count. At 1920 × 1080 each tier meets every line of the budget `main`'s meets, as does High at a
+    render scale of 0.5 at 3840 × 2160, and no frame time is longer than `main`'s by more than
+    `main` differs from itself: three readings leaned against this tree, and none repeated with
+    `main` run a second time beside them. A suit's lights and occlusion cost no frame time that
+    shows. Occlusion is read by three.js as a file gives it and nothing was built for it: on today's
+    models it is hard to see. Triangles were measured and none added: both enemies at 15,000 put the
+    killing cut over 50 ms in sixteen runs of sixteen, so an enemy stays at 10,000; Alice is never
+    cut, and hers cost the card: eight of her at 30,000 triangles miss the GPU's line on Medium in
+    three runs of three, at 18,820 two of three meet it, and what shows up close (her head, hands
+    and shoulders) asks for about 15,000. The longest frame, the killing cut, is over 50 ms in 4 of
+    `main`'s 84 runs at 60 a second and in 3 of this tree's 111, none of them among the 78 run
+    beside `main`.** The timed runs are on mains power, from queues that wait by themselves off them
+    and drop a run the mains left during: 909 runs from 17:13 on 2026-12-29 to 05:38 on 2026-12-30,
+    the laptop on the mains and its lid open through every one. The lid was closed and the charger
+    taken at 05:39:44, which ended the last queue two runs in (her copy of 15,000 triangles: one
+    run, not a finding). Counts, sizes and pixels come from a fixed clock, repeat to the digit and
+    do not depend on the power. MB is a million bytes.
+    - **No model was given, so none came in.** `assets-raw/` holds a drone, the exosuit, the Iron
+      Reaper, the wall and a photo of worn concrete: no new model of Alice and no picture of her. No
+      shipped file changed (`assets/` is 9.23 MB of 12 as it was), and the phase is what the code
+      needs for a model that holds up close, proven on copies of today's three that are in no build
+      of the site: the runner with its suit's strips keyed into a map of lights and put through the
+      intake's own shrink, Alice with a patch keyed the same way (she has no lights painted: it
+      lands on her face, and proves the player's path, not a look), each model with occlusion baked
+      into its roughness and metal map's red channel, Alice at 30,000 triangles and both enemies at
+      15,000 (each triangle split, which adds none of the shape a new model would have: it measures
+      the cost, not the look), and a walk backward for her in a file of its own. What a file must be
+      to come in and to hold up close is in `assets/characters/README.md`.
+    - **Where the three models stand, counted** (`pnpm assets`, and each file read):
+
+      | Model                       | File            | Triangles, vertices | Clips                                 | Maps              | On the card | Left of 70 MB |
+      | --------------------------- | --------------- | ------------------- | ------------------------------------- | ----------------- | ----------- | ------------- |
+      | Alice (`player`)            | 2,052,080 bytes | 10,000, 9,435       | 7, and her death in a file of its own | three of 2,048 px | 67.62 MB    | 2.38          |
+      | Moltar (`moltar`)           | 2,385,820 bytes | 10,000, 9,913       | 7                                     | three of 2,048 px | 67.64 MB    | 2.36          |
+      | The runner (`enemy-type-2`) | 2,882,752 bytes | 10,000, 8,671       | 8                                     | three of 2,048 px | 67.59 MB    | 2.41          |
+
+      Each is one mesh of one material on 24 bones, with a colour map, a normal map and a roughness
+      and metal map. None has a map of lights, and none has occlusion: the red channel of each
+      roughness and metal map is white (254 of 255 on average). Alice is hardly metal anywhere (1.1
+      of 255 on average), Moltar and the runner about half (111 and 138). The colour maps are dark
+      (40 to 59 of 255 on average). By the bone that moves each triangle most, Alice's head and neck
+      have 2,192 of her 10,000 (2.4 times their share of her surface), her hands 409, her shoulders
+      579; Moltar's head 473, his hands 813, his shoulders 1,100; the runner's head 818, its hands
+      749, its forearms 2,045.
+
+    - **What "up close" is.** The camera rests 3.2 m behind her with a field of view of 60°: she is
+      about half the picture's height, and a pixel covers 3.5 texels of her maps. A wall behind her
+      brings it in, to 0.35 m at the nearest; she is drawn solid down to 1.6 m and is gone by 0.7 m,
+      so 1.6 m is the nearest she is seen whole: twice the pixels each way. Her portrait is 512 ×
+      768 px of her whole body, and the Fit tab's preview is as near as its camera is put. An enemy
+      is nearest through the PTR41's scope, 3.5×: at 10 m it is drawn as it would be at 2.9 m.
+      Sixteen marks and eleven paused frames show none of that but the scope, so **33 close-ups were
+      added** (the benchmark page's `near`, in no build of the site: the game's own camera is put
+      near someone for one frame, so the tier's whole pipeline draws them close): her from behind at
+      3.2 m and at 1.6 m, from the front and each side at 1.6 m, her head from the front and from
+      behind at 1 m, her hands and her shoulders (steps 152 to 168); a soldier from the front, the
+      back and the side at 3 m and its chest and head at 1.2 m (300 to 306); a runner from the
+      front, the back and the side at 3.2 m and its chest at 1.6 m (600 to 606), as a shot hits it
+      and flashes (849 to 852), shot dead, falling and fading (1010 to 1160), and under her beam
+      until it kills it (2140 to 2240).
+    - **Where today's models' faults show**, in those frames on High: Alice's colour map has light
+      and shade painted in (a shine on her jacket's leather and shadows on her face that stay where
+      they are as the sun moves round her: 154, 156, 158); her hair is one closed lump with spikes
+      of a single triangle (154, 160); her fingers are one mass with lines painted on (156); the
+      paint of her neck and collar is smeared (158). Her outline holds at 1.6 m: shoulders and
+      sleeves show no corners. The enemies read very dark in the yard, their hands are lumps, and
+      the runner's lights are thin painted strips (600 to 606). `her-near-<tier>.png`,
+      `her-crops-high.png`, `her-crops2-high.png`, `enemies-near-high.png`. In `her-near-<tier>.png`
+      the frame at 158 cuts her head low and the one at 162 shows her hip, not her hand: the
+      framing's fault, not the model's.
+    - **The glow: four ways, counted against the 70 MB.** A fourth map of the others' side does not
+      fit: 22.4 MB beside 67.6. One of 1,024 px (5.6 MB) does not either. What fits:
+      A small map of lights (built): 512 px is 1.4 MB with its mipmaps, which leaves a mesh 1.49 MB:
+      an enemy's 15,000 triangles on any vertices, her 30,000 on 27,355 vertices at most. In the
+      file it is a few strips of grey, 1,336 bytes more for the runner's copy and 1,004 for Alice's
+      as lossless WebP. It goes up to the card on High alone.
+      A mask in a channel a map already has (the roughness and metal map's red, white in every file
+      today): nothing more on the card. But the standard material reads no light from that channel,
+      so every body would need a node material of ours, on every tier: three.js writes a lit node
+      material's shader in JavaScript at a body's first draw, 5 to 6 ms each
+      ([docs/game/content.md](game/content.md)), and every character's pixels would change with it.
+      Not built.
+      The material's own colour: it lights the whole body, not its strips, unless the file's mesh is
+      two materials, which is a second draw a body and a second look for the pieces of a cut. Not
+      built.
+    - **Why the map of lights is not the material's emissive map.** The emissive colour is the
+      flashes': her body red as she is hurt (`playerView.ts`), an enemy's white as it is hit
+      (`enemies.ts`). three.js multiplies that colour by the emissive map, so with a map there a
+      flash would show on the lights alone. The intake makes the file's emissive map a grey mask
+      (`maskLights`, `infra/assetShrink.ts`); as the file is loaded the mask is taken off the
+      material and the emissive colour set back to black (`lightSuit`), so both flashes cover the
+      whole body as they did (the runner's copy hit by a shot, step 850: the flash is over all of
+      it, its lights showing faintly through). Hers was drawn as well (the benchmark page's `hurt`,
+      in no build of the site: she is hurt at step 150, her copy with a map of lights beside this
+      tree): on Low and Medium the seven frames through the flash are this tree's to the pixel, and
+      on High the flash covers her whole body in both (279,597 pixels redder than before the hit at
+      step 154 with the map, 279,530 without), her lights still glowing through it.
+      `hurt-flash-high.png`. Where a bloom is, the mask is the material's light map: three.js adds
+      it to the light the paint is lit by, so a strip glows in its own painted colour, `GLOW.lights`
+      (8) times its paint, over the screen's white and so into the bloom. A light map lights paint
+      only where it is not metal: the lights' paint must not be.
+    - **What a suit's lights look like on each tier** (the runner's copy and Alice's, against this
+      tree's with no mask). On Low and Medium they are paint: the mask never goes up to the card,
+      and every frame is the unmasked copy's to the pixel (33 of 33 close-ups on Medium; 170 of 172
+      of the marks and paused frames on Low and Medium, the two others a pixel that flickers on
+      `main` itself, below). So a phone on Low pays nothing for them, a file's 1.3 kB aside; no
+      phone was driven. On High the strips glow with a halo: 20 of the 33 close-ups differ (every
+      one with the runner in it; up to 27% of a frame's pixels at 1.6 m with the halo, the strips
+      brighter by 157 to 215 levels of 255), and 53 of the 86 marks and paused frames, by 5 to 94
+      pixels a frame (the runner is far in those). They glow under her beam as well (2166), stay lit
+      through the death of a body shot dead and fade as it fades (1010 to 1160: a choice, and the
+      owner's), and are out on the pieces of a cut (below). The light over an enemy's head, its
+      mood, is as it was. `runner-lights-high.png`, `runner-lights-states-high.png`.
+    - **A lit body's programs are made at load and kept.** A material with a light map is drawn with
+      programs of its own: three of them, the solid one and the fade's two. The first runs of the
+      runner's copy on High made them again at step 2744: three.js lets a program go when the last
+      material drawn with it is let go of, and the enemies' view lets an enemy's own materials go as
+      its body is replaced, so when the last runner on the field went, so did its programs. Every
+      other body shares one family of programs, which the next body always keeps. Now a lit model's
+      stand-ins hold its three from the moment the model is in until the game is let go of (`isLit`,
+      `keepFades` in `engine/fade.ts`, `keepLooks` in `engine/standIn.ts`; no stand-in is made for a
+      model with no map of lights, so nothing is drawn or kept that `main` does not). With it the
+      runner's copy makes three programs more than this tree before the first step on High (48 or 49
+      against 45 or 46: `main`'s own count moves by one, run to run), and after it the same five as
+      `main`, at steps 1559, 2153, 2154, 2177 and 2399. On Medium it makes what `main` makes (29,
+      and 8 after). The same with the player's body the lit one (Alice's copy): 49 against 46 for
+      one player and 77 against 74 for eight on High, the same five after, and this tree's own on
+      Medium; eight players' copies have one mask on the card between them (1,398,100 bytes).
+    - **Occlusion: read by three.js as the file gives it, and not built.** The standard material
+      reads a file's occlusion from the red channel of its texture with the first set of
+      coordinates, so a roughness and metal map that carries it costs nothing more on the card and
+      no second set. The shrink keeps it (`pnpm characters`, `assetShrink.ts`: the reference and the
+      channel), and WebP at the shipped quality keeps its shape: it is off by 2.7 to 3.2 levels of
+      255 (root mean square), and the roughness and metal beside it by 0.1 to 0.35 more than they
+      were. A map with it is larger, the channel no longer being flat: 209 to 266 kB for Alice, 343
+      to 392 for Moltar, 396 to 426 for the runner, 136 kB for the three. Baked for each of today's
+      models in scratch (the rest pose, each texel's share of the sky it sees), it averages 0.80 to
+      0.90. three.js darkens with it the light that comes from all round (phase 1's surroundings),
+      not the sun's: in the 33 close-ups it changes 0.4 to 13.7% of a frame's pixels on every tier,
+      by 1.0 to 2.7 levels on average and 55 at most. **On today's models it is hard to see**: they
+      are dark, and where it falls (her face under her fringe and her chin, the hollows of the
+      enemies' armour) their colour maps are shaded already. `occlusion-her.png`,
+      `occlusion-enemies.png`. **Not built**: Meshy's files carry no occlusion, so reading it means
+      a bake in the intake, and today's colour maps have their shade painted in, so on them it
+      darkens twice. It is to decide on Alice's new model, whose colour map is to have none.
+    - **What triangles cost besides drawing.** An enemy's are paid at every cut (`pnpm bench:cuts`,
+      five runs each, on Moltar's model and on its copy of 15,000 triangles): a cut is 4.46 to 5.00
+      ms on average at 10,000 (4.46 to 4.70 at the median) and 6.19 to 6.56 at 15,000 (5.99 to
+      6.14), posing the body for it 0.77 ms and 0.91, one ray of her beam against it 0.09 ms and
+      0.13 to 0.15 (`engine/beamMeet.ts`: a step's rays 0.18 to 1.17 ms, and 0.27 to 1.67), and 30
+      cuts in a row leave 20,894 triangles and 28,230, of the 150,000 `PIECE_BUDGET` allows. **So a
+      cut of an enemy at 15,000 triangles is about 1.5 ms longer, a third**, and the killing cut at
+      step 2506 is the frame nearest the 50 ms line. No enemy's file changed, so no cut is longer
+      than it was; a new enemy's model keeps the cut by coming in at 10,000 triangles, or by being
+      cut as a mesh apart from the one drawn (not built). Alice is never cut, and no beam is aimed
+      at her: her triangles cost drawing and skinning alone. On the card her copy of 30,000 is 68.32
+      MB (21,397 vertices) and its file 2,602,720 bytes (550,640 more); Moltar's and the runner's of
+      15,000 are 67.82 and 67.76 MB, 137,216 and 136,172 bytes more: all inside a model's 3.5 MB and
+      a character's 70 MB, and `assets/` would be 10.05 MB of 12 with the three.
+    - **The hashes, and the way that moves neither.** A character's `clips`, `hold`, `holds`,
+      `height` and strides are content, and the content's hash counts them. A model's file is not:
+      it is found by its path (`characters/<id>/model.glb`) and by the clips' names its definition
+      gives. So a new model moves no hash if it keeps the file's path, has clips of the names the
+      definition names (the README lists them for each model), is fitted by the loader to the
+      definition's height as today's is, and is of today's build, so that the `hold` still puts the
+      weapon in its hands. The intake's `--clip <slot>=<name>` writes the definition's `clips`,
+      which is content: a clip Meshy names otherwise is to be renamed in the file before the intake,
+      not mapped. What cannot be promised before a model is in is the `hold`: a body with longer
+      arms or wider shoulders needs it fitted again in the Fit tab, and that moves the content's
+      hash and redeploys the game server. Nothing of the kind was done: both hashes are `main`'s.
+    - **The motion.** Which clip plays is chosen in two places: what a body is doing is a rule
+      (`gaitOf`, `lib/character.ts`, which the game server does not run and the rules' hash does not
+      cover), and which of the file's clips shows it is the engine's (`createAnimator`,
+      `engine/character.ts`: idle, walk, run, the walk backward, the jump, the death, and the same
+      with the weapon up). A clip in a file of its own is found by its slot's name (`CLIP_FILES`:
+      `characters/<id>/animations/<slot>.glb`), which is no key of content. Proven on a walk
+      backward for Alice in `animations/back.glb` (20,604 bytes, fitted with
+      `scripts/take-animation.mts`): she backs up with it where today the walk plays backward, and
+      neither hash moves. No clip was added to the game and no new way of moving was built: none was
+      asked for.
+    - **Fitting.** Nothing to fit came in. The Fit tab's preview, the portrait and the Arena load a
+      model through `loadModel` (`engine/character.ts`) as the game does, with no bloom told: a
+      suit's lights are paint there, and a portrait drawn from a model with lights is drawn so.
+      `portraits/<id>.webp` did not change. None of the three was drawn with a scratch copy: a
+      preview is the studio's page, which the benchmark's page does not have.
+    - **The intake** (`pnpm asset:add`, `pnpm characters`). A file's emissive map becomes the mask:
+      grey (the brightest of its three channels), 512 px at most, lossless WebP, and the same again
+      if the file goes through twice. The other maps are compressed as they were, the emissive slot
+      passed over, so the mask is never made lossy; the colour map stays sRGB and the three others
+      are read as numbers, the mask among them. The video memory's line counts the mask
+      (`modelVideoBytes` reads every texture of the file): the runner's copy is 68.98 MB of 70 and
+      Alice's 69.02, and a file whose map of lights could not be made small enough to fit is refused
+      as any file over its line is. Held on files made by hand (`infra/assetInspect.test.ts`,
+      `infra/testModel.ts`'s `TEST_LIGHT`).
+    - **What reads a character's mesh or look, and what it does with lights.** The slicer reads the
+      posed mesh and the body's material for the pieces' look (`engine/cutLook.ts`: its three maps):
+      a wreck's material has its lights out (`lightsOut`), so the pieces of a cut are lit as
+      `main`'s are. Held on the card: with the soldiers drawn with the runner's copy, masked and
+      not, the frames differ while the body lives (35,251 pixels at step 2490) and are the same to
+      the pixel from the killing cut on (2507 to 2590). The beam reads positions alone
+      (`engine/beamMeet.ts`). The flashes are above. The death's fade is drawn with the lit body's
+      own two programs, kept as above. The scope's lens draws the same scene with the same
+      materials. The online view (`engine/createOnlineGame.ts`, untouched) is told of no bloom, so
+      lights are paint there on every tier, High among them: a scratch page of it draws this tree as
+      `main` to the pixel on Low, Medium and High, and Alice's copy with a mask as this tree. The
+      previews are above.
+    - **On the GPU, two games in a row**, each let go of twice, with a resize at step 700: this tree
+      holds and frees what `main` does, to the count. On High a game has 54 framebuffers, 2 render
+      buffers, 40 textures, 43 programs and 189 buffers, and 3, 0, 4, 1 and 1 are left when it is
+      let go of (the benchmark page's own); on Medium 40, 0, 26, 26 and 182, and the same left. With
+      the runner's copy on High there are 42 textures and 45 programs while it plays (the mask, and
+      the bones of the model its stand-ins are drawn from) and the same left after. `Game.held()` at
+      a run's end is `main`'s on this tree (470.2 MB for one player on High, 18 maps of the
+      models'); the runner's copy holds 1.40 MB more on High (the mask, once a game: 1,398,100
+      bytes, and 1,405,012 for eight players with their bones' textures) and nothing more on Medium
+      and Low.
+    - **The picture, against `main`'s same tier**, on a fixed clock at 1920 × 1080: 16 marked frames
+      for one player and eight, with the shipped look and "As it was", on Low, Medium and High, and
+      eleven paused and slowed frames a tier and look. With today's three models **258 of 258 frames
+      are `main`'s to the pixel**, on the final build, and the 33 close-ups are the same before and
+      after the stand-ins were built. **No picture of the game changed, so none waits to be
+      accepted.** What a new model would change was drawn on the copies, each against this tree, and
+      is the owner's to see before a model is made, not to accept: a suit's lights (above),
+      occlusion (above), and triangles: Alice's copy of 30,000 changes her own nine close-ups on
+      Medium and one more (2.2 to 12.8% of a frame's pixels, by 1.9 to 4.2 levels on average), and
+      the enemies' of 15,000 change 28 of the 33. To the eye each copy is today's model: every new
+      corner is posed and shaded by itself, so the shine of her jacket's leather and of the enemies'
+      plates shifts along the old triangles' edges, and an outline moves by a pixel in places
+      (`alice30k-near-<tier>.png`, `enemy15k-near-medium.png`, each with the difference eight times
+      brighter). A split adds no shape: what 30,000 triangles look like on her head, hands and
+      shoulders waits for a model made with them.
+    - **One pixel flickers on `main`, and it is not this tree's.** A run of this tree on High, and
+      later one of the runner's copy on Low, each differed from `main` by one pixel at steps 2154
+      and 2161. Sixteen runs of `main` against itself on each of Low and High show it: one run of
+      the sixteen on each tier has a pixel or two off there (at 820, 928 by one level and at 804,
+      918 by five on Low; at 833, 922 by one and at 804, 918 by two on High). Its cause in `main`
+      was not found. The hold's 258 are runs where it did not show.
+    - **three.js's new renderer** draws this tree as it draws today's models, and draws a suit's
+      lights as paint: `Drawer.glows` is false there, since no bloom is, so the mask is never a
+      light map. On WebGPU and on its WebGL 2 backend the runner's copy and Alice's are this tree's
+      to the pixel on High (steps 150, 600 and 1010). The readout and the benchmark's record say
+      which renderer drew, as they did.
+    - **Timed runs**, on mains power. One queue timed frames with the cap off, behind the fence and
+      at 60 a second against the budget, both scenes at 1920 × 1080 and 3840 × 2160, each part's
+      cost on its own (a build each: the runner's copy with its map of lights, the three with
+      occlusion, Alice at 30,000 triangles, both enemies at 15,000, one more clip of hers) and
+      loading, warm and cold. It runs only on the mains, waits by itself off them and drops a run
+      the mains left during. The laptop was on them from the first run at 17:13 on 2026-12-29 to the
+      last at 01:41 on 2026-12-30: no run was dropped. 717 runs are in it (216 with the cap off, 216
+      behind the fence, 152 at 60 a second, 133 loads), `main` and this tree one after the other,
+      the first of the two changing from pair to pair. Every one of this tree's 228 runs drew
+      `main`'s fingerprints and made `main`'s late programs. Three shorter queues followed it the
+      same night, each below: the repeat with `main` against itself, her triangles against the
+      budget, and the longest frame once more.
+
+      **With the cap off** at 1920 × 1080, seven pairs on Medium and High and four on Low:
+
+      | Tier, players | Frames a second | Pairs with this tree's higher | `main`'s runs  | This tree's runs | The page's submit, median (ms) |
+      | ------------- | --------------- | ----------------------------- | -------------- | ---------------- | ------------------------------ |
+      | Low, one      | 597.4 → 599.9   | 3 of 4                        | 596.7 to 598.7 | 595.5 to 601.5   | 0.43 → 0.43                    |
+      | Low, eight    | 291.9 → 289.5   | 1 of 4                        | 290.8 to 292.8 | 288.0 to 304.5   | 1.03 → 1.03                    |
+      | Medium, one   | 486.1 → 484.3   | 1 of 7                        | 476.2 to 489.8 | 479.5 to 487.0   | 0.72 → 0.72                    |
+      | Medium, eight | 254.8 → 255.6   | 5 of 7                        | 250.4 to 255.6 | 254.3 to 268.7   | 1.29 → 1.28                    |
+      | High, one     | 269.2 → 269.6   | 4 of 7                        | 265.7 to 270.7 | 255.4 to 270.9   | 2.37 → 2.34                    |
+      | High, eight   | 197.2 → 195.0   | 1 of 7                        | 187.6 to 207.8 | 190.9 to 200.6   | 2.09 → 2.12                    |
+
+      Level: this tree's is the higher in some cells and the lower in others, and in none by more
+      than a site's own runs differ. With today's models it draws what `main` draws, call for call
+      (the fingerprints, above). Eight players on High read 2 frames a second under `main` in six
+      pairs of seven, so that cell was run again with `main` against itself (the repeat, below): it
+      did not repeat.
+
+      **Behind the fence** (the card waited for after every frame, so a wait is one frame's own) at
+      1920 × 1080, seven pairs on Medium and High and four on Low. The card's wait at the median and
+      at the 95th percentile, the page's own part of the frame at its 95th percentile, and the whole
+      frame (the page's part and the wait, on average), in ms:
+
+      | Tier, players | Wait, median | Wait, p95     | Page, p95   | The frame     | Pairs with this tree's frame longer | `main`'s frames | This tree's frames |
+      | ------------- | ------------ | ------------- | ----------- | ------------- | ----------------------------------- | --------------- | ------------------ |
+      | Low, one      | 3.36 → 3.42  | 4.50 → 4.63   | 2.72 → 2.61 | 5.14 → 5.16   | 3 of 4                              | 5.09 to 5.40    | 5.13 to 5.21       |
+      | Low, eight    | 4.54 → 4.64  | 6.57 → 6.58   | 5.62 → 5.67 | 8.16 → 8.19   | 2 of 4                              | 8.15 to 8.20    | 8.11 to 8.32       |
+      | Medium, one   | 4.65 → 4.56  | 5.96 → 5.97   | 2.48 → 2.51 | 6.16 → 6.02   | 1 of 7                              | 5.64 to 6.78    | 5.54 to 6.53       |
+      | Medium, eight | 5.73 → 5.73  | 7.86 → 7.86   | 5.83 → 5.82 | 9.33 → 9.33   | 4 of 7                              | 8.79 to 10.23   | 8.71 to 10.19      |
+      | High, one     | 7.02 → 8.08  | 9.31 → 9.60   | 2.78 → 2.82 | 8.99 → 9.61   | 6 of 7                              | 8.35 to 9.52    | 8.49 to 10.01      |
+      | High, eight   | 7.82 → 8.08  | 10.59 → 10.89 | 6.54 → 6.38 | 12.09 → 12.49 | 6 of 7                              | 11.36 to 12.16  | 11.37 to 12.92     |
+
+      On Low and Medium the frames are level. **On High this tree's frame read 0.4 to 0.6 ms longer
+      than `main`'s in six pairs of seven**, for one player and for eight, though it draws the same
+      calls with the same programs and holds the same bytes, and though the same site read 8.64 and
+      11.47 ms in the parts' rounds some hours later (below). No reason was written for it: both
+      cells were run again with `main` against itself (the repeat, below), and **it did not
+      repeat**.
+
+      **At 60 a second against the budget** (`BENCH_BUDGET`: a frame's 95th percentile 16.7 ms, the
+      page's work 8, the GPU 10, the longest frame 50) at 1920 × 1080, the same pairs:
+
+      | Tier, players | The page's work, p95 | GPU, p95      | Longest frame | Lines met, `main` and this tree | `main`'s longest frames | This tree's  |
+      | ------------- | -------------------- | ------------- | ------------- | ------------------------------- | ----------------------- | ------------ |
+      | Low, one      | 5.57 → 5.63          | 2.89 → 2.67   | 46.3 → 46.2   | all four, all four              | 45.1 to 47.4            | 45.6 to 46.5 |
+      | Low, eight    | 5.89 → 5.86          | 5.17 → 5.34   | 47.3 → 47.9   | all four, all four              | 46.8 to 47.6            | 47.3 to 48.8 |
+      | Medium, one   | 5.69 → 5.70          | 4.40 → 4.38   | 46.9 → 47.0   | all four, all four              | 45.9 to 48.2            | 46.4 to 48.2 |
+      | Medium, eight | 6.15 → 6.20          | 9.30 → 9.36   | 48.3 → 48.0   | all four, all four              | 47.5 to 50.1            | 46.9 to 49.0 |
+      | High, one     | 5.59 → 5.63          | 16.93 → 16.67 | 46.7 → 46.2   | all but the GPU's, the same     | 45.5 to 47.7            | 44.9 to 46.9 |
+      | High, eight   | 6.45 → 6.42          | 17.10 → 17.24 | 48.4 → 48.6   | all but the GPU's, the same     | 47.0 to 49.6            | 47.7 to 49.7 |
+
+      Every frame's 95th percentile is 16.67 ms on both. **Every run of this tree meets every line
+      `main`'s run of the same tier meets**: all four on Low and Medium, and all but the GPU's on
+      High, which `main` misses by as much (the card's own timer; it is 16 to 21 ms on both, this
+      tree's lower in five pairs of seven for one player and higher in four of seven for eight). The
+      longest frame is the killing cut at step 2506 on both; the runs over its line are counted
+      below.
+
+      **At 3840 × 2160**, four pairs a measure on High at a render scale of 0.5, which the phase is
+      held to, and two on the others, where two pairs say level or not and no more:
+
+      | Tier, players      | Frames a second, cap off | The frame behind the fence (ms) | GPU at 60 a second, p95 (ms) | Longest frame (ms) | Lines met, `main` and this tree                                                                                    |
+      | ------------------ | ------------------------ | ------------------------------- | ---------------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------ |
+      | High at 0.5, one   | 281.1 → 281.1            | 8.50 → 8.52                     | 16.65 → 16.65                | 46.9 → 47.3        | all but the GPU's, the same                                                                                        |
+      | High at 0.5, eight | 195.8 → 197.1            | 11.55 → 11.53                   | 17.14 → 17.27                | 48.3 → 49.4        | all but the GPU's, the same                                                                                        |
+      | Low, one           | 323.6 → 326.0            | 7.50 → 7.49                     | 7.55 → 7.44                  | 46.8 → 45.4        | all four, all four                                                                                                 |
+      | Low, eight         | 231.1 → 237.0            | 10.74 → 10.68                   | 11.83 → 12.07                | 47.3 → 47.8        | all but the GPU's, the same                                                                                        |
+      | Medium, one        | 197.2 → 196.4            | 10.54 → 10.19                   | 10.45 → 10.34                | 47.7 → 46.5        | all but the GPU's, the same                                                                                        |
+      | Medium, eight      | 162.8 → 163.1            | 12.76 → 13.44                   | 12.76 → 14.52                | 47.2 → 47.5        | all but the GPU's, the same                                                                                        |
+      | High, one          | 81.6 → 81.6              | 15.31 → 15.33                   | 34.61 → 34.95                | 45.7 → 46.1        | all but the GPU's, the same                                                                                        |
+      | High, eight        | 74.2 → 74.2              | 18.82 → 18.82                   | 52.32 → 51.37                | 49.7 → 49.2        | `main` once all but the GPU's and once its longest frame over as well (50.3 ms); this tree all but the GPU's twice |
+
+      **On High at a render scale of 0.5 this tree meets every line `main`'s meets**, and is level
+      with it in all three measures (the frame behind the fence within 0.02 ms, four pairs). On
+      Medium with eight players both pairs leaned against this tree (the frame behind the fence 0.7
+      ms longer, the GPU's 95th percentile at 60 a second 1.8 ms higher): two pairs are not a
+      finding, so that cell was run again as well (the repeat, below), and it did not repeat either.
+
+    - **The repeat, with `main` against itself.** The three readings that leaned against this tree
+      were run again from 02:10 to 03:47 on 2026-12-30: `main`, this tree, and `main` a second time,
+      built again from the same commit into a folder of its own and served from a port of its own,
+      the first of the three changing each round. Seven rounds at 1920 × 1080 and six at 3840 ×
+      2160; the middle run of each site, with its lowest and highest:
+
+      | Cell                                                         | `main`                 | This tree              | `main` again           | Rounds with this tree over `main` | With `main` again over `main` |
+      | ------------------------------------------------------------ | ---------------------- | ---------------------- | ---------------------- | --------------------------------- | ----------------------------- |
+      | High, one, the frame behind the fence (ms)                   | 8.55 (8.45 to 8.76)    | 8.51 (8.38 to 8.74)    | 8.46 (8.37 to 8.68)    | 3 of 7                            | 2 of 7                        |
+      | High, eight, the frame behind the fence (ms)                 | 11.56 (11.45 to 11.63) | 11.46 (11.43 to 11.71) | 11.49 (11.45 to 11.63) | 3 of 7                            | 3 of 7                        |
+      | High, eight, frames a second with the cap off                | 195.6 (195.0 to 196.6) | 196.9 (194.8 to 212.1) | 196.9 (193.3 to 212.0) | 6 of 7                            | 5 of 7                        |
+      | Medium, eight, 3840 × 2160, the frame behind the fence (ms)  | 12.94 (12.34 to 13.72) | 13.07 (12.28 to 13.57) | 13.16 (12.54 to 13.72) | 3 of 6                            | 3 of 6                        |
+      | Medium, eight, 3840 × 2160, the GPU at 60 a second, p95 (ms) | 13.67 (11.99 to 14.56) | 13.29 (11.76 to 14.63) | 12.32 (11.36 to 14.49) | 2 of 6                            | 2 of 6                        |
+
+      **None of the three leans repeated.** On High behind the fence this tree is within 0.1 ms of
+      `main` and of `main` again, in rounds that go both ways; with the cap off it is `main` again's
+      to the frame. At 3840 × 2160 on Medium each site's own runs are 1.3 to 3 ms apart, `main`'s as
+      this tree's, which is why two pairs said nothing there. `main` served twice differs from
+      itself by as much as this tree does from it, so nothing here says the first seven pairs' 0.4
+      to 0.6 ms on High were this tree's; what made them was not found. Every run of the three drew
+      the same fingerprint, and at 60 a second each met the lines the others met, but for one run of
+      `main`'s whose longest frame was 51.5 ms.
+
+    - **Each part's cost, a build each**, beside this tree in the same round (three rounds on Medium
+      and High, two on Low; a part's site is this tree with one model changed in scratch). What a
+      frame is longer by behind the fence, the page's part and the card's wait together, in ms:
+
+      | Part                        | Low, one | Low, eight | Medium, one | Medium, eight | High, one | High, eight |
+      | --------------------------- | -------- | ---------- | ----------- | ------------- | --------- | ----------- |
+      | This tree's frame           | 4.90     | 7.64       | 5.75        | 8.89          | 8.64      | 11.47       |
+      | The runner's map of lights  | +0.12    | −0.05      | 0.00        | +0.07         | −0.18     | +0.03       |
+      | Occlusion, the three models | +0.13    | −0.21      | −0.06       | +0.06         | −0.09     | +0.04       |
+      | One more clip of hers       | +0.07    | −0.04      | +0.08       | −0.04         | −0.10     | −0.05       |
+      | Alice at 30,000 triangles   | +0.02    | +1.16      | +0.44       | +2.03         | +0.28     | +2.01       |
+      | Both enemies at 15,000      | +0.22    | +0.31      | +0.27       | +0.68         | +0.05     | +0.80       |
+
+      A clip draws nothing, and the lights' copy draws on Low and Medium what this tree draws, to
+      the pixel: the 0.1 to 0.2 they read by is what two or three rounds differ by, and nothing
+      under it is a finding. **So a suit's lights and occlusion cost no frame time that shows**, on
+      any tier; the glow's is under that floor on High, where the map of lights is read and the
+      strips bloom, at 1920 × 1080 and at 3840 × 2160 at a render scale of 0.5 (−0.18 and −0.08 ms
+      in two rounds). With the cap off the lights' copy is 2 to 6 frames a second under this tree's
+      196 and 276 on High in five rounds of six, which is inside what this tree's own runs differ by
+      (268 to 282 for one player): not settled, and no budget line rests on it. **Triangles cost**:
+      eight of her at 30,000 make a frame 2.0 ms longer on Medium and High and 1.2 on Low (each is
+      skinned, and drawn again into the sun's map where there is one), one of her 0.3 to 0.4 on
+      Medium and High and nothing that shows on Low; both enemies at 15,000 make it 0.7 to 0.8 ms
+      longer for eight players and 0.05 to 0.3 for one. On the card her copy is 1.32 MB more a
+      player (10.5 for eight: every copy's mesh is its own) and the enemies' 0.98 and 3.27.
+
+    - **The enemies at 15,000 triangles put the killing cut over the line.** At 60 a second, four
+      rounds beside this tree on Medium and High, the frame at step 2506 is 52 to 59 ms where this
+      tree's is 46 to 50 (53 once): 54.1 against 47.2 for one player on Medium, 55.5 against 47.5
+      for eight, 52.8 against 46.7 and 56.2 against 48.6 on High. **All sixteen runs are over 50 ms,
+      where one of this tree's sixteen is.** It is 6 to 10 ms more, not the 1.5 of one cut: that
+      step cuts the body more than once, and makes the pieces' meshes and their points for the
+      physics. The card's part is longer too with eight players (7.3 to 9.3 ms at the 95th
+      percentile on Medium). So no enemy's model was raised, and a new one comes in at 10,000
+      triangles unless it is cut as a mesh apart from the one drawn.
+    - **Her triangles against the budget.** She is never cut, so hers cost the card and not the
+      page: the page's work is the same at every count (6.0 to 6.1 ms at the 95th percentile for
+      eight players on Medium). At 60 a second at 1920 × 1080, this tree beside her copies of 18,820
+      and 30,000 triangles, three rounds, the first of the three changing each round (03:47 to 04:47
+      on 2026-12-30). The GPU's 95th percentile in ms, the middle run and the three; the line is 10:
+
+      | Scene, tier           | 10,000, today's             | 18,820                      | 30,000                      |
+      | --------------------- | --------------------------- | --------------------------- | --------------------------- |
+      | Eight players, Medium | 8.25 (8.22, 8.25, 8.28)     | 8.76 (8.67, 8.76, 10.23)    | 10.81 (10.70, 10.81, 10.97) |
+      | One player, Medium    | 4.77 (4.24, 4.77, 5.52)     | 4.88 (4.52, 4.88, 4.93)     | 5.10 (4.88, 5.10, 5.47)     |
+      | Eight players, High   | 18.15 (17.79, 18.15, 20.01) | 18.20 (17.25, 18.20, 19.60) | 17.81 (15.66, 17.81, 18.26) |
+      | One player, High      | 16.90 (16.09, 16.90, 21.67) | 16.89 (16.10, 16.89, 17.68) | 17.53 (16.70, 17.53, 19.57) |
+
+      **Eight of her at 30,000 triangles miss the GPU's line on Medium in three runs of three**, a
+      line this tree meets by 1.7 ms in these rounds and by 0.6 in the first queue's pairs (9.36).
+      At 18,820 two runs of three meet it, 0.4 to 0.5 ms over this tree's, and one misses it
+      (10.23). One player meets every line at every count (5.1 ms of 10 at 30,000), and on High the
+      GPU's line is missed at every count as since phase 4, her triangles not telling in it. Behind
+      the fence eight players' frame is 0.99 ms longer at 18,820 on Medium (8.86 → 9.85) and 0.83 on
+      High (11.66 → 12.49), one player's 0.09 on Medium, and at 30,000 they are 2.0 and 0.4 (above):
+      **0.013 ms a frame for each 1,000 triangles of each player drawn**, on Medium and High, where
+      a body is drawn twice (the picture and the sun's map), and 0.007 on Low. In the file 1,000
+      triangles are 27 kB and on the card 0.03 MB: her copy of 15,000 is 2,186,732 bytes (134,652
+      more than today's) and 67.79 MB, of 18,820 2,299,152 and 67.93, of 30,000 2,602,720 and 68.32,
+      all inside a model's 3.5 MB and a character's 70 MB.
+
+      **Where they show, and what each place costs.** By the bone that moves them her head and neck
+      have 2,192 triangles today, her hands 409, her shoulders 579. Her head and neck twice over
+      (2,192 more), her hands five times over, enough for fingers that are apart (1,636 more), and
+      her shoulders twice over (579 more) are 4,400 triangles: 0.03, 0.02 and 0.01 ms a frame for
+      one player, 0.46 together for eight, 120 kB of the file and 0.15 MB on the card. That is a
+      body of about 15,000. Meshy takes one count for the whole body, so what is asked of it is the
+      count; her pictures (hands open, fingers apart, her hair's shape) are what make it spend them
+      there.
+
+      **A copy of 15,000 was made and queued for the same cell, and has one run**: the lid was
+      closed at 05:39:44 and the charger taken with it, two runs into that queue: it waited by
+      itself off the mains and was stopped there (one run cut short, one dropped, the rest not
+      made). Its first run read 8.76 ms, and this tree's, the next, 8.49. One run is not a
+      finding: 15,000 is where the costs above put her, not a count that was held against the
+      line.
+
+    - **The longest frame, counted.** By the budget's own verdict (50 ms, and the two ticks of a
+      page's clock `bench.ts` allows over it), over all the night's runs at 60 a second: `main` is
+      over in 4 of its 84 (two of 52 at 1920 × 1080, 51.0 and 50.6 ms for eight players on Medium
+      and High; two of 32 at 3840 × 2160, 50.3 and 51.5), and this tree in 3 of its 111 (three of 81
+      at 1920 × 1080: 53.4 for one player on Medium in the parts' rounds, 58.0 and 50.4 for eight on
+      Medium and High in one round of her triangles' queue; none of 30 at 3840 × 2160). Where the
+      two ran side by side (the first queue's pairs, the repeat, and four pairs more a cell from
+      05:01 to 05:36, made for this count: both scenes on Medium and High) `main` is over in 4 of 84
+      and **this tree in none of 78**: all three of its own are in rounds that had no run of `main`
+      beside them. Its 58.0 ms frame fell in the second a script of mine read results beside the
+      queue, and nothing was read beside a queue after it. The frame is the killing cut at step 2506
+      in every one of the seven, and 45 to 50 ms on both sites in every other run: it sits under its
+      line by less than its own spread, as phase 6 left it, and this tree's is `main`'s.
+    - **Loading**, warm (the capped Chrome as it stood, four rounds a site in turns) and cold (a
+      Chrome of its own a run, on a profile made for it and thrown away, three a site, one player on
+      Medium). Until the first step, in seconds, `main` then this tree: 2.68 and 2.68 for one player
+      on Medium, 2.72 and 2.71 on High, 3.60 and 3.61 for eight on Medium, 3.61 and 3.62 on High;
+      cold 2.80 and 2.82. Both fetch 7,720,868 bytes and decode 14 pictures for one player and 56
+      for eight; both make the same programs before the first step. Each part: the runner's map of
+      lights is 1,336 bytes and one picture more to decode for one player (three for eight, each
+      copy its own), on every tier, since the file is parsed before anything knows of a bloom; it
+      goes up to the card on High alone, with three programs more made before the first step (ready
+      in 2.74 s against 2.71, and 3.68 against 3.62 for eight). Alice at 30,000 is 550,640 bytes
+      more and ready 0.02 s later for one player, 0.10 to 0.13 for eight; the enemies at 15,000 are
+      273,388 bytes more and ready when this tree is; a clip is its 20,604 bytes. Occlusion's copies
+      were kept lossless in scratch (15.7 MB fetched), so their loading says nothing: shrunk as the
+      shipped maps are they would be 136 kB more. **No frame at a first sight is longer**: at 60 a
+      second this tree's longest frames are `main`'s, step for step (the killing cut at 2506, 46.2
+      against 46.7 ms for one player on High and 48.6 against 48.4 for eight; the others are under
+      24 ms on both), and with the cap off the frames the late programs are made on are as long on
+      the lights' copy as on this tree (104 to 218 ms on High in the uncapped Chrome, on both).
+    - **The cut bench on both** (`pnpm bench:cuts`, `main`'s tree and this one in turns, five each,
+      on the mains): a cut of the body is 4.64 to 5.87 ms on average on `main` (4.58 to 5.22 at the
+      median) and 4.64 to 5.05 on this tree (4.18 to 4.71); posing the body is 0.69 to 0.77 ms and
+      0.70 to 0.73, one ray of her beam 0.09 to 0.10 on both, and 30 cuts in a row leave 20,894
+      triangles of the 150,000 `PIECE_BUDGET` allows, on both. The two reports differ in their times
+      alone: no file of the slicer's changed.
+    - **The GPU process's footprint** (macOS's `footprint` on Chrome's GPU process over a full run,
+      its most above what it was before the game; and its graphics memory at its most), `main` then
+      this tree, two runs a site in turns: eight players on High +769 and +777 MB against +772 and
+      +777 (677 and 678 of graphics on both); one player on High +757 and +761 against +756 and +758
+      (669 and 668 against 665 and 669); one player on Medium +509 and +507 against +515 and +517
+      (461 and 461 against 460 and 469); one player on Low +482 and +487 against +487 and +484 (420
+      on both). Eight players on Medium read 474 and 474 MB of graphics on `main` and 481 and 481 on
+      this tree, so that cell was run four rounds more with `main` a second time beside them: `main`
+      482, 471, 474 and 473, this tree 473, 473, 474 and 474, `main` again 473, 474, 473 and 474
+      (the whole footprint +546 to +584, +532 to +573 and +532 to +569). Level: a site's own runs
+      are up to 11 MB apart. The runner's copy with its map of lights on High: +739 and +739 for one
+      player (670 and 678 of graphics) and +782 and +774 for eight (680 and 679); its 1.4 MB is
+      under what two runs differ by.
+    - **No fingerprint moved.** Every run of `main` and of this tree drew phase 7's (they count
+      draws and triangles): `26c18753`, `e1190a6a` and `377225f6` for one player on Low, Medium and
+      High, `e126c662`, `5e16d03c` and `cdfacfed` for eight. A map of lights, occlusion and a clip
+      move none. A model of another triangle count moves all six: with Alice's copy of 30,000 they
+      are `b6be9094`, `e1ef7dcc` and `ac713b00`, and `b0deabe8`, `102c4702` and `cacfbb35` for
+      eight; with the enemies' of 15,000, `a9ef2f14`, `e0f9b73b` and `6d0ad8a6`, and `f7d59830`,
+      `31eb275e` and `dddec22a`. Her new model's are to be recorded when it is in.
+    - **The interface over a glowing body.** It keeps its pixels. The 33 close-ups on High were
+      drawn again with no interface (the benchmark page's `nointerface`), this tree's and the
+      runner's copy's with its lights: the interface covers the same 46,536 pixels on both, none on
+      one and not on the other, and each of them differs between the two by no more than the world
+      behind it does (it is drawn after the passes, and is translucent in places), where the world
+      itself differs in 2,863,975 pixels.
+    - **No rule changed.** The rules' hash is `9f038ea763f44781` and the content's
+      `60b5549e94841334`, as on `main`. `dist/play/server.mjs` is `main`'s byte for byte but for its
+      142 region comments, which name each build's folder (464,150 bytes without them). The first
+      page is 23 files and 1,071,786 bytes on both, every file the same but for the names of chunks
+      inside: 341,807 bytes gzipped against 341,823, the 16 from the names. Behind it the chunk with
+      the characters' loader is 209 bytes larger gzipped (9,069), the game's 63 (45,300), and the
+      whole site's chunks 584 bytes (2,654,709). Every part of `pnpm check` passes (4,604 tests)
+      and `pnpm build` passes; `pnpm assets` passes: `assets/` is 9.23 MB of 12, and the heaviest
+      game's models 214.04 MB of 384. No shipped model, portrait or definition changed, and no
+      command's name: `pnpm asset:add` and `pnpm characters` now make a file's emissive map a mask,
+      which no shipped file has.
+    - **Not verified.** No model came in, so nothing went through `pnpm asset:add` but files made by
+      hand and the copies: what Meshy exports for a suit's lights (an emissive map, or lights in the
+      colour map alone) is not known. What more triangles look like on her head, hands and
+      shoulders: a split adds no shape, and her file as it was before it was shrunk (the
+      repository's history: 28,340 triangles on 84,183 vertices, 5.5 MB) could not stand in, since
+      it faces another way and is shaded flat. Occlusion on a model whose colour map has no shade
+      painted in. The Fit tab's preview, the portrait and the Arena with a lit model: they load it
+      through `loadModel` as the game does, and none was drawn. Her own death with lights, and
+      Moltar's copy as the player's body. The glow at 60 a second: its cost was timed with the cap
+      off and behind the fence. Her copy of 15,000 triangles against the GPU's line: one run. The
+      cause of the pixel that flickers on `main`, and of the first seven pairs' lean on High. The
+      resize in the games made twice was made for one player, not for eight. Firefox, Safari and a
+      phone were not driven; only this M1 Pro was measured.
+    - **Still open, the owner's.** Alice's new model: her pictures and Meshy's file, as
+      `assets/characters/README.md` says a file must be (about 15,000 triangles is what the costs
+      above ask of her, and 18,820 is the most that met every line in a run). Whether a body shot
+      dead keeps its lights lit until it fades (built so). `GLOW.lights` (8), set on strips keyed
+      out of the runner's colour map: to judge on her own lights. Occlusion: to decide on her new
+      model, no bake being built until then. An enemy's triangles: 10,000 as today, or more with a
+      mesh for cutting apart from the one drawn (not built). The plan's own suggestions for this
+      phase and the next, which stay suggestions.
 - **Done when it held**: in a browser, the player's hold was moved with a slider and the header said
   `player.json` (now `characters/player.json`) differed; the runner was watched at a quarter speed
   walking up, winding up and firing, cut in two by the laser, and shot down, its fall stepped

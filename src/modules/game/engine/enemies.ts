@@ -8,11 +8,12 @@ import {
   fitModel,
   loadModel,
 } from '@/modules/game/engine/character';
-import { letFade, showOpacity } from '@/modules/game/engine/fade';
+import { keepFades, letFade, showOpacity } from '@/modules/game/engine/fade';
 import type { Sliceable, SolidPart, SolidSource } from '@/modules/game/engine/fragments';
 import { type Armament, closeHands, createArmament } from '@/modules/game/engine/hold';
 import { asInterface } from '@/modules/game/engine/layers';
 import { createPosedMesh, type PosedMesh } from '@/modules/game/engine/pose';
+import { isLit, lightsOut } from '@/modules/game/engine/suitLights';
 import { createWeaponShapes } from '@/modules/game/engine/weapon';
 import type { AssetStore } from '@/modules/game/infra/assetStore';
 import type { EnemyModels } from '@/modules/game/infra/characterModels';
@@ -96,6 +97,11 @@ interface LoadedModel {
    * while its pieces still lie about.
    */
   wrecks: Map<THREE.Material, THREE.Material>;
+  /**
+   * How to let go of what keeps the programs of a model lit by its suit's lights, which are its
+   * own (`keepFades`); `null` for a model drawn with what every body is.
+   */
+  letGo: (() => void) | null;
 }
 
 /** A model drawn as one enemy. */
@@ -181,6 +187,11 @@ export interface CreateEnemyViewParams {
    * weapon's): whoever draws the pieces makes ready for them (`FragmentView.expect`).
    */
   onSolid?: (parts: readonly SolidPart[]) => void;
+  /**
+   * Whether a suit's lights are drawn for a bloom to spread (`Drawer.glows`,
+   * `engine/suitLights.ts`). Not unless told: they are then paint.
+   */
+  glows?: boolean;
 }
 
 /**
@@ -194,7 +205,15 @@ export interface CreateEnemyViewParams {
  */
 export function createEnemyView(
   scene: THREE.Scene,
-  { definitions, weapons, models = {}, weaponModels = {}, store, onSolid }: CreateEnemyViewParams,
+  {
+    definitions,
+    weapons,
+    models = {},
+    weaponModels = {},
+    store,
+    onSolid,
+    glows = false,
+  }: CreateEnemyViewParams,
 ): EnemyView {
   const byId = new Map(definitions.map((definition) => [definition.id, definition]));
   /** Each type's weapon, as it carries it. */
@@ -290,7 +309,7 @@ export function createEnemyView(
     }
     const { clips } = defOf(type);
 
-    loadModel(model, { store })
+    loadModel(model, { store, glows })
       .then((gltf) => {
         if (disposed) {
           disposeObject(gltf.scene);
@@ -308,11 +327,14 @@ export function createEnemyView(
               const wreck = material.clone();
               wreck.transparent = false;
               wreck.opacity = 1;
+              // A body cut apart is dead: its pieces are drawn with its suit's lights out.
+              lightsOut(wreck);
               wrecks.set(material, wreck);
             }
           }
         });
-        loaded.set(type, { fitted, wrecks });
+        const letGo = isLit(fitted.body) ? keepFades({ body: fitted.body, scene }) : null;
+        loaded.set(type, { fitted, wrecks, letGo });
 
         // Every robot of this type drawn so far makes way for the model.
         for (const [id, mesh] of meshes) {
@@ -750,6 +772,7 @@ export function createEnemyView(
       shapes.dispose();
 
       for (const model of loaded.values()) {
+        model.letGo?.();
         disposeObject(model.fitted.scene);
         for (const wreck of model.wrecks.values()) {
           wreck.dispose();

@@ -40,6 +40,10 @@ export interface PlayerViewParams {
   store: AssetStore;
   /** The camera behind her: placed each frame, once she is. */
   follow: FollowCamera;
+  /**
+   * Whether her suit's lights are drawn for a bloom to spread (`Drawer.glows`). Not unless told.
+   */
+  glows?: boolean;
 }
 
 /** Where she is drawn between two steps. */
@@ -74,7 +78,7 @@ export interface PlayerView extends FrameView {
  */
 export function createPlayerView(
   scene: THREE.Scene,
-  { setup, state, model, weaponModels, store, follow }: PlayerViewParams,
+  { setup, state, model, weaponModels, store, follow, glows = false }: PlayerViewParams,
 ): PlayerView {
   /** How she holds `carried`, and with which model: what her view draws it with. */
   const lookOf = ({ hold, design, weapon }: CarriedWeapon): WeaponLook => ({
@@ -90,6 +94,7 @@ export function createPlayerView(
       ...lookOf(first),
       carriedModels: setup.carried.map(({ weapon }) => weaponModels[weapon.id] ?? null),
       clips: setup.character.clips,
+      glows,
     },
     store,
   );

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { drawsLight } from '@/modules/game/engine/rendererKind';
-import { holdLooks } from '@/modules/game/engine/standIn';
+import { holdLooks, keepLooks } from '@/modules/game/engine/standIn';
 
 /**
  * Bodies that fade: a character, an enemy, a drone, and the weapon each carries. One is drawn as
@@ -107,8 +107,10 @@ const held = new WeakMap<THREE.Object3D, Set<THREE.Material>>();
 /** `material`, copied, as a body is drawn solid (`solid`) or as it fades. */
 function standInFor(material: THREE.Material, solid: boolean): THREE.Material {
   const copy = material.clone();
+  // One not made to fade yet (a model's own, its copies are) is glass if it came see-through.
+  const glass = material.userData.fades === true ? isGlass(material) : material.transparent;
   // As `showOpacity` leaves one: glass is see-through even when it is all there.
-  copy.transparent = !solid || isGlass(material);
+  copy.transparent = !solid || glass;
   copy.depthWrite = solid;
   copy.opacity = solid ? 1 : 0;
 
@@ -175,6 +177,49 @@ export function holdFades(mesh: THREE.Object3D): boolean {
   });
 
   return true;
+}
+
+export interface KeepFadesParams {
+  /** A model's body, as its copies are made from it (`cloneBody`): in no scene itself. */
+  body: THREE.Object3D;
+  /** The scene its copies are drawn in. */
+  scene: THREE.Object3D;
+}
+
+/**
+ * Have what the copies of `body` are drawn with made as the model comes in, solid and fading, and
+ * kept until told (the function returned), on today's renderer.
+ *
+ * three.js lets go of a program with the last material drawn with it. Nearly every body is drawn
+ * with the same few, so there is always one to keep them. A model whose material is like no
+ * other's (a suit with lights, where they glow: `engine/suitLights.ts`) is drawn with three of
+ * its own, which went with the last enemy of its type and were made again in the middle of the
+ * fight, as the next came in. So each of its meshes is given two stand-ins (`engine/standIn.ts`),
+ * one drawn solid and one see-through, once, out of sight: they are there from the level's first
+ * frame, whenever its first enemy comes in, to the game's end.
+ */
+export function keepFades({ body, scene }: KeepFadesParams): () => void {
+  const kept: (() => void)[] = [];
+  body.traverse((object) => {
+    if (object instanceof THREE.Mesh) {
+      const materials: THREE.Material[] = [object.material].flat();
+      kept.push(
+        keepLooks({
+          mesh: object,
+          scene,
+          looks: [true, false].map((solid) =>
+            materials.map((material) => standInFor(material, solid)),
+          ),
+        }),
+      );
+    }
+  });
+
+  return () => {
+    for (const letGo of kept.splice(0)) {
+      letGo();
+    }
+  };
 }
 
 /**

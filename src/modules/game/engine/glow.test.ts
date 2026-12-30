@@ -11,6 +11,7 @@ describe('glowOf', () => {
   it('draws a beam and a drone’s eye past the screen’s white where a bloom spreads light', () => {
     expect(glowOf('beam', true)).toBe(GLOW.beam);
     expect(glowOf('eye', true)).toBe(GLOW.eye);
+    expect(glowOf('lights', true)).toBe(GLOW.lights);
     for (const gain of Object.values(GLOW)) {
       expect(gain).toBeGreaterThan(1);
     }

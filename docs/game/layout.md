@@ -564,7 +564,11 @@ src/modules/game/
                    #   that draws it), asInterface (objects put on it, their children too),
                    #   expectInterface (what joined a scene since last asked: FreshInterface)
     glow.ts        # how much brighter what glows is drawn where its light is spread: GLOW (a
-                   #   beam, a drone's eye), glowOf (1 with no bloom)
+                   #   beam, a drone's eye, a suit's lights), glowOf (1 with no bloom)
+    suitLights.ts  # a suit's lights: lightSuit (the mask a model's file names as its emissive
+                   #   map taken off the material, so the flashes keep the whole body, and lit
+                   #   through the paint as a light map where a bloom is), isLit (a body drawn
+                   #   with programs of its own for it), lightsOut (a cut body's pieces)
     nodeDrawer.ts  # nodeDrawer(backend): three.js's WebGPURenderer, on WebGPU or on its own
                    #   WebGL 2, as a Drawer; the only file that imports it, in a chunk of its
                    #   own (infra/loadDrawer.ts). It starts after it is made (init), tells of a
@@ -572,7 +576,9 @@ src/modules/game/
                    #   passes on WebGPU (createPassTimer), and gives what comes into a scene
                    #   hidden a stand-in (ahead)
     standIn.ts     # stand-ins, for the new renderer: holdLooks (a copy of a mesh drawn once,
-                   #   out of sight, which holds what its materials are drawn with), isStandIn
+                   #   out of sight, which holds what its materials are drawn with), isStandIn;
+                   #   keepLooks (the same for a mesh in no scene, kept until let go of: what
+                   #   today's renderer needs for a body with programs of its own)
     rendererKind.ts # drawsLight: which of the two renderers is drawing, as a hook or a build of
                    #   nodes is handed it (it imports nothing)
     look.ts        # the picture's look in three.js: SKY (the colours of the sky and the ground,
@@ -598,7 +604,9 @@ src/modules/game/
                    #   as it comes in, then solid), showOpacity (a material at an opacity: solid
                    #   and in the opaque pass at 1, see-through below), holdFades (on the new
                    #   renderer: two stand-ins a mesh, one solid and one see-through, and its
-                   #   shadow drawn as solid)
+                   #   shadow drawn as solid), keepFades (on today's: the same two for a
+                   #   model whose programs are its own, a suit's lights lit, kept from its
+                   #   load to the game's end)
     textures.ts    # sharpenTextures: anisotropic filtering (ANISOTROPY) on every texture of a
                    #   loaded model
     sharedMaps.ts  # shareMaps: a file's maps on the card once a game, however many copies of
@@ -817,14 +825,15 @@ src/modules/game/
                    #   the budgets' test and `pnpm assets`, never the bundle); inspectModel (what
                    #   is in a .glb, for the checks); the manifest (refreshManifest,
                    #   manifestProblems)
-    assetShrink.ts # shrinkModel: prune, weld, quantize, WebP textures (Node only)
+    assetShrink.ts # shrinkModel: prune, weld, quantize, WebP textures, a suit's lights made
+                   #   a grey mask of LIGHTS.side px at most (Node only)
     assetIntake.ts # intakeDefinitions: what `pnpm asset:add` writes into content/ (pure)
     assetManifest.ts # MANIFEST: assets/manifest.json, parsed (assetManifest.schema.ts: its zod
                    #   schema, on its own so a script can import the types)
     assetStore.ts  # createAssetStore: each file fetched once, held while used, with progress
-    testModel.ts   # testModel, testProp, testWeapon (a rifle of boxes lying as Meshy's do;
-                   #   shippedTestWeapon, laid and shrunk): small .glb files made by hand, for the
-                   #   asset tests
+    testModel.ts   # testModel, testProp (with a map of lights when asked: TEST_LIGHT),
+                   #   testWeapon (a rifle of boxes lying as Meshy's do; shippedTestWeapon, laid
+                   #   and shrunk): small .glb files made by hand, for the asset tests
   hooks/        # React Query: gameKeys; useGameRuns + useRunOwner (each game's run: see Runs);
                 #   useLeaderboard (the board, as the signed-in player sees it); useEmptying
                 #   (whether a charge's mark went down: it eases only then); useQualityTier

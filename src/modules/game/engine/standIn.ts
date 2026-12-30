@@ -9,9 +9,11 @@ import * as THREE from 'three';
  * side and layout of the vertices), counts each by what is drawn with it, and lets go of it with
  * the last. A stand-in is one more thing drawn with it, with materials of its own (copies), so it
  * stays when the mesh goes: the next of its kind (the flash of the weapon she takes out next, the
- * next enemy to come in) finds everything made. Today's renderer needs none: a program of its
- * knows nothing of blending or of depth, so the few it has are shared by nearly everything, and
- * made as the level comes in.
+ * next enemy to come in) finds everything made. Today's renderer needs nearly none: a program of
+ * its knows nothing of blending or of depth, so the few it has are shared by nearly everything,
+ * and made as the level comes in. It lets go of a program with the last material drawn with it
+ * all the same, so a body whose material is like no other's is given stand-ins there too
+ * (`keepFades`, `engine/fade.ts`).
  */
 
 /** How far under the world a stand-in is drawn, in metres: in no view. */
@@ -125,4 +127,37 @@ export function holdLooks({ mesh, looks, castShadow = false }: HoldLooksParams) 
   for (const material of own) {
     material.addEventListener('dispose', gone);
   }
+}
+
+export interface KeepLooksParams {
+  /** What is drawn later with nothing made: in `scene` or in none (a model its copies are made from). */
+  mesh: Drawable;
+  /** The scene it, or its copies, are drawn in. */
+  scene: THREE.Object3D;
+  /**
+   * Each way it is drawn that is to be kept: copies of its materials in that state, one for
+   * one. They are the stand-ins' own from here on, and disposed of with them.
+   */
+  looks: readonly THREE.Material[][];
+}
+
+/**
+ * Give `scene` a stand-in of `mesh` for each of `looks`, kept until whoever asked lets go of them
+ * (the function returned): what `holdLooks` cannot hold, the looks of a mesh that is in no scene,
+ * kept however many drawn like it come and go.
+ */
+export function keepLooks({ mesh, scene, looks }: KeepLooksParams): () => void {
+  const several = Array.isArray(mesh.material);
+  const made = looks.map((copies) =>
+    addStandIn({ mesh, scene, materials: several ? copies : copies[0], castShadow: false }),
+  );
+
+  return () => {
+    for (const standIn of made.splice(0)) {
+      standIn.removeFromParent();
+      for (const copy of [standIn.material].flat()) {
+        copy.dispose();
+      }
+    }
+  };
 }

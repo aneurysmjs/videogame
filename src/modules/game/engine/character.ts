@@ -12,6 +12,7 @@ import {
 } from '@/modules/game/engine/hold';
 import { shadowDepthFor } from '@/modules/game/engine/shadowDepth';
 import { shareMaps } from '@/modules/game/engine/sharedMaps';
+import { lightSuit } from '@/modules/game/engine/suitLights';
 import { sharpenTextures } from '@/modules/game/engine/textures';
 import { createWeaponShapes } from '@/modules/game/engine/weapon';
 import type { AssetStore } from '@/modules/game/infra/assetStore';
@@ -306,6 +307,11 @@ export interface PlayerLook extends WeaponLook {
    * the first time she takes one up it is drawn with its model at once. Her first's alone without.
    */
   carriedModels?: readonly (string | null)[];
+  /**
+   * Whether her suit's lights are drawn brighter than the screen's white, for a bloom to spread
+   * (`Drawer.glows`, `engine/suitLights.ts`). Not unless told: they are then paint.
+   */
+  glows?: boolean;
 }
 
 /**
@@ -317,7 +323,7 @@ export interface PlayerLook extends WeaponLook {
  */
 export function createCharacterView(
   playerModel: CharacterModel | null,
-  { clips, carriedModels = [], ...first }: PlayerLook,
+  { clips, carriedModels = [], glows = false, ...first }: PlayerLook,
   store: AssetStore,
 ): CharacterView {
   /** The weapon in her hands: the first, until she takes up another (`wield`). */
@@ -370,7 +376,7 @@ export function createCharacterView(
   let release = () => {};
 
   if (playerModel !== null) {
-    loadModel(playerModel, { store })
+    loadModel(playerModel, { store, glows })
       .then((gltf) => {
         if (disposed) {
           disposeObject(gltf.scene);
@@ -493,6 +499,11 @@ export interface LoadModelParams {
   /** Where the files' bytes come from: fetched once, however many load them. */
   store: AssetStore;
   everything?: boolean;
+  /**
+   * Whether a suit's lights are lit for a bloom to spread (`lightSuit`, `engine/suitLights.ts`).
+   * Not unless told: they are then paint, and their mask is never on the graphics card.
+   */
+  glows?: boolean;
 }
 
 /**
@@ -503,11 +514,12 @@ export interface LoadModelParams {
  *
  * The bytes come from `store`, held until `release()`; each call parses its own copy, since the
  * game changes its model (fitted, its hands closed) and the preview shows it as it is. Its maps
- * alone are every copy's (`shareMaps`).
+ * alone are every copy's (`shareMaps`). The mask of a suit's lights is taken off its material,
+ * and lit only where `glows` says (`lightSuit`).
  */
 export async function loadModel(
   { url, animations }: CharacterModel,
-  { store, everything = false }: LoadModelParams,
+  { store, everything = false, glows = false }: LoadModelParams,
 ): Promise<LoadedFiles> {
   const loader = new GLTFLoader();
   const held: string[] = [];
@@ -541,6 +553,8 @@ export async function loadModel(
     sharpenTextures(model.scene);
     // Its maps are the file's, on the card once however many copies are parsed.
     shareMaps(model, files.get(url) as ArrayBuffer);
+    // A suit's lights: off the emissive colour, which is the flashes', and lit where a bloom is.
+    lightSuit(model.scene, glows);
 
     return {
       scene: model.scene,

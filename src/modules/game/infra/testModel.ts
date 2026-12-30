@@ -125,10 +125,22 @@ export async function testModel({
 export interface TestPropParams {
   /** Its texture's side, in pixels: a PNG, one colour; 0 for none. */
   textureSide?: number;
+  /**
+   * Its emissive map's side, in pixels: a PNG, black with an orange band across its top quarter
+   * (`TEST_LIGHT`), as a suit's lights are drawn; 0, or left out, for none. `'colour'` names
+   * its colour map as its emissive map too, as some exports do.
+   */
+  lights?: number | 'colour';
 }
 
+/** The colour of the test prop's lights: its brightest part is its red. */
+export const TEST_LIGHT = { r: 240, g: 120, b: 30 } as const;
+
 /** A prop: a box a metre wide, half as deep and two high, standing on the floor, textured. */
-export async function testProp({ textureSide = 64 }: TestPropParams = {}): Promise<Uint8Array> {
+export async function testProp({
+  textureSide = 64,
+  lights = 0,
+}: TestPropParams = {}): Promise<Uint8Array> {
   const document = new Document();
   const buffer = document.createBuffer();
   const [x, y, z] = [0.5, 2, 0.25];
@@ -162,6 +174,26 @@ export async function testProp({ textureSide = 64 }: TestPropParams = {}): Promi
     material.setBaseColorTexture(
       document.createTexture('Crate').setImage(new Uint8Array(image)).setMimeType('image/png'),
     );
+  }
+  if (lights === 'colour') {
+    material.setEmissiveTexture(material.getBaseColorTexture()).setEmissiveFactor([1, 1, 1]);
+  } else if (lights > 0) {
+    const band = await sharp({
+      create: { width: lights, height: lights / 4, channels: 3, background: TEST_LIGHT },
+    })
+      .png()
+      .toBuffer();
+    const image = await sharp({
+      create: { width: lights, height: lights, channels: 3, background: '#000000' },
+    })
+      .composite([{ input: band, top: 0, left: 0 }])
+      .png()
+      .toBuffer();
+    material
+      .setEmissiveTexture(
+        document.createTexture('Lights').setImage(new Uint8Array(image)).setMimeType('image/png'),
+      )
+      .setEmissiveFactor([1, 1, 1]);
   }
   const primitive = document
     .createPrimitive()
