@@ -523,11 +523,12 @@ all of the build's JS from 2,334.2 KB to 2,337.6 KB (57 files to 58). On the fir
 - the stylesheet, by 661 bytes (the showcase's and the cards' classes: its radial light, its fade,
   the column and the row).
 
-**The pictures** are files of their own, 16,190 bytes (Alice's) and 21,696 (Moltar's), 37.9 KB
-together (a WebP is not gzipped again), in `dist/client/assets/` with a hash in their names. The
-shell names neither: no preload. They are fetched when the screen shows, once a player is signed in,
-not on the landing page; each is fetched once, for his card and the showcase both, and the browser
-keeps them after that. The first take (head and shoulders, 256 px) was 13.4 KB together.
+**The pictures** are files of their own, 16,190 bytes (Alice's; 14,994 since her model of
+2026-12-30) and 21,696 (Moltar's; 21,090 since), 37.9 KB together then (a WebP is not gzipped
+again), in `dist/client/assets/` with a hash in their names. The shell names neither: no preload.
+They are fetched when the screen shows, once a player is signed in, not on the landing page; each is
+fetched once, for his card and the showcase both, and the browser keeps them after that. The first
+take (head and shoulders, 256 px) was 13.4 KB together.
 
 **The workbench, apart** (an admin's chunks, never a player's): its chunk grew by 1,258 bytes
 (29,064 to 30,322: the Portrait button's result, `usePortraitShot`, `savePortrait`,
@@ -720,9 +721,11 @@ beside Target in front for Alice and for Moltar, none for the soldier. Each pres
 and its size (Alice 16.2 KB, Moltar 21.7 KB) and "Saved to
 src/modules/game/assets/portraits/player.webp." (and `moltar.webp`), written through the dev route;
 the page did not reload, and its own list of `PORTRAITS` gained the file. Taken again after walking
-with the weapon ready (Alice) and running (Moltar), each was the same bytes. These two are the
-shipped files. Before them, eight takes compared his weapon lowered or ready, the camera on his left
-or his right: lowered, from his right, showed the weapon clearest across the body of both.
+with the weapon ready (Alice) and running (Moltar), each was the same bytes. These two were the
+shipped files until Alice's new model (2026-12-30). Both were taken again then with the Fit tab's
+own code in a scratch page, in the look phase 1 made: hers 14,994 bytes, the same twice, his 21,090.
+Before the first two, eight takes compared his weapon lowered or ready, the camera on his left or
+his right: lowered, from his right, showed the weapon clearest across the body of both.
 
 At `/`, at 1280 × 900 light, at 390 × 844 with touch and in Russian in the dark theme: Alice shown
 large with her name over her and her numbers beside her (under her on the phone), the two cards in a

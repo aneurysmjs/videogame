@@ -110,7 +110,11 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     `Walk_Backward_While_Shooting_inplace` were fitted so from the model before, and her
     death from the first model's `Dead`. Without the new options the script writes what it
     always did, to the byte. How: `assets/characters/README.md`'s "An animation from another
-    file".
+    file". Her strides were set to the new legs after it: 1.5 and 3 where they were 1.4 and
+    2.8, since Meshy's walk and run carry the new model about 6% farther a loop (1.49 and 2.97
+    measured; the sliders step by 0.1). Her walk backward's would be 1.24, so it stays 1.2.
+    That, unlike the model, is content: it moved the content's hash and every level's version,
+    so every level's bests start again (the owner's choice, 2026-12-30).
   - **Fitted on load** (`fitModel`): scaled to `CharacterTuning.height`, feet on the floor,
     centred over the collider, whatever units it came in; its meshes made ready to fade
     (`letFade`, below); skinned meshes never frustum-culled. The model only looks the part: the

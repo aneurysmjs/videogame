@@ -76,9 +76,10 @@ editor.
   clip, the weapon he carries lowered whatever "In her hands" shows. It poses him with an animator
   and an armament of its own, which settle at once, so what the preview was doing changes nothing:
   taken twice, it is the same bytes. Encoded by the canvas (`toBlob('image/webp', 0.85)`): Alice's
-  is 16.2 KB, Moltar's 21.7 KB, under `BUDGETS.portrait` (32 KB; at 0.9 they were 20.2 and 26.7, at
-  0.8 13.9 and 18.3). A browser that makes no WebP (Safari gives a PNG) is refused, and the tab says
-  so. The tab shows the picture and its size in KB as it is taken, then what became of it.
+  is 15.0 KB (16.2 with her first model), Moltar's 21.1 KB (21.7 in the look before phase 1), under
+  `BUDGETS.portrait` (32 KB; at 0.9 they were 20.2 and 26.7, at 0.8 13.9 and 18.3). A browser that
+  makes no WebP (Safari gives a PNG) is refused, and the tab says so. The tab shows the picture and
+  its size in KB as it is taken, then what became of it.
   - **The framing** (`portraitView`, `lib/portrait.ts`, pure and tested): one for every character,
     worked out from his drawn height (`look.height`) alone, so a shorter one is framed the same from
     nearer: from just under his feet (-0.03 of his height) to just over his head (1.05), two wide to
