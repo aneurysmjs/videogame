@@ -86,8 +86,8 @@ export const BUDGETS: Budgets = {
   // fourth map of their side (a glow) does not fit: it is taken on purpose, here. What fits is
   // the mask of a suit's lights the intake makes (`LIGHTS`, `infra/assetShrink.ts`): 512 px,
   // 1.4 MB, which leaves a character's mesh 1.49 MB: an enemy's 15,000 triangles on any
-  // vertices it has, her 30,000 on 27,355 vertices at most. The largest today are 67.6 MB (a
-  // character) and 17.0 MB (the Iron Reaper).
+  // vertices it has, her 30,000 on 27,355 vertices at most. The largest today are 67.9 MB (Alice)
+  // and 17.0 MB (the Iron Reaper).
   video: { player: 70 * MB, enemy: 70 * MB, prop: 18 * MB, weapon: 18 * MB },
   // The heaviest game today holds 214 MB of models (the yard as Alice: her model, the two its
   // enemies are drawn with, and the wall). 384 MB leaves room for the floor's and the blocks'

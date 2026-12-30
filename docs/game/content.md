@@ -294,7 +294,7 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     `engine/census.ts`): video memory beside the download.
     - **A file's cost on the card is worked out from the file** (`modelVideoBytes`): each
       map's pixels with its mipmaps at 4 bytes (a map of 2,048 px is 22.4 MB, one of 1,024 px
-      5.6 MB) and its mesh at 48 bytes a vertex. A character is 67.6 MB (three maps of
+      5.6 MB) and its mesh at 48 bytes a vertex. A character is 67.6 to 67.9 MB (three maps of
       2,048 px), the wall 11.2 MB, the Iron Reaper 17.0 MB. `BUDGETS.video` holds each kind
       to a line (a character 70 MB; a prop, a weapon and a surface 18 MB) and `BUDGETS.game`
       the models of the heaviest game to 384 MB (the yard as Alice: 214 MB, three characters

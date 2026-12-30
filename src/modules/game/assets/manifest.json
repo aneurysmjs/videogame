@@ -189,7 +189,7 @@
   },
   "characters/player/animations/death.glb": {
     "kind": "clip",
-    "bytes": 45824,
+    "bytes": 54984,
     "triangles": 0,
     "textureSide": 0,
     "clips": ["death"],
@@ -199,8 +199,8 @@
   },
   "characters/player/model.glb": {
     "kind": "player",
-    "bytes": 2052080,
-    "triangles": 10000,
+    "bytes": 2118416,
+    "triangles": 18000,
     "textureSide": 2048,
     "clips": [
       "Running",
@@ -208,15 +208,14 @@
       "Idle_11",
       "Regular_Jump",
       "Run_and_Shoot",
-      "Walk_Backward_While_Shooting_inplace",
-      "Walking_Woman"
+      "Walk_Backward_While_Shooting_inplace"
     ],
-    "source": "Meshy.ai: rigged and animated in Meshy, downloaded with its animations (\"All Added\")",
+    "source": "Meshy.ai: rigged in Meshy with Walking and Running (\"All Added\"); Idle_11, Regular_Jump, Run_and_Shoot and Walk_Backward_While_Shooting_inplace fitted from the earlier model (5f1ca82) by scripts/take-animation.mts",
     "licence": null,
     "inspection": {
-      "bytes": 2052080,
-      "triangles": 10000,
-      "vertices": 9435,
+      "bytes": 2118416,
+      "triangles": 18000,
+      "vertices": 13916,
       "openEdges": 0,
       "quantized": false,
       "textureSides": [2048, 2048, 2048],
@@ -229,16 +228,44 @@
         "mixamorig:Spine2",
         "mixamorig:Neck",
         "mixamorig:Head",
-        "mixamorig:HeadTop_End",
-        "headfront",
         "mixamorig:LeftShoulder",
         "mixamorig:LeftArm",
         "mixamorig:LeftForeArm",
         "mixamorig:LeftHand",
+        "mixamorig:LeftHandMiddle1",
+        "mixamorig:LeftHandMiddle2",
+        "mixamorig:LeftHandMiddle3",
+        "mixamorig:LeftHandRing1",
+        "mixamorig:LeftHandRing2",
+        "mixamorig:LeftHandRing3",
+        "mixamorig:LeftHandIndex1",
+        "mixamorig:LeftHandIndex2",
+        "mixamorig:LeftHandIndex3",
+        "mixamorig:LeftHandPinky1",
+        "mixamorig:LeftHandPinky2",
+        "mixamorig:LeftHandPinky3",
+        "mixamorig:LeftHandThumb1",
+        "mixamorig:LeftHandThumb2",
+        "mixamorig:LeftHandThumb3",
         "mixamorig:RightShoulder",
         "mixamorig:RightArm",
         "mixamorig:RightForeArm",
         "mixamorig:RightHand",
+        "mixamorig:RightHandMiddle1",
+        "mixamorig:RightHandMiddle2",
+        "mixamorig:RightHandMiddle3",
+        "mixamorig:RightHandRing1",
+        "mixamorig:RightHandRing2",
+        "mixamorig:RightHandRing3",
+        "mixamorig:RightHandIndex1",
+        "mixamorig:RightHandIndex2",
+        "mixamorig:RightHandIndex3",
+        "mixamorig:RightHandPinky1",
+        "mixamorig:RightHandPinky2",
+        "mixamorig:RightHandPinky3",
+        "mixamorig:RightHandThumb1",
+        "mixamorig:RightHandThumb2",
+        "mixamorig:RightHandThumb3",
         "mixamorig:LeftUpLeg",
         "mixamorig:LeftLeg",
         "mixamorig:LeftFoot",
@@ -252,37 +279,32 @@
         {
           "name": "Running",
           "duration": 0.633333325386,
-          "travel": 2.51895568228e-8
+          "travel": 3.20274299446e-8
         },
         {
           "name": "Walking",
           "duration": 1.03333330154,
-          "travel": 1.7151556183e-8
+          "travel": 1.78107892425e-8
         },
         {
           "name": "Idle_11",
           "duration": 1.86666703224,
-          "travel": 0.000414610549175
+          "travel": 0.000414610573773
         },
         {
           "name": "Regular_Jump",
           "duration": 1.86666703224,
-          "travel": 0.000504324327475
+          "travel": 0.000504325415539
         },
         {
           "name": "Run_and_Shoot",
           "duration": 0.666666984558,
-          "travel": 1.44588307578
+          "travel": 1.44588308786
         },
         {
           "name": "Walk_Backward_While_Shooting_inplace",
           "duration": 1.2666670084,
-          "travel": 0.00520909495165
-        },
-        {
-          "name": "Walking_Woman",
-          "duration": 0.966666996479,
-          "travel": 3.11860128935e-8
+          "travel": 0.00520909457153
         }
       ],
       "unusedBytes": 0

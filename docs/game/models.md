@@ -97,6 +97,20 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     name) is put back where it was, the leg bent to reach. `player/animations/death.glb` is the
     earlier player model's `Dead`, made that way (that model is at
     `07f95f2:src/modules/game/assets/characters/player.glb`).
+  - **A model that rests in another pose is fitted as Meshy fitted a clip both have**
+    (`--like Walking,Running`). Alice's model of 2026-12-30 (18,000 triangles, 52 bones with
+    her fingers) came from Meshy with `Walking` and `Running` only, resting her arms down in an
+    A where the model before rested them out in a T. Fitted as above, her hands came out 37 to
+    41 cm from where Meshy puts them. With `--like`, each bone's turn is the old one's times a
+    turn learnt from the clips both files have; `--own-stride` leaves a moving clip's feet
+    where the new legs take them, `--fingers` holds the bones the clip does not move as they
+    are in the model's own clips, and `--into` writes the clip into the download, so
+    `pnpm asset:add` brings it in with today's clips under today's names and her definition,
+    and both hashes, stay as they were. Her `Idle_11`, `Regular_Jump`, `Run_and_Shoot` and
+    `Walk_Backward_While_Shooting_inplace` were fitted so from the model before, and her
+    death from the first model's `Dead`. Without the new options the script writes what it
+    always did, to the byte. How: `assets/characters/README.md`'s "An animation from another
+    file".
   - **Fitted on load** (`fitModel`): scaled to `CharacterTuning.height`, feet on the floor,
     centred over the collider, whatever units it came in; its meshes made ready to fade
     (`letFade`, below); skinned meshes never frustum-culled. The model only looks the part: the
@@ -118,7 +132,7 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   - **What a model costs on the card has a budget** (`modelVideoBytes`, `lib/videoMemory.ts`;
     `BUDGETS.video`, `BUDGETS.game`): its maps with their mipmaps at 4 bytes a pixel and its
     mesh at 48 bytes a vertex, read from the manifest's `inspection`, so the checks run in
-    the browser too. A character may take 70 MB (each takes 67.6: three maps of 2,048 px), a
+    the browser too. A character may take 70 MB (each takes 67.6 to 67.9: three maps of 2,048 px), a
     prop, a weapon and a surface 18 MB, and the models of one game 384 MB together
     (`gameCosts`, `lib/gameModels.ts`: the heaviest level and character, each file once; the
     yard as Alice is 214 MB). `checkModel` makes a file over its line an error, at the intake

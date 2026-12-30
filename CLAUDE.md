@@ -473,10 +473,10 @@ There is no shadcn `form` component in this style. Use the **`field`** primitive
   report with every file's cost. A file over budget is shrunk (`pnpm characters`), or the budget
   is changed on purpose, in that file. A model may be 3.5 MB (the largest, shrunk and
   quantized, is 2.88 MB); a prop or a weapon 0.5 MB, 5,000 triangles and a 1,024 px texture;
-  a character's portrait (`portraits/<id>.webp`) 32 KB; `assets/` is 9.23 MB of 12.
+  a character's portrait (`portraits/<id>.webp`) 32 KB; `assets/` is 9.31 MB of 12.
   **Video memory has budgets beside the download's** (`BUDGETS.video`, `BUDGETS.game`,
   worked out from each file by `modelVideoBytes`, `lib/videoMemory.ts`): a character may take
-  70 MB on the graphics card (each takes 67.6: three maps of 2,048 px with their mipmaps; the
+  70 MB on the graphics card (each takes 67.6 to 67.9: three maps of 2,048 px with their mipmaps; the
   mask of a suit's lights, 512 px and 1.4 MB, fits beside them, a fourth map of 2,048 px does
   not), a prop, a weapon and a surface 18 MB, and the models of the heaviest game 384 MB (214
   today).

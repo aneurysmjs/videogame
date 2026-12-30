@@ -93,8 +93,10 @@ one that is under them. Shrinking makes a map smaller, never the mesh, and never
 - **Keep the clips' names.** A definition's `clips` are content: the game server and every
   page agree on them by a hash. A new model with the same clips under the same names changes
   no definition. Today's are, for Alice: `Idle_11`, `Walking`, `Running`, `Regular_Jump`,
-  `Run_and_Shoot`, `Walk_Backward_While_Shooting_inplace` (her death is
-  `player/animations/death.glb`, fitted to a new rig with `scripts/take-animation.mts`); for
+  `Run_and_Shoot`, `Walk_Backward_While_Shooting_inplace` (her model of 2026-12-30 came from
+  Meshy with `Walking` and `Running`; the other four were fitted into it from the model before
+  with `scripts/take-animation.mts --into`, and her death, `player/animations/death.glb`, is the
+  first model's `Dead`, fitted the same way: see "An animation from another file"); for
   Moltar: `Idle`, `Walking`, `Running`, `Regular_Jump`, `Fall_Dead_from_Abdominal_Injury`,
   `Run_and_Shoot`; for the runner: `Idle_7`, `Walking`, `Running`, `Walk_Backward`,
   `Regular_Jump`, `Dead`. A clip added besides can change what the intake guesses: say which
@@ -350,6 +352,36 @@ the hips travel as far; and each foot is put back exactly where it was, the leg 
 
 It is for another export of **the same character**: both files must name their bones alike and
 be about the same size. Feet are found by name (`…Foot`, under two leg bones).
+
+**A model that rests in another pose needs `--like`.** Alice's model of 2026-12-30 rests with
+her arms down in an A, where the one before rested them out in a T: her forearms point 52°
+away. Fitted as above, every bone keeps that difference through the clip, and her hands came
+out 37 to 41 cm from where Meshy puts them, folded into her body. When both files have a clip
+of the same motion (Meshy's `Walking` and `Running` are in every "All Added" download), the
+script learns from it how Meshy fitted each bone, and fits the clip the same way:
+
+```sh
+node scripts/take-animation.mts old.glb Idle_11 --into ~/Downloads/alice.glb --like Walking,Running --fingers Walking,Running
+node scripts/take-animation.mts old.glb Run_and_Shoot --into ~/Downloads/alice.glb --like Walking,Running --fingers Walking,Running --own-stride
+```
+
+- `--into <model.glb>` adds the clip to that file under its own name, the rest of the file
+  kept, so `pnpm asset:add` brings the model in with every clip and the definition's `clips`
+  still name them: no content changes, and no server redeploy.
+- `--like <clips>`: each bone's turn is the old one's times a turn learnt from those clips.
+  Meshy fits a clip so: learnt from its walk alone, the turn holds over the walk's frames to
+  within 1° for every bone above the hips. Learnt from the walk and the run together, the
+  spine, the head and the hands stay within 0.1°, the arms within 6°, the shoulders 14° (Meshy
+  turns them differently in the two) and the legs up to 32° (Meshy bends them to reach). Fitted
+  from the walk alone, today's run came out exact on the spine, the neck and the hands against
+  Meshy's own run, and within 2.5 to 4.5° on the arms on average (7.5° at most).
+- `--own-stride`: the feet are not put back where they were. For a clip that moves: the legs
+  turn as learnt, so the stride takes the new legs' length, as Meshy's own clips do (without it
+  the run came out 20% short).
+- `--fingers <clips>`: the bones the clip does not move (fingers, where the old skeleton had
+  none) are held as they are on average in those clips of the model, not stiff and open.
+- Without `--like`, the script warns when the two rest in other poses (a bone 15° apart or
+  more). Without any of these, it writes what it always did, to the byte.
 
 The player's earlier model (84k vertices, 14 clips) is in the repository's history. To take
 another of its clips (`Hit_Reaction`, `Fall_Dead_from_Abdominal_Injury`, `Gentlemans_Bow`,
