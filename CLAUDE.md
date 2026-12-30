@@ -264,6 +264,16 @@ Every file of `src/modules/game/` and `src/modules/studio/`, and what it holds:
   (`pickLights`, `lib/lightPool.ts`). The sun's shadows are one map of the whole level
   (`engine/world.ts`, fitted by `fitSun`, `lib/sunFit.ts`, on the high tier). See
   [docs/game/content.md](docs/game/content.md)'s "Light and shadow are a tier's".
+- **The shade takes the light the level reflects from one grid of light probes, baked once a
+  game** (`engine/probes.ts`, three.js's `LightProbeGridWebGL`; its spacing and the tiers that
+  have one are data, `Quality.probes`, laid out by `probeLayout`, `lib/probes.ts`; low has
+  none). It is in the level's group from the first frame, dark, since a grid makes every lit
+  program again; it is baked once the level's props are in, at the share of its light the
+  look keeps (`Look.bounce`), and a game never bakes it again (the editor does, as the look
+  changes): the sun and its shadows stay drawn each frame. On today's renderer alone: a node
+  material does not read it there, nor does three.js's new renderer get one. `dispose()` lets
+  go of it and of what three.js made for the bake. See
+  [docs/game/content.md](docs/game/content.md)'s "Light that bounces".
 - **What there are many of is drawn in copies, and the copies are the game's.** A drone, a
   shot in flight, a tracer and an impact are each a copy of one shape (`engine/copies.ts`: an
   `InstancedMesh` of a fixed capacity, a place and a colour a copy), one draw call a shape for

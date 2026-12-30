@@ -684,6 +684,23 @@ const Report: FC<ReportProps> = ({ shown: { result, file, name, images } }) => {
             )}
           </span>
         </Fact>
+        <Fact label={t('workbench.bench.probes')}>
+          {quality.probes
+            ? t('workbench.bench.probes_value', {
+                spacing: quality.probes.spacing,
+                rise: quality.probes.rise,
+                ...quality.probes.counts,
+                // `probeCount`'s product, worked out here: importing it from the game's lib/ would
+                // make that file a chunk of its own, named in the first page's lists.
+                count: quality.probes.counts.x * quality.probes.counts.y * quality.probes.counts.z,
+              })
+            : t('common.none')}
+          {start.bake !== null && (
+            <span className="ml-2 text-xs text-muted-foreground">
+              {t('workbench.bench.probes_baked', { time: start.bake.toFixed(0) })}
+            </span>
+          )}
+        </Fact>
         <Fact label={t('workbench.bench.gpu')}>
           {renderer.gpu ?? t('workbench.bench.gpu_unknown')}
         </Fact>

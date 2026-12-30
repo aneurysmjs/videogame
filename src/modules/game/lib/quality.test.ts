@@ -35,18 +35,20 @@ describe('the tiers', () => {
       shadows: false,
       sun: SHADOWS_AS_EVER,
       lights: { size: 1, beams: 1, flames: 0, blasts: 0 },
+      probes: null,
       classicOnly: true,
       passes: null,
     });
   });
 
-  it('medium is the picture a game always had: its shadows, its four lights, and no pipeline', () => {
+  it('medium is the picture a game always had: its shadows, its four lights, no grid, no pipeline', () => {
     expect(QUALITIES.medium).toEqual({
       tier: 'medium',
       renderScale: 1,
       shadows: true,
       sun: { mapSize: 2048, fitted: false },
       lights: { size: 4, beams: 1, flames: 1, blasts: 2 },
+      probes: null,
       classicOnly: false,
       passes: null,
     });
@@ -55,8 +57,8 @@ describe('the tiers', () => {
   });
 
   it('high alone has the pipeline, with everything medium draws', () => {
-    const { passes, sun, lights, ...rest } = QUALITIES.high;
-    const { sun: _sun, lights: _lights, ...medium } = QUALITIES.medium;
+    const { passes, sun, lights, probes, ...rest } = QUALITIES.high;
+    const { sun: _sun, lights: _lights, probes: _probes, ...medium } = QUALITIES.medium;
 
     expect(rest).toEqual({ ...medium, tier: 'high', passes: undefined });
     expect(passes).not.toBeNull();
@@ -64,6 +66,12 @@ describe('the tiers', () => {
     // Its shadows from a map half as fine again a side, fitted to the level; medium's four lights.
     expect(sun).toEqual({ mapSize: 3072, fitted: true });
     expect(lights).toBe(LIGHTS_AS_EVER);
+    expect(probes).not.toBeNull();
+  });
+
+  it('high alone has a grid of light probes, 3 m apart across and up', () => {
+    expect(QUALITIES.high.probes).toEqual({ spacing: 3, rise: 3 });
+    expect(QUALITY_TIERS.filter((tier) => QUALITIES[tier].probes !== null)).toEqual(['high']);
   });
 
   it('never asks for more lights of a kind than its pool has', () => {
@@ -211,6 +219,9 @@ describe('isShippedQuality', () => {
       }),
     ).toBe(true);
     expect(isShippedQuality({ ...QUALITIES.low, classicOnly: false })).toBe(false);
+    expect(isShippedQuality({ ...QUALITIES.high, probes: null })).toBe(false);
+    expect(isShippedQuality({ ...QUALITIES.high, probes: { spacing: 2, rise: 3 } })).toBe(false);
+    expect(isShippedQuality({ ...QUALITIES.high, probes: { spacing: 3, rise: 3 } })).toBe(true);
   });
 });
 
@@ -226,20 +237,29 @@ describe('lightingOf', () => {
     expect(lightingOf(QUALITIES.medium, false)).toEqual({
       sun: SHADOWS_AS_EVER,
       lights: LIGHTS_AS_EVER,
+      probes: null,
     });
-    expect(lightingOf(more, false)).toEqual({ sun: more.sun, lights: more.lights });
+    expect(lightingOf(more, false)).toEqual({ sun: more.sun, lights: more.lights, probes: null });
+    expect(lightingOf(QUALITIES.high, false).probes).toBe(QUALITIES.high.probes);
   });
 
   it('has no shadows where the tier draws none, and still its lights', () => {
     expect(lightingOf(QUALITIES.low, false)).toEqual({
       sun: null,
       lights: QUALITIES.low.lights,
+      probes: null,
     });
   });
 
   it('keeps the shadows and the lights a game always had on three.js’s new renderer', () => {
-    expect(lightingOf(more, true)).toEqual({ sun: SHADOWS_AS_EVER, lights: LIGHTS_AS_EVER });
+    expect(lightingOf(more, true)).toEqual({
+      sun: SHADOWS_AS_EVER,
+      lights: LIGHTS_AS_EVER,
+      probes: null,
+    });
     expect(lightingOf(QUALITIES.medium, true)).toEqual(lightingOf(QUALITIES.medium, false));
+    // Nor a grid of light probes: it was built for today's renderer alone.
+    expect(lightingOf(QUALITIES.high, true).probes).toBeNull();
     // Never more of a kind than the tier asks for.
     expect(lightingOf({ ...more, lights: QUALITIES.low.lights }, true).lights).toEqual(
       QUALITIES.low.lights,
@@ -261,5 +281,12 @@ describe('isLightingAsAsked', () => {
 
   it('fails where the renderer kept what a game always had in place of the tier’s', () => {
     expect(isLightingAsAsked(more, lightingOf(more, true))).toBe(false);
+    expect(isLightingAsAsked(QUALITIES.high, lightingOf(QUALITIES.high, true))).toBe(false);
+  });
+
+  it('fails where the device could not hold the tier’s grid of light probes', () => {
+    const lighting = lightingOf(QUALITIES.high, false);
+
+    expect(isLightingAsAsked(QUALITIES.high, { ...lighting, probes: null })).toBe(false);
   });
 });

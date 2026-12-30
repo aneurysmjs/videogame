@@ -4,7 +4,8 @@ import type { Fields } from '@/modules/game/lib/tuning';
 /**
  * The look of the picture: how the light the scene gives off becomes the colours on the screen
  * (a tone curve and an exposure), how much the surroundings light and are reflected (the
- * environment), how strong the two lights are, and what the pipeline's passes do to a frame on
+ * environment), how strong the two lights are, how much of the light the level reflects lights
+ * the shade where the tier has a grid of light probes, and what the pipeline's passes do to a frame on
  * the high tier (`lib/quality.ts`, `engine/pipeline.ts`): how far what glows spreads (bloom), how
  * dark corners and creases get (ambient occlusion), and the grading (contrast and saturation).
  * Without the pipeline (the other tiers, three.js's new renderer) the passes' numbers are read
@@ -40,6 +41,13 @@ export interface LookSettings {
   sky: number;
   /** The strength of the sun, which casts the shadows. */
   sun: number;
+  /**
+   * How much of the light the level reflects lights the shade: the share of a grid of light
+   * probes' light kept (`engine/probes.ts`), on a tier that has one (`Quality.probes`). 0 for
+   * none. The grid's light is added to the sky's and the surroundings', so all of it lights the
+   * shade twice.
+   */
+  bounce: number;
   /** Bloom: how much of the light past the threshold is spread round it. 0 for none. */
   bloom: number;
   /** Bloom: how far it spreads, from tight round its source (0) to wide (1). */
@@ -70,6 +78,7 @@ export const LOOK_BEFORE: Look = {
   environment: 0,
   sky: 1.2,
   sun: 2,
+  bounce: 0,
   bloom: 0,
   bloomRadius: 0.5,
   bloomThreshold: 1,
@@ -115,6 +124,15 @@ export const LOOK_FIELDS: Fields<LookSettings> = [
     max: 8,
     step: 0.05,
     unit: '',
+  },
+  {
+    key: 'bounce',
+    label: 'look.bounce.label',
+    hint: 'look.bounce.hint',
+    min: 0,
+    max: 1,
+    step: 0.05,
+    unit: '×',
   },
   {
     key: 'bloom',

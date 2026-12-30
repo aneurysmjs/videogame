@@ -9,7 +9,8 @@ import {
 /**
  * What a game holds on the graphics card, counted from three.js's own objects: every picture a
  * material in the scene draws with, every skeleton's bones, the surroundings, every mesh, and
- * what the frame is drawn into (the sun's shadow map, the pipeline's squares, the scope's). The
+ * what the frame is drawn into (the sun's shadow map, the pipeline's squares, the scope's, the
+ * light of a grid of light probes, a 3D target of its layers). The
  * benchmark's record keeps it (`Game.held`), so a run says what it cost in memory as it says
  * what it cost in time.
  *
@@ -111,20 +112,26 @@ function pictureKey(texture: THREE.Texture, shared: boolean): string {
     : texture.uuid;
 }
 
-/** The bytes `target` takes: its colours, its samples, its depth (`drawnIntoBytes`). */
+/**
+ * The bytes `target` takes: its colours, its samples, its depth (`drawnIntoBytes`), and as many
+ * times over as it has layers (a 3D target's, as a grid of light probes holds its light in).
+ */
 export function targetBytes(target: THREE.RenderTarget): number {
   const [texture] = target.textures;
 
-  return drawnIntoBytes({
-    width: target.width,
-    height: target.height,
-    pixel: texture ? pixelBytes(texture) : 4,
-    colours: target.textures.length,
-    samples: target.samples,
-    depth: target.depthBuffer,
-    depthPicture: target.depthTexture !== null,
-    mipmaps: texture ? hasMipmaps(texture) : false,
-  });
+  return (
+    Math.max(1, target.depth) *
+    drawnIntoBytes({
+      width: target.width,
+      height: target.height,
+      pixel: texture ? pixelBytes(texture) : 4,
+      colours: target.textures.length,
+      samples: target.samples,
+      depth: target.depthBuffer,
+      depthPicture: target.depthTexture !== null,
+      mipmaps: texture ? hasMipmaps(texture) : false,
+    })
+  );
 }
 
 /** The bytes `geometry` takes: every attribute's, a shared buffer once, and its triangles'. */

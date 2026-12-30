@@ -54,10 +54,12 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
 - **The look of the picture** (`content/look.json`, `lib/look.ts`, `infra/look.schema.ts`,
   `infra/look.ts`, `engine/look.ts`; phase 1 of the rendering plan): how the scene's light
   becomes the colours on the screen, and how strong its lights are. A `Look` is a tone curve
-  (`TONE_CURVES`: `none`, `soft`, `neutral`, `agx`, `aces`) and ten numbers, each a row of
+  (`TONE_CURVES`: `none`, `soft`, `neutral`, `agx`, `aces`) and eleven numbers, each a row of
   `LOOK_FIELDS` (the editor's sliders and the zod schema are both built from that table, as the
   tuning's are): `exposure`, `environment` (how strongly the surroundings light the scene and
-  are reflected in metal; 0 for none), `sky` (the light from the whole sky) and `sun`; and six
+  are reflected in metal; 0 for none), `sky` (the light from the whole sky), `sun`, and
+  `bounce` (the share kept of a grid of light probes' light, on a tier that has one: see
+  "Light that bounces"; 0 for none); and six
   that the high tier's pipeline alone reads (below): `bloom`, `bloomRadius` and
   `bloomThreshold` (how strongly light past the threshold spreads, and how far), `occlusion`
   (the ambient occlusion's strength) and the grading's `contrast` and `saturation` (1 leaves
@@ -71,10 +73,10 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     the tuning's defaults). Built before and after phase 1, `dist/play/server.mjs` was the same
     byte for byte.
   - **The curves.** `none` clips, as the picture did before (`LOOK_BEFORE`: no curve, an
-    exposure of 1, no environment, the lights at 1.2 and 2, no bloom, no occlusion and a
-    grading of 1 and 1: the picture as it was, which the editor's "As it was" switch draws on
-    the medium tier; at another exposure `none` is three.js's linear curve, which only
-    multiplies). `soft`, the one that ships, is the game's own
+    exposure of 1, no environment, the lights at 1.2 and 2, none of a grid's light, no bloom,
+    no occlusion and a grading of 1 and 1: the picture as it was, which the editor's "As it
+    was" switch draws on the medium tier; at another exposure `none` is three.js's linear
+    curve, which only multiplies). `soft`, the one that ships, is the game's own
     (`engine/look.ts` writes it into three.js's custom curve, and `engine/nodes.ts` has it
     again as nodes: see "What is drawn as nodes"): a colour is left as it was made
     up to 0.8 of white, and what is brighter is rolled off toward white, paling as it goes, as
@@ -91,6 +93,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     green in the Fit tab's preview.
   - **What ships** (`look.json`, waiting to be accepted): the `soft` curve, an exposure of 1,
     the surroundings at 0.3, the sky light at 0.5 and the sun at 2.1; for the high tier, a
+    quarter of the grid of light probes' light (`bounce` 0.25, phase 9: the grid's light is
+    added to the sky's and the surroundings', tuned without it, so all of it lit the shade
+    twice), a
     bloom of 0.1 over a radius of 0.4 past a threshold of 1 (the screen's white), an
     occlusion of 0.8 (which no shipped tier runs), and a contrast and a saturation of 1.05:
     first numbers, to be tuned in the editor. The surroundings add
@@ -108,20 +113,25 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     place of the one `lowTier` flag. `QUALITY_TIERS` are `low`, `medium` and `high`, each a
     `Quality`, data only: its render scale, whether shadows are drawn (`shadows`) and how
     (`sun`: the map's side, and whether it is fitted to the level), the lights it throws at
-    once (`lights`, a `LightBudget`: how many, and how many of each kind), whether it keeps
-    today's renderer whatever is picked (`classicOnly`), and the passes it runs (`passes`,
-    `null` for none).
+    once (`lights`, a `LightBudget`: how many, and how many of each kind), the grid of light
+    probes that lights its shade (`probes`, a `ProbeGrid`: its spacing across and upward,
+    `null` for none), whether it keeps today's renderer whatever is picked (`classicOnly`), and
+    the passes it runs (`passes`, `null` for none).
     - **`low`** is the low tier as it was, to the pixel: no shadows, no light from a blast or
       a flame (one light, her laser's where its beam lands, as a phone always had), today's
       renderer whatever is picked. The default where the main pointer is a finger
       (`(pointer: coarse)`, `defaultQualityTier`), as it was.
     - **`medium`** is the picture as it was, to the pixel, with no pipeline: the default
-      everywhere else. Neither phase 4 nor phase 5 changed a player's default. Its shadows
-      and its four lights are those a game always had (`SHADOWS_AS_EVER`, `LIGHTS_AS_EVER`).
+      everywhere else. Neither phase 4, 5 nor 9 changed a player's default. Its shadows
+      and its four lights are those a game always had (`SHADOWS_AS_EVER`, `LIGHTS_AS_EVER`),
+      and it has no grid of light probes: it would put eight players over the GPU's line (see
+      "Light that bounces", below).
     - **`high`** is the pipeline (below): bloom, anti-aliasing in light and grading. It
       leaves the ambient occlusion out (`passes.occlusion` is false): see the pipeline. Since
       phase 5 its shadows come from a map of 3072 pixels a side fitted to the level; its
-      lights are medium's four (see "Light and shadow", below).
+      lights are medium's four (see "Light and shadow", below). Since phase 9 its shade takes
+      the light the level reflects, from a grid of light probes 3 m apart (see "Light that
+      bounces", below).
     - **The render scale** multiplies the pixels a CSS pixel is drawn with (`pixelRatioOf`:
       the device's own, 2 at most, times the scale, 2 at most). Every tier ships at 1. A player
       picks a tier alone; an admin sets the scale, from 0.5 to 2 (`RENDER_SCALE`, `qualityOf`),
@@ -211,6 +221,96 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
       (`drawAgain` draws no shadows again) and the pool's lights as the frame lit them, so the
       finer shadows show magnified there. The scope's own two lights (`engine/scope.ts`) are
       in its own scene and light the scope's body alone: nothing of this reaches them.
+  - **Light that bounces** (phase 9 of the rendering plan; `Quality.probes`, `lib/probes.ts`,
+    `engine/probes.ts`): the shade lit by what the level reflects, from a grid of light probes
+    baked once a game, on the high tier alone. On today's `WebGLRenderer` alone, and in a game
+    of one alone: an online match's view (`createOnlineGame`) asks its stage for none
+    (`createStage`'s `probes`).
+    - **What it is**: three.js 0.187's `LightProbeGridWebGL`, as it ships; no shader of ours.
+      Its probes stand at the middle of cells `spacing` metres across and `rise` metres up,
+      over the whole floor (the level's half extent each way) and up to 6 m over its tallest
+      block (`probeLayout`, `PROBE_HEADROOM`): over the yard at 3 m, 20 × 3 × 20, 1,200
+      probes. Each keeps the light it sees all round (nine numbers a colour, spherical
+      harmonics of the second order), drawn from the level lit as a frame lights it: the sun
+      and its shadows, the sky's light and the surroundings. Wherever a lit surface is in the
+      grid's box, three.js adds the light of the probes round it (read half a cell out along
+      its normal) to what the sky's light and the surroundings give it. So a wall in shade
+      takes the sunlit floor's green and the sky's blue, and a floor in shade takes the
+      colour of a block beside it.
+    - **Which tiers have one is data** (`QUALITIES`): high, at 3 m. Low and medium have none.
+      Measured on an M1 Pro at 1920 × 1080, at 60 a second: the grid's light costs the GPU
+      0.7 to 2.3 ms a frame at the median and 0.1 to 3.6 at the 95th percentile, whatever the
+      spacing, since each lit pixel reads seven pictures however far apart the probes are (one
+      cell read 0.7 in one set of runs and 1.6 in another: where in that range it is, is not
+      settled). On
+      medium it put eight players over the GPU's line in every run, at 2 m and at 3 m (8.8 ms
+      to 10.9 at 3 m), so medium stays the picture a game always had. High was over that line
+      before it (18.3 ms with one player). A spacing of 2 m buys nothing a frame and takes
+      1.25 s to bake on the yard; 1 m (36,000 probes) cannot be baked at all (below).
+    - **What reads it**: every classic lit material three.js draws (`MeshStandardMaterial`,
+      `MeshPhysicalMaterial`, copies of a shape among them): the level's floor and blocks,
+      the props, her, the enemies, the drones, a shot in flight. **What does not**: a material
+      drawn as nodes on today's renderer (`engine/nodes.ts`: a cut's pieces, their faces and
+      their rims). three.js's handler gives node lighting the scene's lights but never a grid,
+      so a piece is lit as it always was, and in the shade it is darker than the body it was
+      cut from. Nor what is unlit: the particles, the beam, the scope's lens, the interface.
+      The scope's body is in a scene of its own, with no grid.
+    - **In the scene from the first frame, dark** (`createProbes`), as the pool's lights are:
+      a scene with a grid makes every lit program again. Until it is baked it holds a picture
+      of one dark pixel, so every program is made once, with it, before the first step (7 or
+      8 more on high than without). It stands in the level's own group beside the
+      sun and the sky's light, never among the lights the views throw (`sceneCounts`).
+    - **Baked once the level and its props are in** (`World.ready`), from the level alone:
+      whoever is in the scene besides is hidden while it is drawn, and the lights a game
+      throws are made dark (a game can be played while its props come in, and a blast lit as
+      it bakes would light the shade for the rest of the game). A game bakes it once: no level
+      moves (the editor bakes it again when it changes the light it was baked from, below).
+      The sun and its shadows are drawn every frame as before. Who moves is lit by the grid
+      and casts nothing into it: a fallen enemy or a piece darkens no floor.
+    - **What it costs to bake**: on the yard at 3 m, about 0.35 s warm and 0.37 to 0.42 s in
+      a profile Chrome had not drawn in (the arena 0.13 s, the courtyard 0.17 to 0.2), in one
+      go on the main thread. It holds the page as it is made: a game ready at 2.8 s is ready
+      at 3.1. Where a player is already playing as the props come in, that is one frame of
+      about 0.35 s. The very first bake on the machine, with no program of Chrome's kept
+      anywhere, took 3.1 s at 2 m.
+    - **What it holds on the card**: one 3D target of 32-bit floats, x × y × 7(z + 2) texels
+      of four channels (`probeBytes`): 147,840 bytes on the yard at 3 m (537,600 at 2 m).
+      `Game.held()` counts it.
+    - **Light through walls**: none. The grid's light alone, drawn from above, shows no
+      light on the far side of a thin wall. It does show a dip in the floor on both sides of
+      one, where the probes nearest the wall see mostly wall: 1 to 6 levels at 3 m, more at
+      2 m (a row of probes 0.1 m from a face). Probes inside blocks there are at every spacing,
+      so no spacing ends it.
+    - **The light stacks, so the look keeps a share of it** (`Look.bounce`, "Bounced light"
+      in the editor, 0.25 as it ships). The grid's light is added to the sky's light and the
+      surroundings', which were tuned for a game without it: all of it lights the shade twice
+      and the whole picture is lighter (on the yard a floor in shade from 89 to 153 in sRGB,
+      a sunlit floor 152 to 191, a wall in shade 54 to 98). Light adds up, so the grid is
+      baked with the level's light at that share (`litForBake`: its sun and sky light, the
+      surroundings, the sky's colour behind and the fog's), and nothing is drawn otherwise; at
+      a quarter the floor in shade reads 109, the sunlit floor 163, the wall in shade 78. No
+      other number of the look was touched, so the sky's light still lights the shade as it
+      did (a cut's pieces, which do not read the grid, keep it).
+    - **Baked again only for the editor.** A change of the look's light the grid was baked
+      from (`bakedAlike`, `BAKED_FROM`, `lib/probes.ts`: `sun`, `sky`, `environment`,
+      `bounce`; the curve, the exposure and the passes are laid on the frame after) bakes it
+      again once the look has
+      stayed as it is for 300 ms (`REBAKE_AFTER`, `createStage`): a slider sends a look a
+      frame, and a bake holds the page for about 0.35 s. A game's look never changes, so a
+      game bakes once.
+    - **What three.js 0.187 leaves to whoever uses it**, none of it patched. Its addon keeps
+      what it bakes with in its own module (the cube's target, the target it gathers the
+      probes in, its materials, its scene, its empty picture) for the next bake, and its
+      `dispose()` never lets go of them: the grid watches the renderer through its bake and
+      lets go of what it drew into and with but its own light. It gathers every probe's light
+      into one picture a probe a row, so a grid of more probes than the device's largest
+      picture is tall (16,384 here) bakes black: `holdsProbes` keeps such a grid, and a device
+      that cannot draw into floats, from making one. It has no strength of its own.
+    - **three.js's new renderer has none.** Its grid is another addon (`LightProbeGrid`, read
+      through `LightProbeGridNode`), not built: `lightingOf` gives it none, and the readout
+      says so as it does for the shadows.
+    - **`dispose()` lets go of it** (`Probes.dispose`, before the drawer): two games in a row,
+      each let go of twice, leave on the GPU what `main` left.
   - **What there are many of is drawn in copies** (phase 6 of the rendering plan;
     `engine/copies.ts`, `engine/crowd.ts`): three.js draws a mesh a draw call, and once more
     into the sun's shadow map, so eight players' drones alone were 65 of a frame's 236 draws
@@ -316,7 +416,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     - **The game counts what it holds** (`Game.held()`, `census`): every picture a material
       in the scene draws with, the skeletons' bones, the surroundings, every mesh's buffers,
       and what the frame is drawn into (the sun's map, the pipeline's squares, the scope's:
-      `Drawer.targets`). It is counted from three.js's own objects, sizes times bytes a
+      `Drawer.targets`), and the grid of light probes' light (`Probes.targets`, every layer of
+      its 3D target). It is counted from three.js's own objects, sizes times bytes a
       pixel, so tests hold the sums (`census.test.ts`) and the benchmark's record keeps them
       (`BenchResult.held`). Held against every call WebGL was given on the real GPU it is
       within 1.3 MB, on each tier, for one player and eight. Not in it: the canvas's own

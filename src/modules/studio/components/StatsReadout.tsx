@@ -38,12 +38,12 @@ function thousands(count: number): string {
 /**
  * What the game costs as it runs, for the admin: what draws it (three.js's renderer and the
  * browser's API it draws through), its tier with its render scale and the pipeline's passes a
- * frame goes through, the sun's shadow map and the lights thrown at once (said to be those a
- * game always had where the renderer keeps them), frame time over the last second (average and
- * worst), the loop's own work in it and its three parts (the rules, the views, the renderer), the
- * GPU's own time where the browser times it, steps per frame, what the renderer holds (the
- * draw calls, those of them into the shadow map, and what was drawn as copies of one shape:
- * drones, shots, impacts, the same on either renderer), and the
+ * frame goes through, the sun's shadow map, the lights thrown at once and the grid of light
+ * probes (said to be those a game always had where the renderer keeps them), frame time over the
+ * last second (average and worst), the loop's own work in it and its three parts (the rules, the
+ * views, the renderer), the GPU's own time where the browser times it, steps per frame, what the
+ * renderer holds (the draw calls, those of them into the shadow map, and what was drawn as copies
+ * of one shape: drones, shots, impacts, the same on either renderer), and the
  * laser's work (the triangles its pieces hold, its last cut, the rays of its costliest step). A new
  * model's cost shows the moment it is on screen. It reads the stats itself, so the page around it is not
  * drawn again twice a second; and it is no live region, which would read numbers out non-stop.
@@ -99,6 +99,12 @@ export const StatsReadout: FC<StatsReadoutProps> = ({
         : t('common.none'),
     ],
     ['game.stats.lights', t('game.stats.lights_value', { ...lighting.lights }) + kept],
+    [
+      'game.stats.probes',
+      lighting.probes
+        ? t('game.stats.probes_value', { ...lighting.probes })
+        : t('common.none') + (quality.probes ? kept : ''),
+    ],
     [
       'game.stats.frame',
       t('game.stats.frame_value', {

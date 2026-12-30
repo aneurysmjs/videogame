@@ -7,6 +7,7 @@ import {
   targetsOf,
   textureBytes,
 } from '@/modules/game/engine/census';
+import { probeBytes } from '@/modules/game/lib/probes';
 import { mapBytes } from '@/modules/game/lib/videoMemory';
 
 /** A picture `side` pixels a side, as a model's map comes: 8-bit colours, with its mipmaps. */
@@ -108,6 +109,20 @@ describe('targetBytes', () => {
     });
 
     expect(targetBytes(square)).toBe(AREA * 8 + AREA * 8 * 4 + AREA * 4 * 4);
+  });
+
+  it('counts every layer of a 3D target: a grid of light probes’ light, as three.js makes it', () => {
+    // The yard's grid at 2 m (`lib/probes.ts`): 30 x 5 probes, its seven volumes 224 slices deep.
+    const light = new THREE.WebGL3DRenderTarget(30, 5, 224, {
+      format: THREE.RGBAFormat,
+      type: THREE.FloatType,
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      generateMipmaps: false,
+      depthBuffer: false,
+    });
+
+    expect(targetBytes(light)).toBe(probeBytes({ x: 30, y: 5, z: 30 }));
   });
 
   it('counts a depth read as a picture once more where the target is sampled', () => {

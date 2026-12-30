@@ -7,6 +7,7 @@ import type {
   MakeDrawer,
   MakeDrawerParams,
 } from '@/modules/game/engine/drawer';
+import type { CreateProbesParams, Probes } from '@/modules/game/engine/probes';
 import { type CreateStageParams, createStage } from '@/modules/game/engine/stage';
 import { createAssetStore } from '@/modules/game/infra/assetStore';
 import { TEST_LEVEL } from '@/modules/game/lib/fixtures';
@@ -111,6 +112,40 @@ vi.mock('@/modules/game/engine/drawer', async (importOriginal) => ({
   classicDrawer: (params: MakeDrawerParams) => classic.make!(params),
 }));
 
+/** A grid of light probes the stage made: where it stood, and what was done with it. */
+interface MadeGrid {
+  level: THREE.Object3D;
+  /** The shares it was baked at, in order. */
+  bakes: number[];
+  disposals: number;
+}
+
+/** The grids of light probes the stage made, standing in (the real one bakes on a GPU). */
+interface Grids {
+  made: MadeGrid[];
+  /** Whether the device holds one. */
+  holds: boolean;
+}
+
+const grids = vi.hoisted((): Grids => ({ made: [], holds: true }));
+vi.mock('@/modules/game/engine/probes', () => ({
+  holdsProbes: () => grids.holds,
+  createProbes: ({ level, layout }: CreateProbesParams): Probes => {
+    const grid: MadeGrid = { level, bakes: [], disposals: 0 };
+    grids.made.push(grid);
+
+    return {
+      counts: layout.counts,
+      bake: (share) => grid.bakes.push(share),
+      baked: () => null,
+      targets: () => [],
+      dispose: () => {
+        grid.disposals += 1;
+      },
+    };
+  },
+}));
+
 const LOOK: Look = {
   ...LOOK_BEFORE,
   curve: 'soft',
@@ -146,6 +181,8 @@ function stageIn(container: HTMLElement, params: Partial<CreateStageParams> = {}
 let todays: ReturnType<typeof fakeDrawers>;
 
 beforeEach(() => {
+  grids.made.length = 0;
+  grids.holds = true;
   todays = fakeDrawers('classic', { renderer: 'WebGLRenderer', backend: 'WebGL 2' });
   classic.make = todays.make;
   vi.stubGlobal(
@@ -335,6 +372,92 @@ describe('createStage, the look on the renderer it is given', () => {
     stage.setLook({ ...LOOK, environment: 0.8 });
     expect(pictures).toHaveLength(1);
     expect(stage.scene.environmentIntensity).toBe(0.8);
+    stage.dispose();
+  });
+});
+
+describe('createStage, the grid of light probes', () => {
+  /** A look that keeps a quarter of the grid's light, as the shipped one does. */
+  const BOUNCED: Look = { ...LOOK, bounce: 0.25 };
+
+  it('stands in the level’s group, and is baked once the props are in, at the look’s share', async () => {
+    const stage = stageIn(sized(800, 600), {
+      quality: QUALITIES.high,
+      look: BOUNCED,
+      probes: true,
+    });
+
+    expect(grids.made).toHaveLength(1);
+    expect(stage.scene.children).toContain(grids.made[0].level);
+    expect(stage.probes).not.toBeNull();
+    expect(stage.lighting.probes).toEqual(QUALITIES.high.probes);
+    await vi.waitFor(() => expect(grids.made[0].bakes).toEqual([0.25]));
+    stage.dispose();
+    expect(grids.made[0].disposals).toBe(1);
+  });
+
+  it('is baked again once the editor’s look stops changing the light it was baked from', async () => {
+    const stage = stageIn(sized(800, 600), {
+      quality: QUALITIES.high,
+      look: BOUNCED,
+      probes: true,
+    });
+    const [grid] = grids.made;
+    await vi.waitFor(() => expect(grid.bakes).toEqual([0.25]));
+    vi.useFakeTimers();
+    try {
+      // A slider dragged: a look a frame.
+      stage.setLook({ ...BOUNCED, bounce: 0.4 });
+      vi.advanceTimersByTime(100);
+      stage.setLook({ ...BOUNCED, bounce: 0.5 });
+      vi.advanceTimersByTime(299);
+      expect(grid.bakes).toEqual([0.25]);
+      vi.advanceTimersByTime(1);
+      expect(grid.bakes).toEqual([0.25, 0.5]);
+
+      // What is laid on the frame after (the curve, the exposure, the passes) bakes nothing.
+      stage.setLook({ ...BOUNCED, bounce: 0.5, curve: 'aces', exposure: 2, bloom: 1 });
+      vi.advanceTimersByTime(1000);
+      expect(grid.bakes).toEqual([0.25, 0.5]);
+      // The sun does: the grid sees the level lit by it.
+      stage.setLook({ ...BOUNCED, bounce: 0.5, sun: 3 });
+      vi.advanceTimersByTime(300);
+      expect(grid.bakes).toEqual([0.25, 0.5, 0.5]);
+
+      // And nothing once the stage is let go of.
+      stage.setLook({ ...BOUNCED, bounce: 0.75 });
+      stage.dispose();
+      vi.advanceTimersByTime(1000);
+      expect(grid.bakes).toEqual([0.25, 0.5, 0.5]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('is never made where it is not asked for, on a tier without one, on three.js’s new renderer, or where the device cannot hold it', () => {
+    const asked = [
+      { quality: QUALITIES.high },
+      { quality: QUALITIES.medium, probes: true },
+      { quality: QUALITIES.low, probes: true },
+      { quality: QUALITIES.high, probes: true, drawer: fakeDrawers('new').make },
+    ];
+    for (const params of asked) {
+      const stage = stageIn(sized(800, 600), { look: BOUNCED, ...params });
+
+      expect(stage.probes).toBeNull();
+      expect(stage.lighting.probes).toBeNull();
+      stage.dispose();
+    }
+    grids.holds = false;
+    const stage = stageIn(sized(800, 600), {
+      quality: QUALITIES.high,
+      look: BOUNCED,
+      probes: true,
+    });
+
+    expect(stage.probes).toBeNull();
+    expect(stage.lighting.probes).toBeNull();
+    expect(grids.made).toEqual([]);
     stage.dispose();
   });
 });
