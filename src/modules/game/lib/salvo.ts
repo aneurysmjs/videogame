@@ -287,9 +287,18 @@ export interface ShownLob {
   seconds: number;
 }
 
+/** Where a charge would be planted (`plantSpot`, `lib/planted.ts`): its surface, and whether it may. */
+export interface ShownSpot {
+  /** The surface's normal there, a unit vector. */
+  normal: Vec3;
+  /** She may plant it there now. */
+  may: boolean;
+}
+
 /**
  * What she aims, to draw: a salvo's circle, and while it charges the arc a grenade would fly to it;
- * or the arc of a grenade she is about to throw by hand (`lib/throw.ts`), which has no circle.
+ * or the arc of a grenade she is about to throw by hand (`lib/throw.ts`), which has no circle; or the
+ * spot of a charge she is about to plant (`lib/planted.ts`), which has neither.
  */
 export interface Targeting {
   /** The weapon aimed: it is drawn in its colours. */
@@ -303,8 +312,10 @@ export interface Targeting {
    * burnt in her hand.
    */
   charge: number;
-  /** `null` once she has let go: the grenades themselves show the way. */
+  /** `null` once she has let go: the grenades themselves show the way. None for a plant. */
   lob: ShownLob | null;
+  /** The spot a charge she plants would go on, at `center`: only for a weapon she plants. */
+  spot?: ShownSpot;
 }
 
 /** A salvo drawn between two steps: `alpha` of the way from `before` to `now`. */

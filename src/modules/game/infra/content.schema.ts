@@ -41,6 +41,7 @@ import {
   type Vec3,
 } from '@/modules/game/lib/level';
 import type { MagazineTuning } from '@/modules/game/lib/magazine';
+import type { PlantTuning } from '@/modules/game/lib/planted';
 import { type PropFit, PROP_FITS } from '@/modules/game/lib/propFit';
 import type { LauncherTuning } from '@/modules/game/lib/rockets';
 import { LOOP_NAMES, type LoopName, SOUND_NAMES, type SoundName } from '@/modules/game/lib/sound';
@@ -237,6 +238,19 @@ export const throwSchema = z.strictObject({
   cook: z.boolean(),
 }) satisfies z.ZodType<ThrowTuning>;
 
+/** What the editor changes of a charge she plants: its rows (`TUNING_FIELDS.plants`). */
+export const plantSettingsSchema = groupSchema(TUNING_FIELDS.plants);
+
+/**
+ * A plant in its weapon's file: the editor's rows (its blast's the launchers'), its blast's shape,
+ * and when one expires (its file's alone: `null`, never).
+ */
+export const plantSchema = z.strictObject({
+  ...groupShape(TUNING_FIELDS.plants),
+  ...blastShape,
+  expires: z.number().min(1).max(600).nullable(),
+}) satisfies z.ZodType<PlantTuning>;
+
 /** What the editor changes of a grenade launcher's grenades: its rows (`TUNING_FIELDS.grenades`). */
 export const grenadeSettingsSchema = groupSchema(TUNING_FIELDS.grenades);
 
@@ -322,6 +336,8 @@ export const characterDefinitionSchema = z.strictObject({
     weapons: z.number().int().min(1).max(WEAPON_KEYS.length),
     // Her drones' slots: 0 is a character who flies none.
     drones: z.number().int().min(0).max(MOST_DRONES),
+    // Her charges planted at once: 0 is a character who plants none.
+    charges: z.number().int().min(0).max(8),
   }),
   loadout: z.strictObject({
     weapons: z.array(nameSchema).min(1).max(WEAPON_KEYS.length),
@@ -452,6 +468,7 @@ export const weaponDefinitionSchema = z.strictObject({
   grenade: grenadeSchema.optional(),
   salvo: strictGroupSchema(TUNING_FIELDS.salvos).optional(),
   throw: throwSchema.optional(),
+  plant: plantSchema.optional(),
   shrapnel: strictGroupSchema(TUNING_FIELDS.shrapnels).optional(),
   charge: chargeSchema.optional(),
   scope: strictGroupSchema(TUNING_FIELDS.scopes).optional(),

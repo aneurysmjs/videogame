@@ -9,6 +9,7 @@ import {
   TEST_SALVO_LAUNCHER,
   TEST_SCOPED_GUN,
   TEST_FRAG_GRENADE,
+  TEST_C4,
 } from '@/modules/game/lib/fixtures';
 import { weaponSlots } from '@/modules/game/lib/hud';
 
@@ -26,6 +27,8 @@ function keysOf(text: RegExp): string[] | null {
 const SWITCH = /weapon on that key/;
 const SWAP = /your other weapon/;
 const SALVO = /grenade launcher:/;
+const PLANT = /C4: hold/;
+const DETONATE = /set off your planted/;
 const THROW = /frag grenade:/;
 const LASER = /laser:/;
 const CHARGE = /charged shot:/;
@@ -59,6 +62,23 @@ describe('ControlsList', () => {
       />,
     );
     expect(keysOf(THROW)).toEqual(['2', 'Click']);
+  });
+
+  it('names the key of a charge she plants and the one that sets it off, when she carries one', () => {
+    const { rerender } = render(<ControlsList slots={slotsOf(TEST_GUN.id, TEST_LAUNCHER.id)} />);
+    expect(keysOf(PLANT)).toBeNull();
+    expect(keysOf(DETONATE)).toBeNull();
+
+    rerender(
+      <ControlsList
+        slots={weaponSlots(
+          { weapons: [TEST_GUN, TEST_C4] },
+          { weapons: [TEST_GUN.id, TEST_C4.id] },
+        )}
+      />,
+    );
+    expect(keysOf(PLANT)).toEqual(['2', 'Click']);
+    expect(keysOf(DETONATE)).toEqual(['F']);
   });
 
   it('names the key of a weapon fired on a charge, when she carries one', () => {

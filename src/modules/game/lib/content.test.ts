@@ -42,7 +42,11 @@ import {
   TEST_SALVO_FIRE,
   TEST_SALVO_LAUNCHER,
   TEST_TUNING,
+  TEST_C4,
   TEST_FRAG_GRENADE,
+  TEST_PLANT,
+  TEST_SAPPER,
+  TEST_SAPPER_CONTENT,
   TEST_SHRAPNEL,
   TEST_THROW,
 } from '@/modules/game/lib/fixtures';
@@ -149,6 +153,7 @@ const UNTUNED: RosterTuning = {
   grenades: {},
   salvos: {},
   throws: {},
+  plants: {},
   blasts: {},
   shrapnels: {},
 };
@@ -569,6 +574,62 @@ describe('contentProblems', () => {
     expect(thrown({ throw: undefined })).toEqual(
       says(`The weapon ${id} fires on a charge and has neither`),
     );
+  });
+
+  it('wants a plant pressed for, beside nothing else that bursts, and armed before it expires', () => {
+    const { id } = TEST_C4;
+    const planted = (changes: Partial<Content['weapons'][number]>) =>
+      contentProblems(
+        {
+          ...TEST_SAPPER_CONTENT,
+          weapons: [...TEST_CONTENT.weapons, { ...TEST_C4, ...changes }],
+        },
+        LIBRARY,
+      );
+    const says = (text: string) => expect.arrayContaining([expect.stringContaining(text)]);
+
+    expect(planted({})).toEqual([]);
+    expect(planted({ fire: { ...TEST_C4.fire, mode: 'automatic' } })).toEqual(
+      says(`The weapon ${id} has a plant and fires "automatic"`),
+    );
+    expect(planted({ grenade: TEST_FRAG_GRENADE.grenade })).toEqual(
+      says(`The weapon ${id} has both a plant and a grenade`),
+    );
+    expect(planted({ hitscan: { range: 9 } })).toEqual(
+      says(`The weapon ${id} has a hitscan and a plant`),
+    );
+    expect(planted({ plant: { ...TEST_PLANT, innerRadius: TEST_PLANT.blastRadius + 1 } })).toEqual(
+      says(id),
+    );
+    // Shrapnel may come out of it: it bursts.
+    expect(planted({ shrapnel: TEST_SHRAPNEL })).toEqual([]);
+    const { place, arm } = TEST_PLANT;
+    expect(planted({ plant: { ...TEST_PLANT, expires: place + arm } })).toEqual(
+      says('it would never go off'),
+    );
+    expect(planted({ plant: { ...TEST_PLANT, expires: place + arm + 1 } })).toEqual([]);
+  });
+
+  it('wants a planted charge in the hands of a character who may have one planted, and no one else’s', () => {
+    const { id } = TEST_C4;
+    const [soldier, ...others] = TEST_SAPPER_CONTENT.enemies;
+    const [drone] = TEST_SAPPER_CONTENT.drones;
+    const says = (text: string) => expect.arrayContaining([expect.stringContaining(text)]);
+    const problems = (changes: Partial<Content>) =>
+      contentProblems({ ...TEST_SAPPER_CONTENT, ...changes }, LIBRARY);
+
+    expect(problems({ enemies: [{ ...soldier, weapon: id }, ...others] })).toEqual(
+      says(`carries "${id}", which is planted`),
+    );
+    expect(problems({ drones: [{ ...drone, weapons: [id] }] })).toEqual(says('which is planted'));
+    expect(
+      problems({
+        characters: [
+          TEST_CONTENT.characters[0],
+          { ...TEST_SAPPER, carries: { ...TEST_SAPPER.carries, charges: 0 } },
+        ],
+      }),
+    ).toEqual([expect.stringContaining(`may have no charge planted`)]);
   });
 
   it('wants shrapnel out of a blast, and on no enemy’s nor drone’s weapon', () => {

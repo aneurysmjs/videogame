@@ -4,6 +4,8 @@ import type { Heat } from '@/modules/game/lib/heat';
 import { carries, inHand, WEAPON_KEYS, type WeaponKey } from '@/modules/game/lib/inventory';
 import type { Vec3 } from '@/modules/game/lib/level';
 import { type MagazineReport, magazineOf, reloadShare } from '@/modules/game/lib/magazine';
+import { plantedBy } from '@/modules/game/lib/planted';
+import { ROCKET } from '@/modules/game/lib/rockets';
 import type { ScopeTuning } from '@/modules/game/lib/scope';
 import { aimPoint } from '@/modules/game/lib/shooting';
 import type { AimRay } from '@/modules/game/lib/step/input';
@@ -135,15 +137,15 @@ export function reloadingInHand(setup: GameSetup, { armed, weapons }: GameState)
 }
 
 /**
- * Whether the weapon on `key` is one she throws, with none left in her hand: thrown, until she has
- * taken the next. Its rounds are what she holds, so there is nothing of it to draw.
+ * Whether the weapon on `key` is one she throws or plants, with none left in her hand: gone, until
+ * she has taken the next. Its rounds are what she holds, so there is nothing of it to draw.
  */
 export function thrownAway(setup: GameSetup, { key, weapons }: ThrownAwayParams): boolean {
   const { id } = inHand(setup.carried, key).weapon;
   const tuned = tunedWeaponOf(setup, id);
 
   return (
-    tuned.throw !== null &&
+    (tuned.throw !== null || tuned.plant !== null) &&
     tuned.magazine !== null &&
     magazineOf(weaponStateOf(weapons, id).magazine, tuned.magazine).rounds === 0
   );
@@ -152,6 +154,33 @@ export function thrownAway(setup: GameSetup, { key, weapons }: ThrownAwayParams)
 export interface ThrownAwayParams extends Pick<GameState, 'weapons'> {
   key: WeaponKey;
 }
+
+/** Her charges planted, of as many as she may have planted at once. */
+export interface PlantedReport {
+  count: number;
+  of: number;
+}
+
+/**
+ * How many charges she has planted, of her cap (`carries.charges`), by the key of each of her
+ * weapons that plants them (the HUD's): one count, whichever planted them, as the cap is one.
+ */
+export function herPlanted(setup: GameSetup, { planted }: GameState): HerPlanted {
+  const count = plantedBy(planted, ROCKET.player);
+
+  return Object.fromEntries(
+    WEAPON_KEYS.flatMap((key) => {
+      const { id } = inHand(setup.carried, key).weapon;
+
+      return carries(setup.carried, key) && tunedWeaponOf(setup, id).plant
+        ? [[key, { count, of: setup.character.carries.charges }]]
+        : [];
+    }),
+  );
+}
+
+/** Her charges planted, by the key of each of her weapons that plants them. */
+export type HerPlanted = Partial<Record<WeaponKey, PlantedReport>>;
 
 /** Her weapons' heat, by the key each is on: those of her weapons that have one. */
 export type HerHeats = Partial<Record<WeaponKey, Heat | null>>;

@@ -40,6 +40,7 @@ export const GROUP_OF: Readonly<Record<WeaponCategory, WeaponGroup>> = {
   shots: 'rifles',
   rockets: 'launchers',
   grenades: 'launchers',
+  planted: 'explosives',
   beam: 'energy',
 };
 

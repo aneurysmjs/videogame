@@ -38,9 +38,10 @@ export interface Hold extends HoldPlace {
 
 /**
  * The shapes a weapon is drawn in from primitives: a rifle (a stock, a receiver, a barrel), a tube
- * on the shoulder with a sight on its side (a launcher), or a ball in the hand (a grenade thrown).
+ * on the shoulder with a sight on its side (a launcher), a ball in the hand (a grenade thrown), or
+ * a slab in it (a charge planted).
  */
-export const WEAPON_FORMS = ['rifle', 'tube', 'ball'] as const;
+export const WEAPON_FORMS = ['rifle', 'tube', 'ball', 'slab'] as const;
 export type WeaponForm = (typeof WEAPON_FORMS)[number];
 
 /**

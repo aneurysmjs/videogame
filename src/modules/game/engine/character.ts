@@ -80,6 +80,8 @@ export interface CharacterSyncParams {
   gone?: boolean;
   /** She holds a grenade back, about to throw it: she winds up. Not, unless told. */
   winding?: boolean;
+  /** What is gone from her hands was thrown, with the swing of her throw. It was, unless told. */
+  swings?: boolean;
 }
 
 export interface CharacterView {
@@ -435,6 +437,7 @@ export function createCharacterView(
       up = 1,
       gone = false,
       winding = false,
+      swings = true,
     }) {
       sinceAim = aim ? 0 : sinceAim + frameTime;
       // A reload lets the weapon down at once: it is not kept up after the last shot.
@@ -456,7 +459,7 @@ export function createCharacterView(
       if (throwClip) {
         throwing = stepThrowPose(throwing, {
           winding,
-          thrown: gone && wasGone === false,
+          thrown: swings && gone && wasGone === false,
           stopped: !alive || wasGone === null,
           frameTime,
         });

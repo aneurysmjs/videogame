@@ -11,7 +11,7 @@ import { settingsReadBy } from '@/modules/game/lib/drones';
 import { type Look, LOOK_FIELDS } from '@/modules/game/lib/look';
 import type { RendererChoice } from '@/modules/game/lib/renderer';
 import { type Tuning, TUNING_FIELDS, WEAPON_GROUPS } from '@/modules/game/lib/tuning';
-import { carriersOf, firesBeam, weaponOf } from '@/modules/game/lib/weaponRegistry';
+import { carriersOf, firesBeam, readsShots, weaponOf } from '@/modules/game/lib/weaponRegistry';
 import type { SaveContent } from '@/modules/studio/components/ContentActions';
 import { EditorSidebar } from '@/modules/studio/components/EditorSidebar';
 import { type StudioMessageKey, studioT } from '@/modules/studio/hooks/useStudioTranslation';
@@ -295,8 +295,9 @@ describe('EditorSidebar', () => {
 
   it('shows every setting of every section at once, each named by its label', async () => {
     renderSidebar();
-    // The weapon picked first: its shots' settings, and those of every part it has. A hitscan
-    // weapon's shots have no speed, none of them flying, unless an enemy carries it too.
+    // The weapon picked first: its shots' settings where they are read, and those of every part it
+    // has. A hitscan weapon's shots have no speed, none of them flying, unless an enemy carries it
+    // too.
     const [first] = CONTENT.weapons;
     const flies = !first.hitscan || CONTENT.enemies.some(({ weapon }) => weapon === first.id);
     const itsSettings =
@@ -316,7 +317,9 @@ describe('EditorSidebar', () => {
       expect(within(section).getAllByRole('slider', { hidden: true })).toHaveLength(count);
     }
     expect(await findSlider('Run speed')).toBeInTheDocument();
-    expect(await findSlider('Damage')).toBeInTheDocument();
+    // Hers, its first group: every weapon fires.
+    const weapons = screen.getByRole('region', { name: 'Weapons' });
+    expect(await findSlider('Fire rate', weapons)).toBeInTheDocument();
   });
 
   it('edits the character picked by her label, her settings alone, reset and saved to her file', async () => {
@@ -639,7 +642,7 @@ describe('EditorSidebar', () => {
     ).toBeInTheDocument();
 
     // A weapon whose shots fly has no such part, and keeps its speed.
-    const flying = CONTENT.weapons.find((weapon) => !weapon.hitscan && !firesBeam(weapon))!;
+    const flying = CONTENT.weapons.find((weapon) => !weapon.hitscan && readsShots(weapon))!;
     await choose(user, { name: 'Weapon', option: flying.label, where: section });
     expect(within(section).queryByRole('region', { name: 'Hitscan' })).toBeNull();
     expect(await findSlider('Shot speed', section)).toBeInTheDocument();
@@ -650,6 +653,32 @@ describe('EditorSidebar', () => {
     await choose(user, { name: 'Weapon', option: shared.label, where: section });
     expect(within(section).getByRole('region', { name: 'Hitscan' })).toBeInTheDocument();
     expect(await findSlider('Shot speed', section)).toBeInTheDocument();
+  });
+
+  it('tunes how a charge is planted and its blast, under its weapon: it has no shots to tune', async () => {
+    const user = userEvent.setup();
+    const { onTuningChange } = renderSidebar();
+    const section = screen.getByRole('region', { name: 'Weapons' });
+    const c4 = CONTENT.weapons.find((weapon) => weapon.plant)!;
+    const arm = TUNING_FIELDS.plants.find(({ key }) => key === 'arm')!;
+
+    await choose(user, { name: 'Weapon', option: c4.label, where: section });
+    expect(within(section).queryByText('Shot speed')).toBeNull();
+    const plant = within(section).getByRole('region', { name: 'Plant' });
+    expect(within(plant).getAllByRole('slider', { hidden: true })).toHaveLength(
+      TUNING_FIELDS.plants.length,
+    );
+    (await findSlider('Arming time', plant)).focus();
+    await user.keyboard('{ArrowRight}');
+
+    await vi.waitFor(() =>
+      expect(latest(onTuningChange).plants[c4.id].arm).toBeCloseTo(
+        DEFAULT_TUNING.plants[c4.id].arm + arm.step,
+      ),
+    );
+    expect(
+      screen.getByText(`Differs from the project’s weapons/${c4.id}.json.`),
+    ).toBeInTheDocument();
   });
 
   it('tunes how a weapon handles and how fast she aims with it, under its weapon', async () => {

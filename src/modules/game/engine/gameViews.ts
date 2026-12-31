@@ -17,6 +17,7 @@ import {
   type LaserBeamView,
 } from '@/modules/game/engine/laserBeam';
 import type { LightPool } from '@/modules/game/engine/lightPool';
+import { createPlantedView, createPlantSpotView } from '@/modules/game/engine/planted';
 import { createPlayerView, type PlayerView } from '@/modules/game/engine/playerView';
 import { createRocketView, type RocketView } from '@/modules/game/engine/rockets';
 import { createShotView } from '@/modules/game/engine/shots';
@@ -203,6 +204,9 @@ export function createGameViews(
   // The salvo she charges or sends: its circle on the ground, and the arc to it. Or the arc of the
   // grenade she is about to throw.
   const targeting = createTargetingView(scene, { weapons: content.weapons, ground: level });
+  // The charges planted, and the spot of the one she is about to plant.
+  const planted = createPlantedView(crowd, { weapons: content.weapons, glows });
+  const plantSpot = createPlantSpotView(scene);
   // The explosions going off, a rocket's or a grenade's, in the colours of its weapon.
   const explosions = createExplosionView(scene, {
     weapons: content.weapons,
@@ -314,6 +318,22 @@ export function createGameViews(
           camera,
         }),
       dispose: () => targeting.dispose(),
+    }),
+    named('planted', {
+      sync: ({ state: now, alpha, owed }) =>
+        planted.sync({
+          planted: now.planted,
+          before: now.before.planted,
+          enemies: now.enemies,
+          alpha,
+          ahead: owed,
+        }),
+      dispose: () => planted.dispose(),
+    }),
+    named('plantSpot', {
+      sync: ({ state: now, alpha }) =>
+        plantSpot.sync({ targeting: now.targeting, before: now.before.targeting, alpha }),
+      dispose: () => plantSpot.dispose(),
     }),
     named('explosions', {
       sync: ({ state: now, owed, camera }) =>

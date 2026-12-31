@@ -11,7 +11,7 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   `heat.beam`) it overheats: the beam goes off, and comes on again only once it has cooled, 2 s
   later (`heat.cool`; it cools whenever the beam is off, in her hand or not; phase 5 of the
   weapon spec, see Weapons). F and the right button
-  did it before (a toggle, and fire while held); they do nothing now. It does not damage:
+  did it before (a toggle, and fire while held); neither does now. It does not damage:
   **it cuts the actual mesh along the line the beam drew**, and the pieces become rigid
   bodies. Four parts, each knowing nothing of the others' insides:
   - **The weapon** (`lib/laser.ts`, pure): what its beam is doing (`LaserWeapon`, in

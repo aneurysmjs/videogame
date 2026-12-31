@@ -1,6 +1,7 @@
 import type { CameraSettings } from '@/modules/game/lib/camera';
 import type { ChargeTuning } from '@/modules/game/lib/charge';
 import {
+  type CharacterDefinition,
   type Content,
   type DroneDefinition,
   type EnemyDefinition,
@@ -20,6 +21,7 @@ import type { HitscanTuning } from '@/modules/game/lib/hitscan';
 import type { SwitchTuning } from '@/modules/game/lib/inventory';
 import { at, block, cover, type Level, pillar } from '@/modules/game/lib/level';
 import type { MagazineTuning } from '@/modules/game/lib/magazine';
+import type { PlantTuning } from '@/modules/game/lib/planted';
 import type { RecoilTuning } from '@/modules/game/lib/recoil';
 import { type LauncherTuning, launcherSettingsOf } from '@/modules/game/lib/rockets';
 import type { SalvoTuning } from '@/modules/game/lib/salvo';
@@ -272,6 +274,27 @@ export const TEST_THROW: ThrowTuning = Object.freeze({ loft: 20, cook: false });
 /** Its shrapnel: 40 pieces, 10 points each, out to 10 m. */
 export const TEST_SHRAPNEL: ShrapnelTuning = Object.freeze({ count: 40, damage: 10, range: 10 });
 
+/**
+ * What a charge she plants does: within 3 m of her, placed in 0.2 s and armed 0.3 s later, never
+ * expiring, all of its blast within 1 m of 4, then by the quadratic curve.
+ */
+export const TEST_PLANT: PlantTuning = Object.freeze({
+  reach: 3,
+  place: 0.2,
+  arm: 0.3,
+  expires: null,
+  blastRadius: 4,
+  innerRadius: 1,
+  falloff: 'quadratic',
+  blastDamage: 100,
+  edgeDamage: 0,
+  blastPush: 300,
+  knockback: 8,
+});
+
+/** What she carries of the charges: one in her hand, and half a second's cooldown to have another. */
+export const TEST_C4_ROUNDS: MagazineTuning = Object.freeze({ rounds: 1, reload: 0.5 });
+
 /** What she carries of them: one in her hand, half a second to take another, three spare. */
 export const TEST_FRAG_ROUNDS: MagazineTuning = Object.freeze({
   rounds: 1,
@@ -439,9 +462,10 @@ export const TEST_TUNING: Tuning = {
   grenades: { 'grenade-launcher': grenadeSettingsOf(TEST_GRENADES) },
   // The test launcher fires a grenade at a time: a salvo's tests give it one (`TEST_SALVO`).
   salvos: {},
-  // No weapon of the fixtures' content is thrown, shapes its blast or throws shrapnel: the tests of
-  // those give her `TEST_FRAG_GRENADE`, and read them from its file.
+  // No weapon of the fixtures' content is thrown or planted, shapes its blast or throws shrapnel: the
+  // tests of those give her `TEST_FRAG_GRENADE` or `TEST_C4`, and read them from its file.
   throws: {},
+  plants: {},
   blasts: {},
   shrapnels: {},
   // No weapon of the fixtures' content charges: the tests of charging give her
@@ -589,6 +613,24 @@ export const TEST_FRAG_GRENADE: WeaponDefinition = {
   grenade: TEST_FRAG,
   throw: TEST_THROW,
   shrapnel: TEST_SHRAPNEL,
+};
+
+/**
+ * A charge she plants by hand (`TEST_PLANT`), made only of fixture data. Not in `TEST_CONTENT`: the
+ * tests of planting give it to `TEST_SAPPER` (`TEST_SAPPER_CONTENT`).
+ */
+export const TEST_C4: WeaponDefinition = {
+  id: 'test-c4',
+  label: 'Test C4',
+  notes: '',
+  look: { body: '#8a8466', accent: '#ff3b30', bulk: 1.2, form: 'slab' },
+  points: { grip: 0.28, support: 0.3, muzzle: 0.34 },
+  shot: { color: '#ff3b30', impactColor: '#ff6a1f', width: 0.24, length: 0.16, impactSize: 0.4 },
+  cutFace: { color: '#4d4a3a', glow: '#ff8a2a' },
+  tuning: { speed: 20, damage: 0 },
+  fire: { mode: 'single', rate: 120 },
+  magazine: TEST_C4_ROUNDS,
+  plant: TEST_PLANT,
 };
 
 /**
@@ -765,6 +807,10 @@ export const TEST_SOUNDS: NamedSounds = {
   grenadeBounce: { file: 'grenade-bounce.wav', volume: 0.5, variation: 0.2 },
   grenadePin: { file: 'grenade-pin.wav', volume: 0.4, variation: 0.05 },
   grenadeThrow: { file: 'grenade-throw.wav', volume: 0.3, variation: 0.06 },
+  plant: { file: 'plant.wav', volume: 0.35, variation: 0.05 },
+  plantArmed: { file: 'plant-armed.wav', volume: 0.2, variation: 0 },
+  plantRefused: { file: 'plant-refused.wav', volume: 0.3, variation: 0.05 },
+  detonate: { file: 'detonate.wav', volume: 0.5, variation: 0 },
   reload: { file: 'reload.wav', volume: 0.5, variation: 0.04 },
   reloaded: { file: 'reloaded.wav', volume: 0.5, variation: 0.04 },
   dryFire: { file: 'dry-fire.wav', volume: 0.4, variation: 0.08 },
@@ -1074,7 +1120,7 @@ export const TEST_CONTENT: Content = {
       // She carries 2 at most, and her own loadout the first two, on keys 1 and 2, as the shipped
       // one does. A game of all four is `TEST_HER_FOUR`. Four drones fly with her, four of
       // `TEST_DRONE` in her own loadout: as many as flew before a loadout said, not the game's 2.
-      carries: { weapons: 2, drones: 4 },
+      carries: { weapons: 2, drones: 4, charges: 1 },
       loadout: { weapons: [TEST_GUN.id, TEST_LAUNCHER.id], drones: HER_DRONES },
       specials: [],
     },
@@ -1104,6 +1150,28 @@ export const TEST_CONTENT: Content = {
   },
   props: [TEST_PROP],
   levels: [TEST_LEVEL_DEFINITION],
+};
+
+/**
+ * A character who may have two charges planted at once, made only of fixture data: her body and
+ * numbers, `TEST_C4` on key 1 and her gun on 2, and no drones to do her work.
+ */
+export const TEST_SAPPER: CharacterDefinition = {
+  ...TEST_CONTENT.characters[0],
+  id: 'test-sapper',
+  label: 'Test sapper',
+  order: 2,
+  arsenal: [TEST_C4.id, TEST_GUN.id],
+  holds: {},
+  carries: { weapons: 2, drones: 0, charges: 2 },
+  loadout: { weapons: [TEST_C4.id, TEST_GUN.id], drones: [] },
+};
+
+/** `TEST_CONTENT` with `TEST_C4` and whoever plants it: `TEST_SAPPER` after the test player. */
+export const TEST_SAPPER_CONTENT: Content = {
+  ...TEST_CONTENT,
+  weapons: [...TEST_CONTENT.weapons, TEST_C4],
+  characters: [...TEST_CONTENT.characters, TEST_SAPPER],
 };
 
 /**

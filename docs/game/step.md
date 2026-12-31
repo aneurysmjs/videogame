@@ -50,8 +50,10 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     charge of the weapon in her hand and its warning laser (`charging`, a `Charging`: how full,
     0 to 1, whole in the step it fires; the laser's line, `null` that step; the enemy it is
     locked onto, `locked`; `null` while nothing charges; see Weapons, "A shot fired on a charge"), the shots of each gun she carries (`shots`, a `HerShots`: a `Shots` by the gun's id, `gunsOf`: those in flight, and the tracers of those that hit at once, drawn only), her `salvo` and what is drawn of it
-    or of the grenade she is about to throw (`targeting`), what her laser's beam is doing (`laser`) and the beam to draw (`beam`, a `ShownBeam`), the enemies, their bolts by type, their sounds, the rockets in flight
-    (`rockets`), the grenades (`grenades`), the explosions going off (`explosions`), the
+    or of the grenade she is about to throw or the charge she is about to plant (`targeting`), what her laser's beam is doing (`laser`) and the beam to draw (`beam`, a `ShownBeam`), the enemies, their bolts by type, their sounds, the rockets in flight
+    (`rockets`), the grenades (`grenades`), the charges planted (`planted`: each what it is stuck to,
+    where it is in its life and its age; see The C4 in
+    [grenades-and-explosions.md](grenades-and-explosions.md)), the explosions going off (`explosions`), the
     backblasts behind the tubes (`backblasts`, drawn only), the drones
     and their shots, what the drones stopped in the last moments (`interceptions`, drawn only: see
     Drones, "The Interceptor"), the pieces, the step's `noises`, the score (`enemiesDown`), and `before` (what the step began
@@ -63,7 +65,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     cutting, enemies fighting, Sentinels firing, a Medic repairing her and an Interceptor stopping
     a bolt and recharging, and checks
     `JSON.parse(JSON.stringify(state))` against the state with `toStrictEqual` (which tells a
-    missing key from an `undefined` one, and `-0` from `0`) every third step. No serializer: the
+    missing key from an `undefined` one, and `-0` from `0`) every third step; `parts/planted.test.ts`
+    does the same with a charge on a wall and one on an enemy. No serializer: the
     state itself is plain JSON, the groundwork for running `stepGame` on the game server.
   - **What it is played on is not state** (`GameSetup`: the level, the content, the weapons
     her loadout carries on her keys (`carried`; see Weapons, "Her loadout"), the enemies' world
@@ -83,13 +86,14 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   - **What she asks of it** (`GameInput`): the keys' intent, the camera's yaw, the trigger (of
     the weapon in her hand, her laser's beam too), the weapon picked (`pick`: 1 to 4, or none), Q
     (`swap`: her other weapon, `otherKey`; a key in `pick` comes first), the reload key
-    (`reload`: R), and the aim ray from the camera through the crosshair, the middle of the
+    (`reload`: R), F (`detonate`: her armed charges set off), and the aim ray from the camera through the crosshair, the middle of the
     view (`AimRay`), all read once per step before it.
   - **Its order is fixed** (its doc comment lists the eleven parts): controls, the weapon picked
     first (`pick`, `lib/inventory.ts`; Q's key worked out just before, `otherKey`), the weapon put away no longer reloading, then the switch
     counted on by the step's time (`stepSwitch`: what is in her hands neither fires nor reloads
     until the one picked is up); enemies, hearing the last step's noises;
-    the player; her weapon, launcher, grenade launcher or laser, as its lifecycle allows (see Weapons:
+    the player; the charges planted, each following what it is stuck to, and F setting off hers
+    that are armed, or all of them if the last step felled her (`stepHerCharges`); then her weapon, launcher, grenade launcher or laser, as its lifecycle allows (see Weapons:
     time passes for every one of hers first, in her hand or not, its reload and its heat too
     (a laser at full heat overheats there, its beam off that step); the one in her
     hand fires if it may, a round spent, then a reload begins; a gun with a `handling` aims
@@ -99,14 +103,16 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     fills it while its trigger is held, shows its warning laser along the line its shot would
     take (`scanLine`), and fires by itself the step it is full (`stepCharge`); a launcher with a
     salvo charges and sends it here, a grenade a step at most; a grenade thrown by hand is aimed
-    while its trigger is held and leaves the step it is let go of, `stepHerThrow`); the drones, then what their interceptors stop of the enemies' bolts, rockets and grenades in flight (`stepInterceptors`, `lib/intercept.ts`: each gone before it lands or flies on, its body out of the physics engine's world); hits; the rockets and the grenades (sent into the physics engine's
+    while its trigger is held and leaves the step it is let go of, `stepHerThrow`; a charge is planted likewise, `stepHerPlanting`); the drones, then what their interceptors stop of the enemies' bolts, rockets and grenades in flight (`stepInterceptors`, `lib/intercept.ts`: each gone before it lands or flies on, its body out of the physics engine's world); hits; the rockets and the grenades (sent into the physics engine's
     world, stepped once, there, then read), in one call (`stepProjectiles`, see Weapons), every
-    burst an explosion, one that ran out in her hand after them (`herBurst`), and a dud rocket's hit
+    burst an explosion, the charges she set off and one that ran out in her hand after them
+    (`herBursts`), and a dud rocket's hit
     a blow; the backblasts of the rockets fired this
     step, whoever is behind a tube hurt and thrown; the pieces; the laser's beam, on while its trigger is held, a cut a step at most;
     bolts, what her drones repair (`squadRepair`, from the drones as this step moved them, after
     the bolts' damage so a hit is repaired from the step it lands, and never when it downs her),
-    health and respawn (going down ends a switch on the weapon picked); the enemies' own
+    health and respawn (going down ends a switch on the weapon picked; the charges on an enemy that
+    is down now are gone with no burst: `leftPlanted`; hers burst in the next step if she is); the enemies' own
     sounds. **Tests pin it by its
     effects** (`game.test.ts`): enemies see her where the step found her (they move first), a
     noise is heard in the step after it was made, a cut's pieces are what the rest of the
@@ -209,6 +215,11 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
       (`stepPlayer`, `lib/physics.ts`). `rayEntersBox` is a sixth of the time by itself,
       across the enemies and the drones: every line is asked of every block, and a level's
       blocks are in no grid. The step's own parts leave 8 KB, the new game they return.
+    - **What planted charges cost it** (milestone 3 of the explosive system, 2026-12-31: the same
+      machine on battery, 21 games of 1,300 steps that carry no C4, three runs each turn about):
+      nothing to be seen without one (73.1, 73.4 and 73.1 µs a step before, 72.9, 73.4 and 73.3
+      after). On the arena's walking enemies, 29.6 µs a step with none, 30.6 with one and 30.8
+      with eight planted (one left by the end: her drones felled the enemy the others were on).
   - **The engine around it** (`createGame.ts`): each step, read the input, call `stepGame`,
     give the mouse its yaw, play the events. Each frame, one `GameFrame` (the state, the setup
     it is played on now, its tuning, `alpha`, `elapsed`, `real`, `owed`, whether she respawned,

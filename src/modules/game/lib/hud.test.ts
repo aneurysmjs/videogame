@@ -75,6 +75,7 @@ describe('weaponHud', () => {
       ready: 1,
       magazines: {},
       heats: {},
+      planted: {},
     });
     expect(weaponHud({ armed: 2, reload: 0, cooldown: 3 })).toEqual({
       armed: 2,
@@ -82,6 +83,7 @@ describe('weaponHud', () => {
       ready: 1,
       magazines: {},
       heats: {},
+      planted: {},
     });
   });
 
@@ -241,6 +243,20 @@ describe('sameWeaponHud', () => {
     expect(sameWeaponHud(hot(0.5), hot(0.55))).toBe(false);
     expect(sameWeaponHud(hot(1), hot(1, true))).toBe(false);
     expect(sameWeaponHud(INITIAL_WEAPON_HUD, hot(0))).toBe(false);
+  });
+});
+
+describe('the charges she has planted, in the HUD', () => {
+  it('differ with their count, or their cap', () => {
+    const with2 = (count: number, of = 2) => ({
+      ...INITIAL_WEAPON_HUD,
+      planted: { 2: { count, of } },
+    });
+
+    expect(sameWeaponHud(with2(1), with2(1))).toBe(true);
+    expect(sameWeaponHud(with2(1), with2(2))).toBe(false);
+    expect(sameWeaponHud(with2(1), with2(1, 3))).toBe(false);
+    expect(sameWeaponHud(INITIAL_WEAPON_HUD, with2(0))).toBe(false);
   });
 });
 

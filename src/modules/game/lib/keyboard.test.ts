@@ -8,6 +8,7 @@ import {
   type KeyPress,
   keyUp,
   readIntent,
+  readDetonateKey,
   readMarkKey,
   readReloadKey,
   readSwapKey,
@@ -90,6 +91,7 @@ describe('keyDown', () => {
   it('ignores keys with modifiers, and keys the game does not use', () => {
     expect(keyDown(INITIAL_KEYBOARD, press('KeyW', { metaKey: true }))).toBe(INITIAL_KEYBOARD);
     expect(keyDown(INITIAL_KEYBOARD, press('Tab'))).toBe(INITIAL_KEYBOARD);
+    expect(keyDown(INITIAL_KEYBOARD, press('KeyT'))).toBe(INITIAL_KEYBOARD);
   });
 
   it('does not mutate the state it is given', () => {
@@ -99,9 +101,8 @@ describe('keyDown', () => {
 });
 
 describe('the laser', () => {
-  it('is no longer switched by F: F is not the game\u2019s, and 4 takes the laser up', () => {
-    expect(isGameKey(press('KeyF'))).toBe(false);
-    expect(keyDown(INITIAL_KEYBOARD, press('KeyF'))).toBe(INITIAL_KEYBOARD);
+  it('is not switched by F: F sets off her charges, and 4 takes the laser up', () => {
+    expect(readWeaponKey(down('KeyF')).pick).toBeNull();
     expect(readWeaponKey(down('Digit4')).pick).toBe(4);
   });
 });
@@ -259,9 +260,24 @@ describe('isGameKey', () => {
     expect(isGameKey(press('Digit3'))).toBe(true);
     expect(isGameKey(press('Digit4'))).toBe(true);
     expect(isGameKey(press('Digit5'))).toBe(false);
-    expect(isGameKey(press('KeyF'))).toBe(false);
+    expect(isGameKey(press('KeyF'))).toBe(true);
+    expect(isGameKey(press('KeyT'))).toBe(false);
     expect(isGameKey(press('Tab'))).toBe(false);
     expect(isGameKey(press('KeyW', { ctrlKey: true }))).toBe(false);
+  });
+});
+
+describe('readDetonateKey', () => {
+  it('reads a press of F once, however long it is held', () => {
+    const held = keyDown(down('KeyF'), press('KeyF', { repeat: true }));
+    const read = readDetonateKey(held);
+
+    expect(read.detonate).toBe(true);
+    expect(readDetonateKey(read.state).detonate).toBe(false);
+    // Still held: the browser repeats it, and it is no press.
+    const repeated = keyDown(read.state, press('KeyF', { repeat: true }));
+    expect(readDetonateKey(repeated).detonate).toBe(false);
+    expect(readDetonateKey(INITIAL_KEYBOARD)).toEqual({ detonate: false, state: INITIAL_KEYBOARD });
   });
 });
 

@@ -2,7 +2,7 @@
   "id": "player",
   "label": "Alice",
   "order": 1,
-  "notes": "Her hold is what her arms reach (they are short). Her arsenal is the weapons she may carry; she carries 2 of them at most in a loadout picked for her on the screen before a game (carries), and her own loadout the ones she carries when none is picked, in the order of her keys: the compact gun (the assault rifle) on key 1 and the rocket launcher on 2. It is held to her cap as any pick is, and the screen opens with it for a player who has picked none. She holds the rocket launcher on her right shoulder (its hold of its own, in `holds`): the tube over it, beside her head, her right hand on its grip. Every other weapon of hers is held where her gun is. Her arsenal's last two are the PTR41, which fires on a charge, and the fragmentation grenade, which she throws by hand (their files say how); with her keys 1 to 4, the workbench's Arena plays the first four of it, so those two are played from a pick. She walks at 3 m/s, under the 3.5 m/s her run plays from, and runs at 6 m/s while Shift is held. Her name is Alice, and her id stays \"player\": the picks kept in browsers and the editor's drafts are keyed by it. She is the first character (order 1), the one played when none is picked. Her specials are none: there are none yet. She has 100 health (her tuning's health): what she starts with and comes back with, and heals up to; a shot takes its weapon's damage off it, as it does an enemy's. Two drones fly with her (carries: her drones' slots, always all of them filled), and her own loadout's are two Sentinels: what flies when she has picked none.",
+  "notes": "Her hold is what her arms reach (they are short). Her arsenal is the weapons she may carry; she carries 2 of them at most in a loadout picked for her on the screen before a game (carries), and her own loadout the ones she carries when none is picked, in the order of her keys: the compact gun (the assault rifle) on key 1 and the rocket launcher on 2. It is held to her cap as any pick is, and the screen opens with it for a player who has picked none. She holds the rocket launcher on her right shoulder (its hold of its own, in `holds`): the tube over it, beside her head, her right hand on its grip. Every other weapon of hers is held where her gun is. Her arsenal's last three are the PTR41, which fires on a charge, the fragmentation grenade, which she throws by hand, and the C4, which she plants (their files say how); with her keys 1 to 4, the workbench's Arena plays the first four of it, so those three are played from a pick. She may have one charge planted at a time (carries.charges), apart from those she has left. She walks at 3 m/s, under the 3.5 m/s her run plays from, and runs at 6 m/s while Shift is held. Her name is Alice, and her id stays \"player\": the picks kept in browsers and the editor's drafts are keyed by it. She is the first character (order 1), the one played when none is picked. Her specials are none: there are none yet. She has 100 health (her tuning's health): what she starts with and comes back with, and heals up to; a shot takes its weapon's damage off it, as it does an enemy's. Two drones fly with her (carries: her drones' slots, always all of them filled), and her own loadout's are two Sentinels: what flies when she has picked none.",
   "model": "player",
   "clips": {
     "idle": "Idle_11",
@@ -43,11 +43,13 @@
     "grenade-launcher",
     "laser",
     "ptr41",
-    "frag-grenade"
+    "frag-grenade",
+    "c4"
   ],
   "carries": {
     "weapons": 2,
-    "drones": 2
+    "drones": 2,
+    "charges": 1
   },
   "loadout": {
     "weapons": ["compact-gun", "rocket-launcher"],

@@ -3,7 +3,12 @@ import type { InterceptorKind } from '@/modules/game/lib/drones';
 import type { Heat } from '@/modules/game/lib/heat';
 import type { WeaponKey } from '@/modules/game/lib/inventory';
 import { type MagazineReport, reloadShare } from '@/modules/game/lib/magazine';
-import type { HerHeats, HerMagazines } from '@/modules/game/lib/step/readouts';
+import type {
+  HerHeats,
+  HerMagazines,
+  HerPlanted,
+  PlantedReport,
+} from '@/modules/game/lib/step/readouts';
 import { type WeaponCategory, weaponCategory, weaponOf } from '@/modules/game/lib/weaponRegistry';
 
 /** What the HUD shows of the player, folded from the game's `onPlayerHealth` reports. */
@@ -76,6 +81,8 @@ export interface WeaponHud {
   magazines: Partial<Record<WeaponKey, MagazineHud>>;
   /** The heat of her weapons that have one (her laser), by the key each is on. */
   heats: Partial<Record<WeaponKey, HeatHud>>;
+  /** Her charges planted, of her cap, by the key of each of her weapons that plants them. */
+  planted: Partial<Record<WeaponKey, PlantedReport>>;
 }
 
 export const INITIAL_WEAPON_HUD: WeaponHud = {
@@ -84,6 +91,7 @@ export const INITIAL_WEAPON_HUD: WeaponHud = {
   ready: 1,
   magazines: {},
   heats: {},
+  planted: {},
 };
 
 /** Into how many steps the reload is shown: a report each, not one a frame. */
@@ -101,6 +109,8 @@ export interface WeaponHudParams {
   magazines?: HerMagazines;
   /** Her weapons' heat, by key (`herHeats`): none, unless given. */
   heats?: HerHeats;
+  /** Her charges planted, by key (`herPlanted`): none, unless given. */
+  planted?: HerPlanted;
 }
 
 /** `share` rounded down to a step of `READY_STEPS`, between 0 and 1. */
@@ -144,6 +154,7 @@ export function weaponHud({
   cooldown,
   magazines = {},
   heats = {},
+  planted = {},
 }: WeaponHudParams): WeaponHud {
   return {
     armed,
@@ -153,6 +164,7 @@ export function weaponHud({
       Object.entries(magazines).map(([key, report]) => [key, magazineHud(report)]),
     ),
     heats: Object.fromEntries(Object.entries(heats).map(([key, heat]) => [key, heatHud(heat)])),
+    planted,
   };
 }
 
@@ -166,6 +178,11 @@ function sameMagazine(a: MagazineHud | undefined, b: MagazineHud | undefined): b
 /** Whether two heats show the same. */
 function sameHeat(a: HeatHud | undefined, b: HeatHud | undefined): boolean {
   return a?.level === b?.level && a?.overheated === b?.overheated;
+}
+
+/** Whether two counts of planted charges show the same. */
+function samePlanted(a: PlantedReport | undefined, b: PlantedReport | undefined): boolean {
+  return a?.count === b?.count && a?.of === b?.of;
 }
 
 /** Whether every key of `a` and `b` shows the same, by `same`. */
@@ -186,7 +203,8 @@ export function sameWeaponHud(a: WeaponHud, b: WeaponHud): boolean {
     a.switching === b.switching &&
     a.ready === b.ready &&
     sameByKey(a.magazines, b.magazines, sameMagazine) &&
-    sameByKey(a.heats, b.heats, sameHeat)
+    sameByKey(a.heats, b.heats, sameHeat) &&
+    sameByKey(a.planted, b.planted, samePlanted)
   );
 }
 

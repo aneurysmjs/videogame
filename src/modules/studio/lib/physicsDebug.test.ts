@@ -7,9 +7,15 @@ import {
   EXPLOSION,
   type Explosion,
 } from '@/modules/game/lib/explosions';
-import { TEST_GRENADE_LAUNCHER, TEST_GRENADES } from '@/modules/game/lib/fixtures';
+import {
+  TEST_C4,
+  TEST_GRENADE_LAUNCHER,
+  TEST_GRENADES,
+  TEST_PLANT,
+} from '@/modules/game/lib/fixtures';
 import type { Grenade } from '@/modules/game/lib/grenades';
 import type { Box, Vec3 } from '@/modules/game/lib/level';
+import { PLANT, type PlantedCharge } from '@/modules/game/lib/planted';
 import { length, sub, UNTURNED, ZERO } from '@/modules/game/lib/vec3';
 import {
   blastSegments,
@@ -19,6 +25,7 @@ import {
   markContacts,
   NO_PHYSICS_DEBUG,
   PHYSICS_DEBUG,
+  plantedSegments,
   radiusAtShare,
   trackPaths,
 } from '@/modules/studio/lib/physicsDebug';
@@ -306,5 +313,50 @@ describe('debugSegments', () => {
     expect(countOf(segments, 'contact')).toBe(3);
     // Out of the floor it touched, up.
     expect(normal.to.y).toBeGreaterThan(normal.from.y);
+  });
+});
+
+describe('plantedSegments', () => {
+  const charge: PlantedCharge = {
+    id: 1,
+    weapon: TEST_C4.id,
+    by: 0,
+    on: { kind: 'level' },
+    position: vec(2, 1, 0),
+    normal: vec(1, 0, 0),
+    phase: 'armed',
+    age: 3,
+  };
+
+  it('draws the rings its blast would have, from where it would burst, faint until it is armed', () => {
+    const armed = plantedSegments({ charge, blast: TEST_PLANT });
+
+    for (const ink of ['centre', 'reach', 'inner', 'falloff'] as const) {
+      expect(countOf(armed, ink)).toBeGreaterThan(0);
+    }
+    const reach = armed.filter(({ ink }) => ink === 'reach');
+    for (const { from } of reach) {
+      expect(length(sub(from, vec(2 + PLANT.proud, 1, 0)))).toBeCloseTo(TEST_PLANT.blastRadius, 6);
+    }
+    const [waiting] = plantedSegments({
+      charge: { ...charge, phase: 'placing' },
+      blast: TEST_PLANT,
+    });
+    expect(waiting.strength).toBeLessThan(armed[0].strength);
+    expect(plantedSegments({ charge, blast: null })).toEqual([]);
+  });
+
+  it('is part of what the view draws', () => {
+    const drawn = debugSegments({
+      debug: NO_PHYSICS_DEBUG,
+      grenades: [],
+      explosions: [],
+      planted: [charge],
+      blocks: [],
+      gravityOf: () => GRAVITY,
+      blastOf: () => TEST_PLANT,
+    });
+
+    expect(drawn).toEqual(plantedSegments({ charge, blast: TEST_PLANT }));
   });
 });

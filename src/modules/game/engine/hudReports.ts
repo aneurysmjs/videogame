@@ -16,6 +16,7 @@ import {
   chargeOf,
   herHeats,
   herMagazines,
+  herPlanted,
   launcherWait,
   spreadOf,
 } from '@/modules/game/lib/step/readouts';
@@ -122,6 +123,7 @@ export function createHudReports(events: HudEvents): HudReports {
       cooldown,
       magazines: herMagazines(setup, state),
       heats: herHeats(setup, state),
+      planted: herPlanted(setup, state),
       switching: switchShare(state),
     });
 

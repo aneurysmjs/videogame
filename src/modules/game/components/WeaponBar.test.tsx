@@ -20,7 +20,9 @@ describe('WeaponBar', () => {
     expect(gun).toHaveAttribute('aria-current', 'true');
     expect(launcher).not.toHaveAttribute('aria-current');
 
-    act(() => weapon.set({ armed: 2, switching: null, ready: 1, magazines: {}, heats: {} }));
+    act(() =>
+      weapon.set({ armed: 2, switching: null, ready: 1, magazines: {}, heats: {}, planted: {} }),
+    );
     expect(launcher).toHaveAttribute('aria-current', 'true');
     expect(gun).not.toHaveAttribute('aria-current');
   });
@@ -32,6 +34,7 @@ describe('WeaponBar', () => {
       ready: 0.25,
       magazines: {},
       heats: {},
+      planted: {},
     });
     render(<WeaponBar slots={SLOTS} weapon={weapon} />);
 
@@ -39,7 +42,9 @@ describe('WeaponBar', () => {
       screen.getByRole<HTMLProgressElement>('progressbar', { name: 'Reloading' });
 
     expect(reload().value).toBe(0.25);
-    act(() => weapon.set({ armed: 2, switching: null, ready: 1, magazines: {}, heats: {} }));
+    act(() =>
+      weapon.set({ armed: 2, switching: null, ready: 1, magazines: {}, heats: {}, planted: {} }),
+    );
     expect(reload().value).toBe(1);
   });
 
@@ -50,6 +55,7 @@ describe('WeaponBar', () => {
       ready: 1,
       magazines: { 3: { rounds: 2, of: 3, loading: null } },
       heats: {},
+      planted: {},
     });
     render(<WeaponBar slots={SLOTS} weapon={weapon} />);
     const [gun, , lobber] = within(screen.getByRole('list', { name: 'Weapons' })).getAllByRole(
@@ -69,6 +75,7 @@ describe('WeaponBar', () => {
         ready: 1,
         magazines: { 3: { rounds: 0, of: 3, loading: 0.4 } },
         heats: {},
+        planted: {},
       }),
     );
     expect(lobber).toHaveTextContent('0/3');
@@ -83,10 +90,34 @@ describe('WeaponBar', () => {
         ready: 1,
         magazines: { 3: { rounds: 3, of: 3, loading: null } },
         heats: {},
+        planted: {},
       }),
     );
     expect(lobber).toHaveTextContent('3/3');
     expect(within(lobber).queryByRole('progressbar')).toBeNull();
+  });
+
+  it('counts the charges she has planted of her cap, beside its rounds, for a weapon that plants', () => {
+    const hud = (count: number) => ({
+      armed: 2 as const,
+      switching: null,
+      ready: 1,
+      magazines: { 2: { rounds: 1, of: 1, spare: 2, loading: null } },
+      heats: {},
+      planted: { 2: { count, of: 2 } },
+    });
+    const weapon = createLatest<WeaponHud>(hud(0));
+    render(<WeaponBar slots={SLOTS} weapon={weapon} />);
+    const [gun, second] = within(screen.getByRole('list', { name: 'Weapons' })).getAllByRole(
+      'listitem',
+    );
+
+    expect(within(second).getByText('0 of 2 planted')).toBeInTheDocument();
+    expect(second).toHaveTextContent('1/1 +2');
+    expect(within(gun).queryByText(/planted/)).toBeNull();
+
+    act(() => weapon.set(hud(1)));
+    expect(within(second).getByText('1 of 2 planted')).toBeInTheDocument();
   });
 
   it('shows the spares after a plus, for a weapon that runs out of them, down to none', () => {

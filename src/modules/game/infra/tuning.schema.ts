@@ -21,6 +21,7 @@ import {
   salvoTuningSchema,
   scopeTuningSchema,
   settingSchema,
+  plantSettingsSchema,
   shrapnelTuningSchema,
   throwSettingsSchema,
   weaponTuningSchema,
@@ -86,6 +87,8 @@ const BLASTS = Object.keys(DEFAULT_TUNING.blasts);
 const SHRAPNELS = Object.keys(DEFAULT_TUNING.shrapnels);
 /** The ids of the weapons she throws by hand. */
 const THROWS = Object.keys(DEFAULT_TUNING.throws);
+/** The ids of the weapons she plants. */
+const PLANTS = Object.keys(DEFAULT_TUNING.plants);
 /** The ids of the weapons that charge a salvo. */
 const SALVOS = Object.keys(DEFAULT_TUNING.salvos);
 /** The ids of the weapons that fire on a charge of their own. */
@@ -131,6 +134,8 @@ export interface TuningIds {
   shrapnels?: readonly string[];
   /** The weapons she throws by hand: none, unless given. */
   throws?: readonly string[];
+  /** The weapons she plants: none, unless given. */
+  plants?: readonly string[];
   /** The weapons that charge a salvo: none, unless given. */
   salvos?: readonly string[];
   /** The weapons that fire on a charge of their own: none, unless given. */
@@ -167,6 +172,7 @@ export function tuningSchemaFor({
   shrapnels = [],
   salvos = [],
   throws = [],
+  plants = [],
   charges = [],
   scopes = [],
 }: TuningIds) {
@@ -200,6 +206,7 @@ export function tuningSchemaFor({
     shrapnels: byId(shrapnels, shrapnelTuningSchema),
     salvos: byId(salvos, salvoTuningSchema),
     throws: byId(throws, throwSettingsSchema),
+    plants: byId(plants, plantSettingsSchema),
     charges: byId(charges, chargeTuningSchema),
     scopes: byId(scopes, scopeTuningSchema),
   }) satisfies z.ZodType<Tuning>;
@@ -225,6 +232,7 @@ export const tuningSchema = tuningSchemaFor({
   shrapnels: SHRAPNELS,
   salvos: SALVOS,
   throws: THROWS,
+  plants: PLANTS,
   charges: CHARGES,
   scopes: SCOPES,
 });
@@ -519,6 +527,7 @@ const IDS_OF: Record<RowGroup, readonly string[]> = {
   shrapnels: SHRAPNELS,
   salvos: SALVOS,
   throws: THROWS,
+  plants: PLANTS,
   charges: CHARGES,
   scopes: SCOPES,
 };
@@ -663,6 +672,7 @@ export function readSavedTuning(saved: unknown): Tuning {
     shrapnels: readByWeapon('shrapnels', groupOf('shrapnels')),
     salvos: readByWeapon('salvos', groupOf('salvos')),
     throws: readByWeapon('throws', groupOf('throws')),
+    plants: readByWeapon('plants', groupOf('plants')),
     charges: readByWeapon('charges', groupOf('charges')),
     scopes: readByWeapon('scopes', groupOf('scopes')),
   };

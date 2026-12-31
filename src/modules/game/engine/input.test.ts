@@ -33,8 +33,8 @@ describe('createKeyboardInput', () => {
     expect(input.read().jump).toBe(false);
   });
 
-  it('leaves F to the browser: the laser is on 4', () => {
-    expect(press('KeyF').defaultPrevented).toBe(false);
+  it('leaves a key the game does not use to the browser: the laser is on 4', () => {
+    expect(press('KeyT').defaultPrevented).toBe(false);
     expect(press('Digit4').defaultPrevented).toBe(true);
 
     expect(input.readWeaponKey()).toBe(4);
@@ -46,6 +46,14 @@ describe('createKeyboardInput', () => {
 
     expect(input.readReloadKey()).toBe(true);
     expect(input.readReloadKey()).toBe(false);
+  });
+
+  it('reads a press of F once, and claims it from the page', () => {
+    expect(press('KeyF').defaultPrevented).toBe(true);
+    press('KeyF', { repeat: true });
+
+    expect(input.readDetonateKey()).toBe(true);
+    expect(input.readDetonateKey()).toBe(false);
   });
 
   it('reads a press of Q once, and claims it from the page', () => {

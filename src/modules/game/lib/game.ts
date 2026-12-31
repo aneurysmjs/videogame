@@ -8,6 +8,7 @@ import { type CutPiece, stepFragments } from '@/modules/game/lib/fragments';
 import { inHand } from '@/modules/game/lib/inventory';
 import { beamEnd } from '@/modules/game/lib/laser';
 import { jumped, stepPlayer } from '@/modules/game/lib/physics';
+import { leftPlanted } from '@/modules/game/lib/planted';
 import {
   clankLoudness,
   hear,
@@ -22,6 +23,7 @@ import { stepBlasts } from '@/modules/game/lib/step/parts/blasts';
 import { stepSquad } from '@/modules/game/lib/step/parts/drones';
 import { stepFoes } from '@/modules/game/lib/step/parts/enemies';
 import { stepLaser } from '@/modules/game/lib/step/parts/laser';
+import { stepHerCharges } from '@/modules/game/lib/step/parts/planted';
 import { heard, sounded, type StepLog, type StepScene } from '@/modules/game/lib/step/parts/scene';
 import { stepSurvival } from '@/modules/game/lib/step/parts/vitals';
 import { stepArming, stepHerWeapon } from '@/modules/game/lib/step/parts/weapon';
@@ -98,8 +100,12 @@ export interface StepGameParams<S, P extends CutPiece> {
  *    fires by itself once full, its warning laser cast meanwhile along the line its shot would take,
  *    both locked onto an enemy in sight within its aim area (`lib/charge.ts`, `lockOn`,
  *    `GameState.charging`); a grenade thrown by hand is aimed while the trigger is held, its arc
- *    worked out anew each step, and leaves once let go of (`lib/throw.ts`); her laser's beam is on while the trigger is held,
- *    from a step it may come on in;
+ *    worked out anew each step, and leaves once let go of (`lib/throw.ts`); a charge planted by hand
+ *    shows the spot it would go on meanwhile, and is planted there once let go of
+ *    (`lib/planted.ts`), and before any of this, those planted follow what they are stuck to and F
+ *    sets off the armed ones, and her going down in the last step all of them, which burst in
+ *    part 7; her laser's beam is on while the trigger is
+ *    held, from a step it may come on in;
  * 5. the drones: their shots in flight, then `stepDrones`, round her as part 3 left her (on a
  *    jump made in the air, two go under her feet in the step she makes it), then what their
  *    interceptors stop of what the enemies fired (`stepInterceptors`, `lib/intercept.ts`): a bolt,
@@ -121,7 +127,8 @@ export interface StepGameParams<S, P extends CutPiece> {
  *    step's beam meets the pieces;
  * 10. the enemies' bolts, each type's damage taken off her, what her drones repair (`squadRepair`,
  *    `repair`: after every hurt of the step, from the drones as part 5 moved them), her health
- *    (`stepVitals`), and her respawn;
+ *    (`stepVitals`), and her respawn. Then, every hurt landed, the charges on an enemy that is down
+ *    are gone (`leftPlanted`);
  * 11. the enemies' own sounds (`stepEnemySounds`), now that who moved, fought and fell is settled.
  *
  * Returns the game after it, what it caused outside itself (sounds, muzzle flashes, the score,
@@ -154,6 +161,7 @@ export function stepGame<S, P extends CutPiece>(
     fragments: state.fragments,
     rockets: state.rockets,
     grenades: state.grenades,
+    planted: state.planted,
     targeting: state.targeting,
   };
 
@@ -216,7 +224,9 @@ export function stepGame<S, P extends CutPiece>(
     sounded(log, 'jump', null);
   }
 
-  // 4. Her weapon: the one in her hand, fired as its mode reads the trigger.
+  // 4. The charges she has planted: each on its enemy where it now stands, and F sets off those
+  // armed. Then her weapon: the one in her hand, fired as its mode reads the trigger.
+  const charges = stepHerCharges(state.planted, { scene, enemies: foes.enemies });
   const held = inHand(setup.carried, arming.armed);
   const fired = stepHerWeapon(
     {
@@ -225,6 +235,7 @@ export function stepGame<S, P extends CutPiece>(
       salvo: arming.salvo,
       rockets: foes.rockets,
       grenades: state.grenades,
+      planted: charges.planted,
     },
     {
       scene,
@@ -232,6 +243,7 @@ export function stepGame<S, P extends CutPiece>(
       arming,
       held,
       targets,
+      enemies: foes.enemies,
       lastBeam: state.laser.beam,
       lastCharge: state.charging,
     },
@@ -271,7 +283,7 @@ export function stepGame<S, P extends CutPiece>(
       droneHits: squad.hits,
       enemyBackblasts: foes.backblasts,
       herBackblast: fired.backblast,
-      herBurst: fired.burst,
+      herBursts: fired.burst ? [fired.burst, ...charges.bursts] : charges.bursts,
     },
   );
 
@@ -321,6 +333,10 @@ export function stepGame<S, P extends CutPiece>(
     { scene, enemies: cut.enemies },
   );
 
+  // Every hurt of the step has landed: a charge on an enemy it felled is gone, with no burst. If she
+  // went down, all of hers burst in the next step (part 4).
+  const planted = leftPlanted(fired.planted, cut.enemies);
+
   // 11. The enemies' own sounds, now that this step has settled who moved, fought and fell.
   const sounds = stepEnemySounds(state.enemySounds, {
     before: survived.before.enemies,
@@ -364,6 +380,7 @@ export function stepGame<S, P extends CutPiece>(
       bolts: survived.bolts,
       rockets: cut.rockets,
       grenades: field.grenades,
+      planted,
       explosions: field.explosions,
       backblasts: field.backblasts,
       enemySounds: sounds.tracks,

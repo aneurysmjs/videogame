@@ -141,6 +141,7 @@ export function createPlayerView(
         characterView.wield(lookOf(inHand(on.carried, wielded)));
       }
       place({ state: now, alpha, frameTime: elapsed });
+      const throws = Boolean(inHand(on.carried, drawn.key).weapon.throw);
       characterView.sync({
         player,
         alive: isAlive(vitals),
@@ -151,8 +152,10 @@ export function createPlayerView(
         lifted: now.drones.some((drone) => drone.lifting),
         reloading: reloadingInHand(on, now),
         up: drawn.up,
-        // A grenade she has thrown is out of her hands until she has taken the next.
-        winding: now.targeting !== null && !!inHand(on.carried, drawn.key).weapon.throw,
+        // A grenade she has thrown, or a charge she has planted, is out of her hands until she has
+        // taken the next. Only a throw has a clip.
+        winding: now.targeting !== null && throws,
+        swings: throws,
         gone: thrownAway(on, { key: drawn.key, weapons: now.weapons }),
       });
       follow.place({ character, frameTime: real, snap: cut });

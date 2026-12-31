@@ -22,7 +22,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   (`otherKey`); before her first switch, key 2; with one, nothing. It goes through the same switch
   (see Weapons, "The game plays her loadout"). A number key and Q pressed before one step: the
   later is the one read; each is once a press (a held key's repeat picks nothing again). The wheel
-  switches nothing. F does nothing (the laser's, before it was on 4). The right button, held,
+  switches nothing. F sets off every armed charge she has planted, whatever is in
+  her hand (`detonate`, `readDetonateKey`, once a press; see The C4 in
+  [grenades-and-explosions.md](grenades-and-explosions.md)); with none planted it does nothing. The right button, held,
   looks through the scope of the weapon in her hand, if it has one (the PTR41 and her assault
   rifle; see Camera, "Through a scope"), and opens no menu over the game. R reloads the
   weapon in her hand, if it has a magazine that is not full and rounds to fill it from (a
@@ -37,7 +39,7 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   over it, the corner keeps only Click to play while the mouse is free. Its list
   (`ControlsList`, a term for each key and its meaning) gives the keys of the loadout the game
   plays (its `slots`, `weaponSlots`): one number key a weapon, Q with two or more, and the
-  salvo's, the charge's, the scope's (Right click) and the laser's rows on the keys of the
+  salvo's, the throw's, the plant's with F's, the charge's, the scope's (Right click) and the laser's rows on the keys of the
   weapons that have them, none for one she does not carry. The workbench's Arena still shows the list on the game, with Click to
   play (`ControlsHint`).
   - **She faces what the crosshair is on, walking or standing**: turn the camera and she turns

@@ -32,6 +32,8 @@ export interface GameInput {
   swap?: boolean;
   /** The reload key was pressed since the last step: the weapon in her hand reloads. */
   reload?: boolean;
+  /** F was pressed since the last step: every armed charge of hers goes off, whatever she holds. */
+  detonate?: boolean;
   /** The run key (Shift) is held: she runs at her run speed. Without it she walks. */
   run?: boolean;
 }

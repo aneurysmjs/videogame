@@ -8,12 +8,13 @@ import {
   lockOn,
   stepCharge,
 } from '@/modules/game/lib/charge';
-import type { Target } from '@/modules/game/lib/enemies';
+import type { Enemy, Target } from '@/modules/game/lib/enemies';
 import type { Burst } from '@/modules/game/lib/explosions';
 import { intervalOf, pullTrigger } from '@/modules/game/lib/fire';
 import { type Grenades, launchGrenade, lobShot } from '@/modules/game/lib/grenades';
 import { type HandlingTuning, spreadShot, turnAim } from '@/modules/game/lib/handling';
 import type { HitscanTuning } from '@/modules/game/lib/hitscan';
+import { launchProjectile } from '@/modules/game/lib/inFlight';
 import {
   inHand,
   otherKey,
@@ -28,6 +29,7 @@ import type { Beam } from '@/modules/game/lib/laser';
 import type { Level, Vec3 } from '@/modules/game/lib/level';
 import { magazineOf } from '@/modules/game/lib/magazine';
 import type { PlayerState } from '@/modules/game/lib/physics';
+import { plantedBy, type PlantedCharges } from '@/modules/game/lib/planted';
 import { fireRocket, ROCKET, type Rockets } from '@/modules/game/lib/rockets';
 import {
   chargeShare,
@@ -48,6 +50,7 @@ import {
 } from '@/modules/game/lib/shooting';
 import type { GameEvent } from '@/modules/game/lib/step/events';
 import { aimShot, coneNow, rocketShot, sightedShot } from '@/modules/game/lib/step/parts/aim';
+import { stepHerPlanting } from '@/modules/game/lib/step/parts/planted';
 import {
   type FiredBackblast,
   type GunHit,
@@ -72,6 +75,7 @@ import {
   holdCharge,
   loaded,
   outOfRounds,
+  recharge,
   recoil,
   reload,
   setWeapon,
@@ -100,7 +104,14 @@ interface Holding {
 
 /** What `tuned`'s lifecycle is read with (`lib/weaponState.ts`), held as said. */
 function contextOf(tuned: TunedWeapon, { held, sending, switching }: Holding): WeaponContext {
-  return { magazine: tuned.magazine, interval: intervalOf(tuned.fire), held, sending, switching };
+  return {
+    magazine: tuned.magazine,
+    interval: intervalOf(tuned.fire),
+    held,
+    sending,
+    switching,
+    recharges: tuned.plant !== null,
+  };
 }
 
 /** The trigger of someone who is down: let go of, whatever the button does. */
@@ -280,6 +291,8 @@ export interface HerWeapons {
   salvo: Salvo;
   rockets: Rockets;
   grenades: Grenades;
+  /** The charges planted, everyone's: hers count against her cap. */
+  planted: PlantedCharges;
 }
 
 export interface StepHerWeaponParams {
@@ -292,6 +305,8 @@ export interface StepHerWeaponParams {
   held: CarriedWeapon;
   /** The enemies up, as they stand now. */
   targets: readonly Target[];
+  /** Every enemy as it now stands and turns: what a charge she plants sticks to. */
+  enemies: readonly Enemy[];
   /** Her laser's beam as the last step left it: on through that step, it heated the laser. */
   lastBeam: Beam | null;
   /** The charge of the weapon in her hand as the last step left it: what it was locked onto. */
@@ -302,7 +317,7 @@ export interface StepHerWeaponParams {
 export interface HerWeaponFired extends HerWeapons {
   /**
    * The circle a salvo falls on, and while it charges the very arc a grenade would leave on; or the
-   * arc of the grenade she is about to throw.
+   * arc of the grenade she is about to throw, or the spot of the charge she is about to plant.
    */
   targeting: Targeting | null;
   /** What her weapon is on: whatever the trigger is held on, between shots too. */
@@ -331,12 +346,12 @@ export interface HerWeaponFired extends HerWeapons {
  */
 export function stepHerWeapon(
   hers: HerWeapons,
-  { scene, player, arming, held, targets, lastBeam, lastCharge }: StepHerWeaponParams,
+  { scene, player, arming, held, targets, enemies, lastBeam, lastCharge }: StepHerWeaponParams,
 ): HerWeaponFired {
   const { setup, input, dt, alive, armoury, bodies, log } = scene;
   const { level, world } = setup;
   const { shots } = hers;
-  let { weapons, salvo, rockets, grenades } = hers;
+  let { weapons, salvo, rockets, grenades, planted } = hers;
   const id = held.weapon.id;
   /** The weapon picked's part in the switch: `equipping` until it is up. */
   const coming = switchPhaseOf(arming, arming.armed);
@@ -405,8 +420,24 @@ export function stepHerWeapon(
           targets,
         })
       : null;
-  const filling = charged ? charged.charged : (thrown?.held ?? null);
-  const kept: WeaponState = charged || thrown ? holdCharge(asked, filling, using) : asked;
+  // A charge she plants likewise: held, she sees the spot, and let go of, it is planted there
+  // (`lib/planted.ts`).
+  const planting =
+    tuned.plant &&
+    stepHerPlanting({
+      scene,
+      player,
+      weapon: id,
+      tuning: tuned.plant,
+      planted,
+      held: asked.charge,
+      trigger,
+      able: canFire(asked, using),
+      enemies,
+    });
+  const filling = charged ? charged.charged : ((thrown ?? planting)?.held ?? null);
+  const kept: WeaponState =
+    charged || thrown || planting ? holdCharge(asked, filling, using) : asked;
   weapons = setWeapon(weapons, id, kept);
   /** It charges on through this step: its laser is shown along where its shot would go. */
   const charging = charged !== null && charged.charged !== null;
@@ -418,7 +449,8 @@ export function stepHerWeapon(
   // how long the trigger is held its range. A beam is aimed in the laser's part, at the meshes
   // themselves.
   const salvoing = alive && lobbing ? tuned.salvo : null;
-  const wantsToFire = ready && !salvoing && !beaming && (charged ? charged.fires : pulled.wants);
+  const wantsToFire =
+    ready && !salvoing && !beaming && !planting && (charged ? charged.fires : pulled.wants);
   // How her gun handles (`lib/handling.ts`): its recoil has turned her aim from the crosshair, so
   // its shot goes where the turned ray points (the first, settled, to the crosshair).
   const handling: HandlingTuning | null = gun ? tuned.handling : null;
@@ -585,6 +617,20 @@ export function stepHerWeapon(
     grenades = { ...grenades, nextId: grenades.nextId + 1 };
     weapons = setWeapon(weapons, id, fire(kept, using));
   }
+  if (planting?.planted) {
+    const { at, normal, on } = planting.planted;
+    planted = launchProjectile(planted, (made) => ({
+      id: made,
+      weapon: id,
+      by: ROCKET.player,
+      on,
+      position: at,
+      normal,
+      phase: 'placing',
+      age: 0,
+    }));
+    weapons = setWeapon(weapons, id, fire(kept, using));
+  }
   // The circle a salvo falls on, and while it charges the very arc a grenade would leave on.
   const circle: Targeting | null =
     salvoing && salvo.phase !== 'idle'
@@ -611,7 +657,14 @@ export function stepHerWeapon(
     weapons = setWeapon(weapons, id, fire(kept, using));
   }
   // The weapon is on whatever the trigger is held on, between shots too: up the arc, for grenades.
-  const aim = thrown?.aim ?? lob?.aim ?? sighted?.target ?? sent?.target ?? aimed?.target ?? null;
+  const aim =
+    thrown?.aim ??
+    planting?.aim ??
+    lob?.aim ??
+    sighted?.target ??
+    sent?.target ??
+    aimed?.target ??
+    null;
   const fired = flown.fired !== null || launched || lobbed;
   if (fired) {
     sounded(
@@ -630,23 +683,39 @@ export function stepHerWeapon(
   if (thrown?.thrown) {
     sounded(log, 'grenadeThrow', null);
   }
-  // A trigger pressed on an empty magazine clicks, reloading or not.
-  if (trigger.pressed && outOfRounds(kept, using)) {
+  // Nor is a charge planted: it is heard going on, or refused, with a click.
+  if (planting?.planted) {
+    sounded(log, 'plant', planting.planted.at);
+  }
+  if (planting?.refused) {
+    sounded(log, 'plantRefused', null);
+  }
+  // A trigger pressed on an empty magazine clicks, reloading or not. One she plants clicked already.
+  if (trigger.pressed && !planting && outOfRounds(kept, using)) {
     sounded(log, 'dryFire', null);
   }
   // A reload begins on the reload key while it is not full, and by itself once it is empty (the
   // last round gone, or taken up empty). A salvo on its way out is not cut short by it; one
-  // charging is called off by it (it can no longer fire).
+  // charging is called off by it (it can no longer fire). A charge she plants fills by itself.
   const spent = weaponStateOf(weapons, id);
   const after = contextOf(tuned, {
     held: alive,
     sending: beaming ? beamOn : salvo.phase === 'firing',
     switching: coming,
   });
-  const reloading = input.reload || outOfRounds(spent, after) ? reload(spent, after) : spent;
+  const reloading =
+    !tuned.plant && (input.reload || outOfRounds(spent, after)) ? reload(spent, after) : spent;
   if (reloading !== spent) {
     weapons = setWeapon(weapons, id, reloading);
     sounded(log, 'reload', null);
+  }
+  // Its cooldown: with room for another under her cap (the last one burst, or is gone), it comes back
+  // in `reload` seconds, whatever she holds. She comes back up with it anyway.
+  if (alive && plantedBy(planted, ROCKET.player) < setup.character.carries.charges) {
+    for (const plant of Object.keys(armoury.plants)) {
+      const empty = weaponStateOf(weapons, plant);
+      weapons = setWeapon(weapons, plant, recharge(empty, armoury.magazines[plant] ?? null));
+    }
   }
   if (launched) {
     log.events.push({ kind: 'reloading', seconds: intervalOf(firing) });
@@ -658,7 +727,8 @@ export function stepHerWeapon(
     salvo,
     rockets,
     grenades,
-    targeting: thrown ? thrown.targeting : circle,
+    planted,
+    targeting: thrown ? thrown.targeting : planting ? planting.targeting : circle,
     aim,
     charging: shownCharge,
     hits: flown.hits,

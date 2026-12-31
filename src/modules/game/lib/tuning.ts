@@ -12,6 +12,7 @@ import type { HitscanTuning, HitscanTunings } from '@/modules/game/lib/hitscan';
 import type { SwitchTuning, SwitchTunings } from '@/modules/game/lib/inventory';
 import type { MagazineSettings, MagazineSettingTunings } from '@/modules/game/lib/magazine';
 import type { AimTuning, AimTunings } from '@/modules/game/lib/mouse';
+import type { PlantSettings, PlantSettingTunings } from '@/modules/game/lib/planted';
 import type { RecoilTuning, RecoilTunings } from '@/modules/game/lib/recoil';
 import type { LauncherSettings, LauncherSettingTunings } from '@/modules/game/lib/rockets';
 import type { SalvoTuning, SalvoTunings } from '@/modules/game/lib/salvo';
@@ -121,6 +122,12 @@ export interface Tuning {
    */
   throws: ThrowSettingTunings;
   /**
+   * How far she plants each weapon she plants, how long it takes to place and to arm, and what its
+   * blast does, by its id: only the weapons with a `WeaponDefinition.plant` (her C4). When one
+   * expires is its file's alone.
+   */
+  plants: PlantSettingTunings;
+  /**
    * How long each weapon that fires on a charge of its own takes to fill it, by its weapon's id:
    * only the weapons with one (`WeaponDefinition.charge`: her PTR41). Its laser is its file's alone.
    */
@@ -159,6 +166,7 @@ export type TuningGroup =
   | 'shrapnels'
   | 'salvos'
   | 'throws'
+  | 'plants'
   | 'charges'
   | 'scopes';
 
@@ -179,6 +187,7 @@ export const WEAPON_GROUPS = [
   'shrapnels',
   'salvos',
   'throws',
+  'plants',
   'charges',
   'scopes',
 ] as const;
@@ -851,6 +860,46 @@ const THROW_FIELDS: Fields<ThrowSettings> = [
 ];
 
 /**
+ * A charge she plants: how far from her, how long it takes to place and to arm, and its blast,
+ * whose rows are the launchers' (the same blast, the same text).
+ */
+const PLANT_FIELDS: Fields<PlantSettings> = [
+  {
+    key: 'reach',
+    label: 'tuning.plants.reach.label',
+    hint: 'tuning.plants.reach.hint',
+    min: 2,
+    max: 10,
+    step: 0.25,
+    unit: 'm',
+  },
+  {
+    key: 'place',
+    label: 'tuning.plants.place.label',
+    hint: 'tuning.plants.place.hint',
+    min: 0,
+    max: 5,
+    step: 0.1,
+    unit: 's',
+  },
+  {
+    key: 'arm',
+    label: 'tuning.plants.arm.label',
+    hint: 'tuning.plants.arm.hint',
+    min: 0,
+    max: 10,
+    step: 0.1,
+    unit: 's',
+  },
+  blastRow('blastRadius'),
+  // Further than a rocket's: as much as anyone's health goes to.
+  { ...blastRow('blastDamage'), max: 250 },
+  blastRow('edgeDamage'),
+  blastRow('blastPush'),
+  blastRow('knockback'),
+];
+
+/**
  * The salvo a grenade launcher charges: how far, how quickly, over how wide a circle, and how many
  * grenades how far apart. How fast they fly, their blast and the wait after them are the weapon's
  * other groups' (`weapons`, `grenades`, `fires`).
@@ -985,6 +1034,7 @@ export interface TuningFields {
   shrapnels: Fields<ShrapnelTuning>;
   salvos: Fields<SalvoTuning>;
   throws: Fields<ThrowSettings>;
+  plants: Fields<PlantSettings>;
   charges: Fields<ChargeSettings>;
   scopes: Fields<ScopeTuning>;
 }
@@ -995,8 +1045,8 @@ export interface TuningFields {
  * `characters.<character>.<key>`; the drones' at `drones.<type of drone>.<key>`; the weapons' at
  * `weapons.<weapon>.<key>`, and
  * the other weapons' groups (`WEAPON_GROUPS`: fires, hitscans, launchers, magazines, heats,
- * recoils, handlings, aims, switches, grenades, blasts, shrapnels, salvos, throws, charges, scopes) at `<group>.<weapon>.<key>`, for the
- * weapons that have one.
+ * recoils, handlings, aims, switches, grenades, blasts, shrapnels, salvos, throws, plants, charges,
+ * scopes) at `<group>.<weapon>.<key>`, for the weapons that have one.
  */
 export const TUNING_FIELDS: TuningFields = {
   characters: [
@@ -1220,6 +1270,7 @@ export const TUNING_FIELDS: TuningFields = {
   shrapnels: SHRAPNEL_FIELDS,
   salvos: SALVO_FIELDS,
   throws: THROW_FIELDS,
+  plants: PLANT_FIELDS,
   charges: CHARGE_FIELDS,
   scopes: SCOPE_FIELDS,
 };
