@@ -11,7 +11,6 @@ import {
   stepPlanted,
   stepPlanting,
 } from '@/modules/game/lib/planted';
-import { ROCKET } from '@/modules/game/lib/rockets';
 import type { Targeting } from '@/modules/game/lib/salvo';
 import { SHOOTING, type Trigger } from '@/modules/game/lib/shooting';
 import { sounded, type StepScene } from '@/modules/game/lib/step/parts/scene';
@@ -50,14 +49,14 @@ export function stepHerCharges(
     return { planted: before, bursts: [] };
   }
 
-  const { setup, input, dt, alive, armoury, log } = scene;
+  const { setup, input, dt, alive, armoury, log, me } = scene;
   const pressed = alive && input.detonate === true;
   const { state: planted, bursts } = stepPlanted(before, {
     plants: armoury.plants,
     enemies,
     blocks: setup.level.blocks,
-    detonate: pressed ? ROCKET.player : null,
-    down: alive ? null : ROCKET.player,
+    detonate: pressed ? me : null,
+    down: alive ? null : me,
     dt,
   });
   const armed = new Set(before.flying.filter(({ phase }) => phase === 'armed').map(({ id }) => id));
@@ -66,7 +65,7 @@ export function stepHerCharges(
       sounded(log, 'plantArmed', position);
     }
   }
-  if (pressed && plantedBy(before, ROCKET.player) > 0) {
+  if (pressed && plantedBy(before, me) > 0) {
     sounded(log, bursts.length > 0 ? 'detonate' : 'plantRefused', null);
   }
 
@@ -132,7 +131,7 @@ export function stepHerPlanting({
   able,
   enemies,
 }: StepHerPlantingParams): HerPlanting {
-  const { setup, input, dt } = scene;
+  const { setup, input, dt, me } = scene;
   const step = stepPlanting(held, { trigger, able, dt });
   if (step.held === null && !step.letGo) {
     return trigger.pressed && !able ? { ...NOTHING, refused: true } : NOTHING;
@@ -146,7 +145,7 @@ export function stepHerPlanting({
     level: setup.level,
     enemies,
   });
-  const room = plantedBy(planted, ROCKET.player) < setup.character.carries.charges;
+  const room = plantedBy(planted, me) < setup.character.carries.charges;
   const may = spot !== null && spot.within && room;
   const aim = spot?.at ?? add(origin, direction, SHOOTING.maxRange);
   if (step.letGo) {

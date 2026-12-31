@@ -407,6 +407,9 @@ src/modules/game/
                 #   what it makes: fighterTablesOf, step/tables.ts) and for the loadout
                 #   screen's cards: a module of its own, so the screen does not bring the
                 #   step into a player's first page
+    seats.ts    # who plays a match, by seat: playerId (a player's id as a target and a
+                #   shooter, -1 - seat: -1 for single-player's), isPlayer (any seat's, not an
+                #   enemy's)
     vitals.ts   # the player's health, out of her character's (maxHealth): freshVitals, damage,
                 #   regen and respawning (stepVitals), repair (what her drones give back, never
                 #   past it, sinceHit left alone), retuneVitals (her health under a new max);

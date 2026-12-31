@@ -3,7 +3,7 @@ import type { BodiesPort, Mover } from '@/modules/game/lib/bodies';
 import { type Enemy, enemyTargets, type Noise, type Target } from '@/modules/game/lib/enemies';
 import type { Vec3 } from '@/modules/game/lib/level';
 import { playerBox, type PlayerState } from '@/modules/game/lib/physics';
-import { ROCKET } from '@/modules/game/lib/rockets';
+import { isPlayer } from '@/modules/game/lib/seats';
 import { hear, type HearParams, type SoundCue, type SoundName } from '@/modules/game/lib/sound';
 import type { GameEvent } from '@/modules/game/lib/step/events';
 import type { GameInput } from '@/modules/game/lib/step/input';
@@ -56,6 +56,11 @@ export interface StepScene {
   dt: number;
   /** She was up as the step began: what she may do in it. */
   alive: boolean;
+  /**
+   * Her id, as a target and as a shooter (`playerId`, `lib/seats.ts`): what she fires is `by` it,
+   * and what lands on her is `to` it.
+   */
+  me: number;
   /** Every weapon as tuned now (`weaponTablesOf`): the same for whoever holds it. */
   armoury: WeaponTables;
   /** The drones and the enemies as tuned now (`fighterTablesOf`). */
@@ -87,24 +92,25 @@ export interface FiredBackblast {
 
 /** Everyone a rocket can hit, and a blast hurt: the player (while up) and the enemies up. */
 export function rocketTargets(
+  { me, alive }: Pick<StepScene, 'me' | 'alive'>,
   player: PlayerState,
-  alive: boolean,
   enemies: readonly Enemy[],
 ): Target[] {
-  return [
-    ...(alive ? [{ id: ROCKET.player, ...playerBox(player.position) }] : []),
-    ...enemyTargets(enemies),
-  ];
+  return [...(alive ? [{ id: me, ...playerBox(player.position) }] : []), ...enemyTargets(enemies)];
 }
 
 /**
  * What the physics engine's world holds of the people in it, where the step has them: her (while
  * up) and the enemies up, each as the box it is hit as.
  */
-export function moversOf(player: PlayerState, alive: boolean, enemies: readonly Enemy[]): Mover[] {
-  return rocketTargets(player, alive, enemies).map(({ id, min, max }) => ({
+export function moversOf(
+  scene: Pick<StepScene, 'me' | 'alive'>,
+  player: PlayerState,
+  enemies: readonly Enemy[],
+): Mover[] {
+  return rocketTargets(scene, player, enemies).map(({ id, min, max }) => ({
     id,
     box: { min, max },
-    layer: id === ROCKET.player ? 'player' : 'enemies',
+    layer: isPlayer(id) ? 'player' : 'enemies',
   }));
 }

@@ -27,6 +27,7 @@ import {
   stepProjectiles,
 } from '@/modules/game/lib/projectiles';
 import { ROCKET, rocketBody, type Rockets } from '@/modules/game/lib/rockets';
+import { isPlayer } from '@/modules/game/lib/seats';
 import { castShrapnel } from '@/modules/game/lib/shrapnel';
 import { clankLoudness, hear, quieter } from '@/modules/game/lib/sound';
 import {
@@ -84,18 +85,22 @@ function hurt(
   }
 
   const { log } = scene;
-  const struck = resolveDamage(casualties, { damages, untouchable: scene.setup.untouchable });
+  const struck = resolveDamage(casualties, {
+    damages,
+    untouchable: scene.setup.untouchable,
+    me: scene.me,
+  });
   for (const enemy of struck.downed) {
     sounded(log, 'enemyDown', enemy.position);
     log.noises.push({ kind: 'cry', at: enemy.position });
   }
   const thrown = wounds
-    .filter(({ id }) => id === ROCKET.player)
+    .filter(({ id }) => id === scene.me)
     .reduce((sum, wound) => add(sum, wound.knock), casualties.thrown);
   // Those it felled are thrown with the rest: they slide from the next step on.
   const enemies = throwEnemies(
     struck.enemies,
-    wounds.filter(({ id }) => id !== ROCKET.player),
+    wounds.filter(({ id }) => !isPlayer(id)),
   );
   let { enemiesDown } = casualties;
   if (struck.downed.length > 0) {
@@ -167,7 +172,7 @@ function explode(
   before: Aftermath,
   { scene, burst, player, flying: { rockets, grenades } }: ExplodeParams,
 ): Aftermath {
-  const { setup, alive, armoury, bodies, log } = scene;
+  const { setup, armoury, bodies, log, me } = scene;
   const { blocks } = setup.level;
   const { id: burstId, at, weapon, by, struck } = burst;
   sounded(log, 'explosion', at);
@@ -177,7 +182,7 @@ function explode(
   }
 
   // Who it went off among: the boxes it hurts and throws, kept with it for the debug view.
-  const among = rocketTargets(player, alive, before.casualties.enemies);
+  const among = rocketTargets(scene, player, before.casualties.enemies);
   const radius = blast.blastRadius;
   const { shrapnel, tuning } = tunedWeaponOf(setup, weapon);
   const rays =
@@ -202,7 +207,7 @@ function explode(
   // everyone at once (`lib/damage.ts`). Enemies come looking where she is when it was hers, and
   // where it went off when it was an enemy's.
   const wounds = blastWounds({ at, blast, targets: among, blocks });
-  const from = by === ROCKET.player ? player.position : at;
+  const from = by === me ? player.position : at;
   const damages: Damage[] = wounds.map(({ id, damage }) => ({
     to: id,
     amount: damage,
@@ -297,7 +302,7 @@ export function stepBlasts(
   field: Battlefield,
   { scene, gunHits, droneHits, enemyBackblasts, herBackblast, herBursts }: StepBlastsParams,
 ): Battlefield {
-  const { setup, dt, alive, armoury, bodies, log } = scene;
+  const { setup, dt, armoury, bodies, log, me } = scene;
   const { level, untouchable } = setup;
   const { projectiles } = armoury;
   const { player } = field;
@@ -321,7 +326,7 @@ export function stepBlasts(
   // 7.
   const flown = stepProjectiles(field, {
     dt,
-    movers: bodies ? moversOf(player, alive, casualties.enemies) : NO_MOVERS,
+    movers: bodies ? moversOf(scene, player, casualties.enemies) : NO_MOVERS,
     definitions: projectiles,
     port: bodies,
   });
@@ -337,7 +342,7 @@ export function stepBlasts(
         to,
         amount: ROCKET.dudDamage,
         kind: 'strike',
-        from: by === ROCKET.player ? player.position : at,
+        from: by === me ? player.position : at,
       })),
     });
   }
@@ -360,10 +365,10 @@ export function stepBlasts(
       cone,
       tuning: backblast,
       by,
-      targets: rocketTargets(player, alive, casualties.enemies),
+      targets: rocketTargets(scene, player, casualties.enemies),
       blocks: level.blocks,
     });
-    const from = by === ROCKET.player ? player.position : cone.from;
+    const from = by === me ? player.position : cone.from;
     casualties = hurt(casualties, {
       scene,
       damages: wounds.map(({ id, damage }) => ({ to: id, amount: damage, kind: 'blast', from })),

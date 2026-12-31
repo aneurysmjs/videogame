@@ -116,8 +116,6 @@ export function launcherSettingsOf(launcher: LauncherTuning): LauncherSettings {
 }
 
 export const ROCKET = {
-  /** The player as a rocket's target: enemies are their own ids, from 0. */
-  player: -1,
   /**
    * A burst is put back this far from where its nose touched, along its way: the far side of a
    * wall it hits stays shielded, and the near side is not.
@@ -377,7 +375,7 @@ export interface DudHit {
   /** Its weapon, and who fired it. */
   weapon: string;
   by: Shooter;
-  /** Who it hit: a mover's id (`ROCKET.player`, an enemy's). */
+  /** Who it hit: a mover's id (a player's, `playerId`, or an enemy's). */
   struck: number;
   /** Where. */
   at: Vec3;

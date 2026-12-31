@@ -27,7 +27,7 @@ export interface Made {
 export interface ProjectileInFlight extends Made {
   /** The weapon that fired it: what it is (its definition) and how it looks. */
   weapon: string;
-  /** Who fired it: `ROCKET.player`, or an enemy's id. */
+  /** Who fired it: a player's id (`playerId`), or an enemy's. */
   by: Shooter;
   /** Where its middle is. */
   position: Vec3;

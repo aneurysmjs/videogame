@@ -9,6 +9,7 @@ import { inHand } from '@/modules/game/lib/inventory';
 import { beamEnd } from '@/modules/game/lib/laser';
 import { jumped, stepPlayer } from '@/modules/game/lib/physics';
 import { leftPlanted } from '@/modules/game/lib/planted';
+import { playerId } from '@/modules/game/lib/seats';
 import {
   clankLoudness,
   hear,
@@ -192,6 +193,8 @@ export function stepGame<S, P extends CutPiece>(
     input,
     dt,
     alive,
+    // A game is a match of one: she is in seat 0.
+    me: playerId(0),
     armoury,
     fighters: fighterTablesOf(setup),
     bodies: ports.bodies,

@@ -27,6 +27,7 @@ import {
   sendRockets,
   stepRockets,
 } from '@/modules/game/lib/rockets';
+import { playerId } from '@/modules/game/lib/seats';
 import { dot, facingAlong, length, rotate, scale, UNTURNED, ZERO } from '@/modules/game/lib/vec3';
 
 const DT = 1 / 60;
@@ -478,14 +479,14 @@ describe('rockets in the physics engine’s world', () => {
   });
 
   it('hits her, the player, by her own id', () => {
-    const her: Mover = { id: ROCKET.player, box: boxAt(vec(6, 1, 0)), layer: 'player' };
+    const her: Mover = { id: playerId(0), box: boxAt(vec(6, 1, 0)), layer: 'player' };
     const { bursts } = fly(fired({ rocket: COASTING }), {
       movers: [her],
       definitions: { launcher: COASTING },
       steps: 30,
     });
 
-    expect(bursts.map(({ struck }) => struck)).toEqual([ROCKET.player]);
+    expect(bursts.map(({ struck }) => struck)).toEqual([playerId(0)]);
   });
 
   it('says which ended, and none bursts twice', () => {

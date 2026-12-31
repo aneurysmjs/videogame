@@ -4,7 +4,6 @@ import { createDrones, type Drone, squadRepair } from '@/modules/game/lib/drones
 import type { Enemy, EnemyType, Target } from '@/modules/game/lib/enemies';
 import { settleSwitch, type WeaponKey, type WeaponSwitch } from '@/modules/game/lib/inventory';
 import { createPlayerState, playerBox, type PlayerState } from '@/modules/game/lib/physics';
-import { ROCKET } from '@/modules/game/lib/rockets';
 import { type Flight, stepFlight } from '@/modules/game/lib/shooting';
 import { sounded, type StepScene } from '@/modules/game/lib/step/parts/scene';
 import { squadPlanOf } from '@/modules/game/lib/step/setup';
@@ -56,7 +55,7 @@ export interface StepSurvivalParams {
  * fresh vitals of a respawn. Then her health (`stepVitals`), her going down and her respawn.
  */
 export function stepSurvival(survival: Survival, { scene, enemies }: StepSurvivalParams): Survival {
-  const { setup, dt, alive, fighters, log } = scene;
+  const { setup, dt, alive, fighters, log, me } = scene;
   const { level, untouchable } = setup;
   let { vitals, player, heading, drones, weapons, armed, switching, charging, before } = survival;
 
@@ -71,12 +70,13 @@ export function stepSurvival(survival: Survival, { scene, enemies }: StepSurviva
         { enemies, vitals },
         {
           damages: flown.hits.map(() => ({
-            to: ROCKET.player,
+            to: me,
             amount: damage,
             kind: 'shot',
             from: null,
           })),
           untouchable,
+          me,
         },
       ).vitals;
     }

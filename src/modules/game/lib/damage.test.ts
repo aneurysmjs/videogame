@@ -3,7 +3,7 @@ import { type Damage, damageEnemies, resolveDamage } from '@/modules/game/lib/da
 import { createEnemies, createEnemyWorld, ENEMY, type Enemy } from '@/modules/game/lib/enemies';
 import { everyKind, TEST_GUN, TEST_LEVEL, TEST_TUNING } from '@/modules/game/lib/fixtures';
 import type { Vec3 } from '@/modules/game/lib/level';
-import { ROCKET } from '@/modules/game/lib/rockets';
+import { playerId } from '@/modules/game/lib/seats';
 import { freshVitals, isAlive, VITALS } from '@/modules/game/lib/vitals';
 
 const SOLDIER = TEST_TUNING.enemies.enemyType1;
@@ -11,7 +11,7 @@ const SOLDIER = TEST_TUNING.enemies.enemyType1;
 const FULL = TEST_TUNING.characters['test-player'].health;
 /** What one of her shots takes off an enemy: her test gun's damage. */
 const SHOT = TEST_GUN.tuning.damage;
-const HER = ROCKET.player;
+const HER = playerId(0);
 const at = (x: number, z: number): Vec3 => ({ x, y: 0, z });
 
 /** The test level's enemies, every one a soldier at its full health, patrolling. */
@@ -119,6 +119,7 @@ describe('resolveDamage', () => {
           damageOf({ to: HER, amount: 10, kind: 'strike' }),
         ],
         untouchable: false,
+        me: playerId(0),
       },
     );
 
@@ -131,18 +132,21 @@ describe('resolveDamage', () => {
     const damages = [damageOf({ to: HER, amount: 30 }), damageOf({ to: 0, amount: SHOT })];
     const down = resolveDamage(
       { enemies: start(), vitals: exposed },
-      { damages: [damageOf({ to: HER, amount: FULL })], untouchable: false },
+      { damages: [damageOf({ to: HER, amount: FULL })], untouchable: false, me: playerId(0) },
     ).vitals;
 
     expect(isAlive(down)).toBe(false);
     for (const vitals of [freshVitals(FULL), down]) {
       expect(
-        resolveDamage({ enemies: start(), vitals }, { damages, untouchable: false }).vitals,
+        resolveDamage(
+          { enemies: start(), vitals },
+          { damages, untouchable: false, me: playerId(0) },
+        ).vitals,
       ).toBe(vitals);
     }
     const untouched = resolveDamage(
       { enemies: start(), vitals: exposed },
-      { damages, untouchable: true },
+      { damages, untouchable: true, me: playerId(0) },
     );
     expect(untouched.vitals).toBe(exposed);
     expect(untouched.enemies[0].health).toBe(SOLDIER.health - SHOT);
@@ -155,12 +159,30 @@ describe('resolveDamage', () => {
     ];
     const first = resolveDamage(
       { enemies: start(), vitals: exposed },
-      { damages: blast, untouchable: false },
+      { damages: blast, untouchable: false, me: playerId(0) },
     );
-    const second = resolveDamage(first, { damages: blast, untouchable: false });
+    const second = resolveDamage(first, { damages: blast, untouchable: false, me: playerId(0) });
 
     expect(second.vitals.health).toBe(FULL - 60);
     expect(second.enemies[0].health).toBe(SOLDIER.health - 60);
     expect(second.downed).toEqual([]);
+  });
+
+  it("takes off her vitals only what is on her own id, and leaves the enemies another player's", () => {
+    const enemies = start();
+    const resolved = resolveDamage(
+      { enemies, vitals: exposed },
+      {
+        damages: [
+          damageOf({ to: playerId(1), amount: 30, kind: 'blast' }),
+          damageOf({ to: HER, amount: 20, kind: 'blast' }),
+        ],
+        untouchable: false,
+        me: playerId(1),
+      },
+    );
+
+    expect(resolved.vitals.health).toBe(FULL - 30);
+    expect(resolved.enemies).toBe(enemies);
   });
 });
