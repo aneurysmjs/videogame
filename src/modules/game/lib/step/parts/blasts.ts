@@ -22,8 +22,8 @@ import type { Grenades } from '@/modules/game/lib/grenades';
 import type { Vec3 } from '@/modules/game/lib/level';
 import { knock, type PlayerState } from '@/modules/game/lib/physics';
 import {
-  blastIn,
   type ProjectileDefinitions,
+  type Projectiles,
   stepProjectiles,
 } from '@/modules/game/lib/projectiles';
 import { ROCKET, rocketBody, type Rockets } from '@/modules/game/lib/rockets';
@@ -37,7 +37,7 @@ import {
   sounded,
   type StepScene,
 } from '@/modules/game/lib/step/parts/scene';
-import { tunedWeaponOf } from '@/modules/game/lib/step/tables';
+import { blastOf, tunedWeaponOf } from '@/modules/game/lib/step/tables';
 import { add, ZERO } from '@/modules/game/lib/vec3';
 import type { Vitals } from '@/modules/game/lib/vitals';
 
@@ -137,6 +137,85 @@ function rocketHefts({ rockets: launchers }: ProjectileDefinitions, { flying }: 
 /** No one in the physics engine's world: what is given it while there is none. */
 const NO_MOVERS: readonly Mover[] = Object.freeze([]);
 
+/** What a burst changes of the game: whom it hurts and throws, what it leaves to draw, the pieces. */
+interface Aftermath {
+  casualties: Casualties;
+  explosions: Explosions;
+  fragments: Fragments;
+}
+
+interface ExplodeParams {
+  scene: StepScene;
+  burst: Burst;
+  /** Her, as the step has moved her. */
+  player: PlayerState;
+  /** The rockets and the grenades still in flight, which its blast pushes. */
+  flying: Projectiles;
+}
+
+/**
+ * Everything one burst does, whatever burst, flown there or not: the one door for bursts. It is
+ * heard; then, if its weapon has a blast (`blastOf`), it is an explosion, kept to be drawn and
+ * told (`exploded`); it hurts everyone it sees in it, whoever it struck square by the weapon's
+ * `damage` too, in one call of the resolver, and throws them; and it pushes the pieces of what was
+ * cut and the bodies in the physics engine's world. The bursts of a step come through here one
+ * after another, each on what the one before it left.
+ */
+function explode(
+  before: Aftermath,
+  { scene, burst, player, flying: { rockets, grenades } }: ExplodeParams,
+): Aftermath {
+  const { setup, alive, armoury, bodies, log } = scene;
+  const { blocks } = setup.level;
+  const { at, weapon, by, struck } = burst;
+  sounded(log, 'explosion', at);
+  const blast = blastOf(setup, weapon);
+  if (!blast) {
+    return before;
+  }
+
+  // Who it went off among: the boxes it hurts and throws, kept with it for the debug view.
+  const among = rocketTargets(player, alive, before.casualties.enemies);
+  const radius = blast.blastRadius;
+  const explosions = addExplosion(before.explosions, { at, radius, weapon, among });
+  log.events.push({ kind: 'exploded', at, radius, weapon });
+
+  // Its damage and the square hit's (its weapon's `damage`, on whoever it struck) are taken off
+  // everyone at once (`lib/damage.ts`). Enemies come looking where she is when it was hers, and
+  // where it went off when it was an enemy's.
+  const wounds = blastWounds({ at, blast, targets: among, blocks });
+  const from = by === ROCKET.player ? player.position : at;
+  const damages: Damage[] = wounds.map(({ id, damage }) => ({
+    to: id,
+    amount: damage,
+    kind: 'blast',
+    from,
+  }));
+  if (struck !== null) {
+    const strike = tunedWeaponOf(setup, weapon).tuning.damage;
+    damages.push({ to: struck, amount: strike, kind: 'strike', from });
+  }
+  const casualties = hurt(before.casualties, { scene, damages, wounds });
+  const fragments = shoveFragments(
+    before.fragments,
+    blastShoves({ at, blast, things: before.fragments.bodies.map(heftOf), blocks }),
+  );
+  // The grenades and the rockets still in the world are pushed there: they move from its next
+  // step on.
+  if (bodies) {
+    const { projectiles } = armoury;
+    const things = [
+      ...grenadeHefts(projectiles, grenades, burst),
+      ...rocketHefts(projectiles, rockets),
+    ];
+    for (const shove of blastShoves({ at, blast, things, blocks })) {
+      bodies.push(shove.id, shove.impulse);
+    }
+  }
+
+  return { casualties, explosions, fragments };
+}
+
 /** What a step's hits, bursts and backblasts change of the game. */
 export interface Battlefield {
   /** Her, as the step has moved her: a blast throws her. */
@@ -179,10 +258,10 @@ function shotDamages(damages: Damage[], hits: readonly GunHit[], from: Vec3): Da
  *    here, once a step: the rockets pushed by their motors and the air, bursting on what their
  *    noses meet once their fuzes have armed, or at their range; the grenades bursting as they are
  *    set to. The knocks of those that bounce, the duds' too, are heard. Every burst is an
- *    explosion: it hurts everyone it sees in it, the one who set it off too, her as the enemies,
- *    and throws them; it pushes the pieces and the grenades, the lighter the further. Every
- *    backblast of the step hurts and throws whoever is behind the tube but the one who fired it,
- *    as a blast does, and is kept a moment to be drawn.
+ *    explosion (`explode`): it hurts everyone it sees in it, the one who set it off too, her as
+ *    the enemies, and throws them; it pushes the pieces and the grenades, the lighter the further.
+ *    Every backblast of the step hurts and throws whoever is behind the tube but the one who fired
+ *    it, as a blast does, and is kept a moment to be drawn.
  */
 export function stepBlasts(
   field: Battlefield,
@@ -192,7 +271,6 @@ export function stepBlasts(
   const { level, untouchable } = setup;
   const { projectiles } = armoury;
   const { player } = field;
-  let { fragments } = field;
   let casualties: Casualties = {
     enemies: field.enemies,
     vitals: field.vitals,
@@ -233,69 +311,16 @@ export function stepBlasts(
       })),
     });
   }
-  let explosions = ageExplosions(field.explosions, dt);
+  let aftermath: Aftermath = {
+    casualties,
+    explosions: ageExplosions(field.explosions, dt),
+    fragments: field.fragments,
+  };
   for (const burst of bursts) {
-    const blast = blastIn(projectiles, burst.weapon);
-    sounded(log, 'explosion', burst.at);
-    if (!blast) {
-      continue;
-    }
-    // Who it went off among: the boxes it hurts and throws, kept with it for the debug view.
-    const among = rocketTargets(player, alive, casualties.enemies);
-    explosions = addExplosion(explosions, {
-      at: burst.at,
-      radius: blast.blastRadius,
-      weapon: burst.weapon,
-      among,
-    });
-    log.events.push({
-      kind: 'exploded',
-      at: burst.at,
-      radius: blast.blastRadius,
-      weapon: burst.weapon,
-    });
-
-    // Its damage and the square hit's (its weapon's `damage`, on whoever it struck) are taken off
-    // everyone at once (`lib/damage.ts`). Enemies come looking where she is when it was hers, and
-    // where it went off when it was an enemy's.
-    const wounds = blastWounds({ at: burst.at, blast, targets: among, blocks: level.blocks });
-    const from = burst.by === ROCKET.player ? player.position : burst.at;
-    const damages: Damage[] = wounds.map(({ id, damage }) => ({
-      to: id,
-      amount: damage,
-      kind: 'blast',
-      from,
-    }));
-    if (burst.struck !== null) {
-      const strike = tunedWeaponOf(setup, burst.weapon).tuning.damage;
-      damages.push({ to: burst.struck, amount: strike, kind: 'strike', from });
-    }
-    casualties = hurt(casualties, { scene, damages, wounds });
-    fragments = shoveFragments(
-      fragments,
-      blastShoves({
-        at: burst.at,
-        blast,
-        things: fragments.bodies.map(heftOf),
-        blocks: level.blocks,
-      }),
-    );
-    // The grenades and the rockets still in the world are pushed there: they move from its next
-    // step on.
-    if (bodies) {
-      for (const shove of blastShoves({
-        at: burst.at,
-        blast,
-        things: [
-          ...grenadeHefts(projectiles, grenades, burst),
-          ...rocketHefts(projectiles, rockets),
-        ],
-        blocks: level.blocks,
-      })) {
-        bodies.push(shove.id, shove.impulse);
-      }
-    }
+    aftermath = explode(aftermath, { scene, burst, player, flying: { rockets, grenades } });
   }
+  const { explosions, fragments } = aftermath;
+  ({ casualties } = aftermath);
 
   let backblasts = ageBackblasts(field.backblasts, dt);
   const tubes = herBackblast ? [...enemyBackblasts, herBackblast] : enemyBackblasts;

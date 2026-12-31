@@ -7,6 +7,7 @@ import type {
   Loadout,
   WeaponDefinition,
 } from '@/modules/game/lib/content';
+import type { BlastTuning } from '@/modules/game/lib/explosions';
 import type { FireTuning } from '@/modules/game/lib/fire';
 import type { GrenadeTuning } from '@/modules/game/lib/grenades';
 import type { HandlingTuning } from '@/modules/game/lib/handling';
@@ -219,6 +220,17 @@ export function tunedWeapon(definition: WeaponDefinition, tuning: WeaponTuningGr
     charge: definition.charge ? { ...definition.charge, ...tuning.charges[id] } : null,
     scope: definition.scope ? (tuning.scopes[id] ?? definition.scope) : null,
   };
+}
+
+/**
+ * What the blast of `weapon` does: its rockets' or its grenades'. `null`: nothing of it bursts. A
+ * new part that bursts is added here, and every reader of a blast has it (`WeaponTables.blasts`).
+ */
+export function weaponBlast({
+  launcher,
+  grenade,
+}: Pick<TunedWeapon, 'launcher' | 'grenade'>): BlastTuning | null {
+  return launcher ?? grenade;
 }
 
 /** Every weapon as tuned now, by its id, in the order of the definitions it was made from. */
@@ -518,6 +530,25 @@ function salvoProblems({ id, salvo, grenade, magazine, tuning }: WeaponDefinitio
   return problems;
 }
 
+/**
+ * What is wrong with a weapon's blast, its rockets' or its grenades': an inner radius is from its
+ * centre out to its radius at most.
+ */
+function blastProblems({ id, launcher, grenade }: WeaponDefinition): string[] {
+  return [launcher, grenade].flatMap((blast) => {
+    if (!blast) {
+      return [];
+    }
+    const { innerRadius = 0, blastRadius } = blast;
+
+    return innerRadius < 0 || innerRadius > blastRadius
+      ? [
+          `The weapon ${id} has a blast with an inner radius of ${innerRadius} m: it goes from 0 to the blast's radius (${blastRadius} m) at most.`,
+        ]
+      : [];
+  });
+}
+
 /** Each value of `values` that comes again after its first, once, in order. */
 function repeatedIn(values: readonly string[]): string[] {
   return [...new Set(values.filter((value, index) => values.indexOf(value) !== index))];
@@ -684,6 +715,7 @@ export function weaponProblems(
 
   problems.push(...weapons.flatMap(fireProblems));
   problems.push(...weapons.flatMap(salvoProblems));
+  problems.push(...weapons.flatMap(blastProblems));
   problems.push(...enemyWeaponProblems(content));
   problems.push(...droneWeaponProblems(content));
 

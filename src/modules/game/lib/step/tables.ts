@@ -8,11 +8,7 @@ import type { HeatTuning } from '@/modules/game/lib/heat';
 import type { SwitchTunings } from '@/modules/game/lib/inventory';
 import { keptForEach } from '@/modules/game/lib/kept';
 import type { MagazineTuning } from '@/modules/game/lib/magazine';
-import {
-  blastIn,
-  type ProjectileDefinitions,
-  projectileDefinitions,
-} from '@/modules/game/lib/projectiles';
+import { type ProjectileDefinitions, projectileDefinitions } from '@/modules/game/lib/projectiles';
 import type { GameSetup } from '@/modules/game/lib/step/setup';
 import type { WeaponTuning } from '@/modules/game/lib/weapon';
 import {
@@ -21,6 +17,7 @@ import {
   tunedWeapon,
   type TunedWeapons,
   tunedWeapons,
+  weaponBlast,
   weaponOf,
 } from '@/modules/game/lib/weaponRegistry';
 
@@ -43,6 +40,8 @@ export interface WeaponTables {
   weapons: TunedWeapons;
   /** What each launcher fires: its rockets or its grenades, whoever fires them. */
   projectiles: ProjectileDefinitions;
+  /** What each weapon's blast does, by its id: those that have one, whatever of theirs bursts. */
+  blasts: Readonly<Record<string, BlastTuning>>;
   /** Each weapon's switch, by its id: those that have one. */
   switches: SwitchTunings;
   /** Each weapon's magazine, by its id: those that have one. */
@@ -71,12 +70,27 @@ function projectilesIn(
   );
 }
 
+/**
+ * The blast of every weapon of `armoury` that has one, by its id (`weaponBlast`): the one place a
+ * burst's blast is looked up, whether it flew there or not.
+ */
+function blastsIn(armoury: TunedWeapons): Record<string, BlastTuning> {
+  return Object.fromEntries(
+    [...armoury].flatMap(([id, weapon]) => {
+      const blast = weaponBlast(weapon);
+
+      return blast ? [[id, blast]] : [];
+    }),
+  );
+}
+
 function weaponTables(setup: GameSetup): WeaponTables {
   const weapons = tunedWeapons(setup.content.weapons, setup.tuning);
 
   return {
     weapons,
     projectiles: projectilesIn(setup, weapons),
+    blasts: blastsIn(weapons),
     switches: tunedParts(weapons, 'switch'),
     magazines: tunedParts(weapons, 'magazine'),
     heats: tunedParts(weapons, 'heat'),
@@ -110,9 +124,9 @@ export function projectilesOf(setup: GameSetup): ProjectileDefinitions {
   return weaponTablesOf(setup).projectiles;
 }
 
-/** What a weapon's blast does, a launcher's rocket's or a grenade's; `null` for a gun. */
+/** What weapon `id`'s blast does, as tuned now (`WeaponTables.blasts`); `null`: it has none. */
 export function blastOf(setup: GameSetup, id: string): BlastTuning | null {
-  return blastIn(projectilesOf(setup), id);
+  return weaponTablesOf(setup).blasts[id] ?? null;
 }
 
 /**

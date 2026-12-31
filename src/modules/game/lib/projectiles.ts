@@ -1,6 +1,6 @@
 import type { BodiesPort, Mover } from '@/modules/game/lib/bodies';
 import type { WeaponDefinition } from '@/modules/game/lib/content';
-import type { BlastTuning, Burst } from '@/modules/game/lib/explosions';
+import type { Burst } from '@/modules/game/lib/explosions';
 import {
   type GrenadeDefinition,
   type GrenadeDefinitions,
@@ -98,11 +98,6 @@ export function projectileDefinitions(weapons: readonly ArmedWeapon[]): Projecti
   }
 
   return { rockets, grenades };
-}
-
-/** What the blast of `weapon`'s projectile does, a rocket's or a grenade's; `null`: it has none. */
-export function blastIn(definitions: ProjectileDefinitions, weapon: string): BlastTuning | null {
-  return definitions.rockets[weapon]?.launcher ?? definitions.grenades[weapon]?.grenade ?? null;
 }
 
 /** Everything the launchers fired, in flight: each kind in its own list. */

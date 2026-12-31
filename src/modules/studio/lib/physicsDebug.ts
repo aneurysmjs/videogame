@@ -241,13 +241,20 @@ function inked(pairs: readonly Vec3[][], ink: DebugInk, strength: number): Debug
 }
 
 /**
- * How far from its centre a blast still takes `share` of its damage: none when its damage never
- * falls that low (`edgeDamage` at or over it).
+ * How far from its centre a blast still takes `share` of its damage, along its curve from its
+ * inner radius (`blastShare` the other way round): none when its damage never falls that low
+ * (`edgeDamage` at or over it, or an inner radius out to its radius).
  */
 export function radiusAtShare(share: number, blast: BlastTuning): number | null {
-  const { blastRadius, edgeDamage } = blast;
+  const { blastRadius, innerRadius = 0, falloff = 'linear', edgeDamage } = blast;
 
-  return edgeDamage < share ? (blastRadius * (1 - share)) / (1 - edgeDamage) : null;
+  if (edgeDamage >= share || innerRadius >= blastRadius) {
+    return null;
+  }
+  const fallen = (1 - share) / (1 - edgeDamage);
+  const out = falloff === 'quadratic' ? Math.sqrt(fallen) : fallen;
+
+  return innerRadius + (blastRadius - innerRadius) * out;
 }
 
 export interface BlastSegmentsParams {

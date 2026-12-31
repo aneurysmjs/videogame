@@ -19,7 +19,6 @@ import {
 import { type Grenades, launchGrenade, NO_GRENADES } from '@/modules/game/lib/grenades';
 import type { Box, Colliders, Vec3 } from '@/modules/game/lib/level';
 import {
-  blastIn,
   type ProjectileDefinitions,
   projectileDefinitions,
   type Projectiles,
@@ -95,16 +94,6 @@ describe('projectileDefinitions', () => {
       ...TEST_GRENADES,
       fuse: 1,
     });
-  });
-
-  it('gives each blast its weapon’s, and none to a weapon that fires no projectile', () => {
-    expect(blastIn(DEFINITIONS, TEST_LAUNCHER.id)).toEqual(TEST_ROCKETS);
-    expect(blastIn(DEFINITIONS, TEST_GRENADE_LAUNCHER.id)).toEqual(TEST_GRENADES);
-    const others = TEST_CONTENT.weapons.filter(
-      ({ id }) => id !== TEST_LAUNCHER.id && id !== TEST_GRENADE_LAUNCHER.id,
-    );
-
-    expect(others.map(({ id }) => blastIn(DEFINITIONS, id))).toEqual(others.map(() => null));
   });
 });
 

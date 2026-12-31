@@ -29,6 +29,7 @@ import {
   BEHAVIOURS,
   SOUND_LIMITS,
 } from '@/modules/game/lib/enemySounds';
+import { BLAST_FALLOFFS, type BlastFalloff } from '@/modules/game/lib/explosions';
 import { FIRE_MODES, type FireTuning } from '@/modules/game/lib/fire';
 import { type Detonation, DETONATIONS, type GrenadeTuning } from '@/modules/game/lib/grenades';
 import { WEAPON_KEYS } from '@/modules/game/lib/inventory';
@@ -206,6 +207,15 @@ export const fireSchema = z.strictObject({
   burst: z.number().int().min(2).max(10).optional(),
 }) satisfies z.ZodType<FireTuning>;
 
+/**
+ * What of a blast is its weapon's file's alone, with no row in the editor: its inner radius, held
+ * to its radius by `blastProblems`, and its curve.
+ */
+const blastShape = {
+  innerRadius: z.number().min(0).optional(),
+  falloff: z.enum(BLAST_FALLOFFS as [BlastFalloff, ...BlastFalloff[]]).optional(),
+};
+
 /** What the editor changes of a grenade launcher's grenades: its rows (`TUNING_FIELDS.grenades`). */
 export const grenadeSettingsSchema = groupSchema(TUNING_FIELDS.grenades);
 
@@ -215,6 +225,7 @@ export const grenadeSettingsSchema = groupSchema(TUNING_FIELDS.grenades);
  */
 export const grenadeSchema = z.strictObject({
   ...groupShape(TUNING_FIELDS.grenades),
+  ...blastShape,
   detonation: z.enum(DETONATIONS as [Detonation, ...Detonation[]]),
   radius: z.number().min(0.02).max(0.5),
   mass: z.number().min(0.01).max(20),
@@ -231,6 +242,7 @@ export const grenadeSchema = z.strictObject({
  */
 export const launcherSchema = z.strictObject({
   ...groupShape(TUNING_FIELDS.launchers),
+  ...blastShape,
   motorDelay: z.number().min(0).max(2),
   mass: z.number().min(0.1).max(50),
   dragCoefficient: z.number().min(0).max(2),
