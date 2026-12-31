@@ -607,7 +607,7 @@ describe('holds and weapons', () => {
   });
 
   it('refuses a grenade that goes off in no way it knows, or is a ball of no size', () => {
-    const lobber = CONTENT.weapons.find(({ grenade }) => grenade)!;
+    const lobber = CONTENT.weapons.find(({ salvo }) => salvo)!;
     const path = `weapons/${lobber.id}.json`;
     const grenade = (changes: Record<string, unknown>) =>
       files({
@@ -646,7 +646,7 @@ describe('holds and weapons', () => {
     part: 'magazine' | 'recoil' | 'grenade' | 'salvo',
     changes: Record<string, unknown>,
   ) => {
-    const lobber = CONTENT.weapons.find(({ grenade }) => grenade)!;
+    const lobber = CONTENT.weapons.find(({ salvo }) => salvo)!;
 
     return files({
       weapons: {
@@ -668,7 +668,7 @@ describe('holds and weapons', () => {
   });
 
   it('refuses a magazine or a recoil with a setting missing, or one it does not have', () => {
-    const lobber = CONTENT.weapons.find(({ grenade }) => grenade)!;
+    const lobber = CONTENT.weapons.find(({ salvo }) => salvo)!;
     const { reload: _, ...noReload } = lobber.magazine!;
     const path = `weapons/${lobber.id}.json`;
 
@@ -709,7 +709,7 @@ describe('holds and weapons', () => {
   });
 
   it('takes a weapon with no magazine and no recoil: it fires on and does not kick', () => {
-    const lobber = CONTENT.weapons.find(({ grenade }) => grenade)!;
+    const lobber = CONTENT.weapons.find(({ salvo }) => salvo)!;
     const { magazine: _, recoil: __, ...plain } = lobber;
     const read = readContent(
       files({ weapons: { ...files().weapons, [`weapons/${lobber.id}.json`]: plain } }),

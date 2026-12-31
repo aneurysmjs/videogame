@@ -794,7 +794,7 @@ describe('EditorSidebar', () => {
   // The grenade launcher as shipped: a magazine, a recoil, a salvo and grenades, and no rockets. Two
   // tests, not one: each change redraws the whole sidebar, and one test that did all of this ran
   // past its 5 s on a slow machine.
-  const lobber = CONTENT.weapons.find((weapon) => weapon.grenade)!;
+  const lobber = CONTENT.weapons.find((weapon) => weapon.salvo)!;
 
   it('shows a magazine, a recoil, a salvo and grenades only under a weapon that has them', async () => {
     const user = userEvent.setup();
@@ -824,6 +824,40 @@ describe('EditorSidebar', () => {
         TUNING_FIELDS[group].length,
       );
     }
+  });
+
+  it('tunes a thrown grenade’s loft, shrapnel and blast shape, shown only for a weapon that has them', async () => {
+    const user = userEvent.setup();
+    const { onTuningChange } = renderSidebar();
+    const section = region('Weapons');
+    const thrown = CONTENT.weapons.find((weapon) => weapon.throw)!;
+    const { id } = thrown;
+
+    await choose(user, { name: 'Weapon', option: lobber.label, where: section });
+    for (const part of ['Throw', 'Shrapnel', 'Blast shape']) {
+      expect(within(section).queryByRole('region', { name: part })).toBeNull();
+    }
+    await choose(user, { name: 'Weapon', option: thrown.label, where: section });
+
+    (await findSlider('Loft', region('Throw', section))).focus();
+    await user.keyboard('{ArrowRight}');
+    (await findSlider('Pieces', region('Shrapnel', section))).focus();
+    await user.keyboard('{ArrowRight}');
+    const shape = region('Blast shape', section);
+    (await findSlider('Inner radius', shape)).focus();
+    await user.keyboard('{ArrowRight}');
+    await choose(user, { name: 'Falloff', option: 'Linear: evenly to the edge', where: shape });
+
+    await vi.waitFor(() => {
+      const tuned = latest(onTuningChange);
+      expect(tuned.throws[id].loft).toBe(DEFAULT_TUNING.throws[id].loft + 1);
+      expect(tuned.shrapnels[id].count).toBe(DEFAULT_TUNING.shrapnels[id].count + 1);
+      expect(tuned.blasts[id]).toEqual({
+        innerRadius: DEFAULT_TUNING.blasts[id].innerRadius + 0.25,
+        falloff: 'linear',
+      });
+    });
+    expect(screen.getByText(`Differs from the project’s weapons/${id}.json.`)).toBeInTheDocument();
   });
 
   it('tunes the grenade launcher’s magazine, recoil and grenades under it, and resets them with it', async () => {

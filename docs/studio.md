@@ -14,7 +14,8 @@ Moved word for word from [CLAUDE.md](../CLAUDE.md), which keeps the rules most t
     or the floor), its velocity (an arrow as long as a tenth of a second of it), where bodies
     touched and the surface's normal there (from the world's steps, `PhysicsWorld.watch`,
     fading over 1.5 s of game time), and each blast while it is drawn: its centre, its reach (a
-    sphere as three circles), rings where its damage is down to ¾, ½ and ¼ (`radiusAtShare`),
+    sphere as three circles), a ring at its inner radius if it has one (orange: all of its damage
+    within it), rings where its damage is down to ¾, ½ and ¼ (`radiusAtShare`),
     and the lines it saw everyone in reach along, green clear and red blocked (`sightLinesOf`
     over `Explosion.among`). Two draw calls (`LineSegments`, colours by vertex).
   - **How it reaches the game without the game knowing it**: `Game.setOverlay(make)` takes a
@@ -222,7 +223,10 @@ Moved word for word from [CLAUDE.md](../CLAUDE.md), which keeps the rules most t
     a share of the camera's mouse speed), Scope (a weapon she looks through, the PTR41 and her
     assault rifle: Zoom, 1.5 to 8×, and Time, 0.05 to 0.6 s, to bring it up), Switch (her weapons: Equip speed and Unequip speed,
     1 to 20 /s, how fast she takes it up and puts it away), Rockets (a launcher), Salvo and
-    Grenades (a grenade launcher), put back by the
+    Grenades (a grenade launcher; the frag grenade its Grenades alone), Blast (a blast with a shape
+    of its own, the frag grenade's: Inner radius, 0 to 10 m, and Falloff, picked, evenly or
+    slowly then fast: `FalloffPicker`), Shrapnel (Pieces, 1 to 96, Damage, Range, 1 to 30 m) and
+    Throw (Loft, 0 to 60°; whether it cooks is its file's alone), put back by the
     same resets. "Carried by" counts her launcher, grenade launcher and laser as hers (`carriersOf`),
     and names a type of drone that carries the weapon by its file's label, as it does a type of
     enemy: the Drone gun is "Carried by Sentinel." (its sliders Shot speed, Damage and, under

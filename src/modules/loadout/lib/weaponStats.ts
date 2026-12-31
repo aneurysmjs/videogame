@@ -14,10 +14,15 @@ export interface WeaponStats {
   damage: number;
   /** What a blast takes off at its centre (rockets, grenades). */
   blastDamage: number;
-  /** What a square hit adds to the blast (rockets, grenades). */
+  /** What a square hit adds to the blast (rockets, grenades): not one that only its fuse sets off. */
   directHit: number;
   /** How far a blast reaches, in metres. */
   blastRadius: number;
+  /** Pieces of shrapnel a burst throws out, and what each takes off whoever it meets first. */
+  shrapnel: number;
+  shrapnelDamage: number;
+  /** Seconds from its leaving her hand to its burst: one that only its fuse sets off. */
+  fuse: number;
   /** Grenades a salvo sends. */
   salvo: number;
   /** Shots a minute at most: for a weapon fired a press or a hold at a time (not a salvo, a beam). */
@@ -35,6 +40,8 @@ export interface WeaponStats {
   range: number;
   /** Rounds a magazine holds. */
   magazine: number;
+  /** Spare rounds to reload from, where they run out. */
+  spare: number;
   /** Seconds to reload it. */
   reload: number;
   /** Seconds it fires from cold before it overheats. */
@@ -56,6 +63,9 @@ export const WEAPON_STATS: StatFields<WeaponStats> = [
   { key: 'blastDamage', label: 'loadout.stat.blast_damage', unit: null, digits: 0 },
   { key: 'directHit', label: 'loadout.stat.direct_hit', unit: null, digits: 0 },
   { key: 'blastRadius', label: 'loadout.stat.blast_radius', unit: 'loadout.unit.m', digits: 1 },
+  { key: 'shrapnel', label: 'loadout.stat.shrapnel', unit: null, digits: 0 },
+  { key: 'shrapnelDamage', label: 'loadout.stat.shrapnel_damage', unit: null, digits: 0 },
+  { key: 'fuse', label: 'loadout.stat.fuse', unit: 'loadout.unit.s', digits: 1 },
   { key: 'salvo', label: 'loadout.stat.salvo', unit: null, digits: 0 },
   { key: 'fireRate', label: 'loadout.stat.fire_rate', unit: 'loadout.unit.per_minute', digits: 0 },
   { key: 'chargeTime', label: 'loadout.stat.charge_time', unit: 'loadout.unit.s', digits: 1 },
@@ -63,6 +73,7 @@ export const WEAPON_STATS: StatFields<WeaponStats> = [
   { key: 'shotSpeed', label: 'loadout.stat.shot_speed', unit: 'loadout.unit.m_per_s', digits: 0 },
   { key: 'range', label: 'loadout.stat.range', unit: 'loadout.unit.m', digits: 0 },
   { key: 'magazine', label: 'loadout.stat.magazine', unit: null, digits: 0 },
+  { key: 'spare', label: 'loadout.stat.spare', unit: null, digits: 0 },
   { key: 'reload', label: 'loadout.stat.reload', unit: 'loadout.unit.s', digits: 1 },
   {
     key: 'overheatsAfter',
@@ -113,12 +124,17 @@ export function weaponStats(weapon: TunedWeapon): Partial<WeaponStats> {
   const category = weaponCategory(weapon);
   const shots = firesShots(category);
   const blast = weapon.launcher ?? weapon.grenade;
+  // Only its fuse sets it off: it bounces off whoever it hits, so it never strikes square.
+  const timed = weapon.grenade?.detonation === 'timed';
 
   return present({
     damage: shots ? weapon.tuning.damage : null,
     blastDamage: blast?.blastDamage,
-    directHit: blast ? weapon.tuning.damage : null,
+    directHit: blast && !timed ? weapon.tuning.damage : null,
     blastRadius: blast?.blastRadius,
+    shrapnel: weapon.shrapnel?.count,
+    shrapnelDamage: weapon.shrapnel?.damage,
+    fuse: timed ? weapon.grenade?.fuse : null,
     salvo: weapon.salvo?.count,
     fireRate: SHOT_MODES.has(weapon.fire.mode) ? weapon.fire.rate : null,
     chargeTime: weapon.charge?.duration,
@@ -126,6 +142,7 @@ export function weaponStats(weapon: TunedWeapon): Partial<WeaponStats> {
     shotSpeed: category === 'shots' ? weapon.tuning.speed : null,
     range: weapon.hitscan?.range ?? weapon.launcher?.range ?? weapon.salvo?.maxRange,
     magazine: weapon.magazine?.rounds,
+    spare: weapon.magazine?.reserve,
     reload: weapon.magazine?.reload,
     overheatsAfter: weapon.heat?.beam,
     coolsIn: weapon.heat?.cool,

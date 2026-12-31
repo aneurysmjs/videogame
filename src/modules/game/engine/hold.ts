@@ -458,6 +458,13 @@ export interface ArmamentSyncParams {
    * (`stowPose`). Drawn over the pose, never kept in it.
    */
   up?: number;
+  /** Nothing of it is drawn: a grenade that has left the hand. Not, unless told. */
+  gone?: boolean;
+  /**
+   * How much the clips have the arms, 0 (held to the weapon) to 1 (theirs): a grenade thrown stays
+   * in the right hand, wherever the throw takes it. None, unless told.
+   */
+  free?: number;
 }
 
 /** A character's weapon, and its arms on it. */
@@ -577,7 +584,8 @@ export function createArmament({
     drawn: weapon.drawn,
     surfaces: weapon.surfaces,
 
-    sync({ stance, target, alive, frameTime, reloading = null, up = 1 }) {
+    sync({ stance, target, alive, frameTime, reloading = null, up = 1, gone = false, free = 0 }) {
+      weapon.group.visible = !gone;
       poser.begin();
       const aim = target && root.worldToLocal(vector(target));
       const reload = reloadPose(stance === 'aimed' ? null : reloading);
@@ -589,6 +597,7 @@ export function createArmament({
       const seconds = stance === 'aimed' ? WEAPON.raise : WEAPON.lower;
       pose = pose ? easePose(pose, wanted, 1 - Math.exp(-frameTime / seconds)) : wanted;
       grasp += ((alive ? 1 : 0) - grasp) * (1 - Math.exp(-frameTime / WEAPON.release));
+      const gripping = grasp * (1 - free);
       sinceShot += frameTime;
       // A switch and the kick are drawn over the pose, never kept in it: once both have settled,
       // the weapon is where the rules have it.
@@ -601,13 +610,13 @@ export function createArmament({
         const turn = turnOf(shown.direction);
         const gripped = fromWrist(weapon, spanOf(right));
 
-        if (grasp > 0.001) {
+        if (gripping > 0.001) {
           const hand = turn.clone().multiply(inHand.clone().invert());
           poser.bend(right, {
             wrist: vector(shown.pivot).sub(gripped.clone().applyQuaternion(hand)),
             hand,
             pole: POLES.right,
-            weight: grasp,
+            weight: gripping,
           });
         }
 
@@ -617,7 +626,7 @@ export function createArmament({
         weapon.group.quaternion.copy(palm).multiply(inHand);
         weapon.group.position.copy(wrist.position).add(gripped.applyQuaternion(palm));
 
-        if (grasp > 0.001) {
+        if (gripping > 0.001) {
           const leftHand = weapon.group.quaternion.clone().multiply(onGuard);
           // Under the handguard; reloading, back under the breech, just ahead of the grip.
           const breech = vector(weapon.grip).lerp(vector(weapon.support), BREECH);
@@ -631,7 +640,7 @@ export function createArmament({
             wrist: guard.sub(fromLeftWrist(weapon, spanOf(left)).applyQuaternion(leftHand)),
             hand: leftHand,
             pole: POLES.left,
-            weight: grasp,
+            weight: gripping,
           });
         }
       } else {

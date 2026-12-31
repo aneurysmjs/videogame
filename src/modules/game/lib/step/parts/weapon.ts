@@ -9,6 +9,7 @@ import {
   stepCharge,
 } from '@/modules/game/lib/charge';
 import type { Target } from '@/modules/game/lib/enemies';
+import type { Burst } from '@/modules/game/lib/explosions';
 import { intervalOf, pullTrigger } from '@/modules/game/lib/fire';
 import { type Grenades, launchGrenade, lobShot } from '@/modules/game/lib/grenades';
 import { type HandlingTuning, spreadShot, turnAim } from '@/modules/game/lib/handling';
@@ -53,6 +54,7 @@ import {
   sounded,
   type StepScene,
 } from '@/modules/game/lib/step/parts/scene';
+import { stepHerThrow } from '@/modules/game/lib/step/parts/throw';
 import type { Charging, HerShots } from '@/modules/game/lib/step/state';
 import { tunedWeaponOf } from '@/modules/game/lib/step/tables';
 import { add } from '@/modules/game/lib/vec3';
@@ -298,7 +300,10 @@ export interface StepHerWeaponParams {
 
 /** Her weapons after their part of a step, and what it hands the parts after it. */
 export interface HerWeaponFired extends HerWeapons {
-  /** The circle a salvo falls on, and while it charges the very arc a grenade would leave on. */
+  /**
+   * The circle a salvo falls on, and while it charges the very arc a grenade would leave on; or the
+   * arc of the grenade she is about to throw.
+   */
   targeting: Targeting | null;
   /** What her weapon is on: whatever the trigger is held on, between shots too. */
   aim: Vec3 | null;
@@ -308,6 +313,8 @@ export interface HerWeaponFired extends HerWeapons {
   hits: GunHit[];
   /** The backblast of the rocket she fired, if she fired one. */
   backblast: FiredBackblast | null;
+  /** The grenade that burst in her hand, cooked too long, if one did. */
+  burst: Burst | null;
   /** Her laser's beam is on in this step: cast, and what it cuts, is the laser's part. */
   beamOn: boolean;
 }
@@ -382,7 +389,24 @@ export function stepHerWeapon(
   const charged =
     tuned.charge &&
     stepCharge(asked.charge, { tuning: tuned.charge, trigger, able: canFire(asked, using), dt });
-  const kept: WeaponState = charged ? holdCharge(asked, charged.charged, using) : asked;
+  // A grenade thrown by hand is aimed from a press while the trigger is held, and leaves as it is
+  // let go of (`lib/throw.ts`): the seconds she has held it are kept as a charge's are.
+  const thrown =
+    tuned.throw && lobbing
+      ? stepHerThrow({
+          scene,
+          player,
+          tuning: tuned.throw,
+          grenade: lobbing,
+          hold: held.hold,
+          held: asked.charge,
+          trigger,
+          able: canFire(asked, using),
+          targets,
+        })
+      : null;
+  const filling = charged ? charged.charged : (thrown?.held ?? null);
+  const kept: WeaponState = charged || thrown ? holdCharge(asked, filling, using) : asked;
   weapons = setWeapon(weapons, id, kept);
   /** It charges on through this step: its laser is shown along where its shot would go. */
   const charging = charged !== null && charged.charged !== null;
@@ -545,8 +569,24 @@ export function stepHerWeapon(
     });
     weapons = setWeapon(weapons, id, fire(kept, using));
   }
+  // Thrown by hand it leaves with what is left of its fuse; run out, it bursts there. Either way it
+  // is gone from her hand, a round spent, with an id of its own.
+  let burst: Burst | null = null;
+  if (thrown?.thrown && lobbing) {
+    grenades = launchGrenade(grenades, {
+      ...thrown.thrown,
+      grenade: lobbing,
+      by: ROCKET.player,
+    });
+    weapons = setWeapon(weapons, id, fire(kept, using));
+  }
+  if (thrown?.burst) {
+    burst = { id: grenades.nextId, at: thrown.burst, weapon: id, by: ROCKET.player, struck: null };
+    grenades = { ...grenades, nextId: grenades.nextId + 1 };
+    weapons = setWeapon(weapons, id, fire(kept, using));
+  }
   // The circle a salvo falls on, and while it charges the very arc a grenade would leave on.
-  const targeting: Targeting | null =
+  const circle: Targeting | null =
     salvoing && salvo.phase !== 'idle'
       ? {
           weapon: id,
@@ -571,7 +611,7 @@ export function stepHerWeapon(
     weapons = setWeapon(weapons, id, fire(kept, using));
   }
   // The weapon is on whatever the trigger is held on, between shots too: up the arc, for grenades.
-  const aim = lob?.aim ?? sighted?.target ?? sent?.target ?? aimed?.target ?? null;
+  const aim = thrown?.aim ?? lob?.aim ?? sighted?.target ?? sent?.target ?? aimed?.target ?? null;
   const fired = flown.fired !== null || launched || lobbed;
   if (fired) {
     sounded(
@@ -581,6 +621,14 @@ export function stepHerWeapon(
     );
     log.noises.push({ kind: 'gunfire', at: player.position });
     log.events.push({ kind: 'playerFired', recoil: tuned.recoil });
+  }
+  // A throw is no shot: its pin is heard as she takes aim, and it as it leaves; nothing flashes,
+  // and no enemy hears it.
+  if (thrown && asked.charge === null && (thrown.held !== null || thrown.thrown)) {
+    sounded(log, 'grenadePin', null);
+  }
+  if (thrown?.thrown) {
+    sounded(log, 'grenadeThrow', null);
   }
   // A trigger pressed on an empty magazine clicks, reloading or not.
   if (trigger.pressed && outOfRounds(kept, using)) {
@@ -610,11 +658,12 @@ export function stepHerWeapon(
     salvo,
     rockets,
     grenades,
-    targeting,
+    targeting: thrown ? thrown.targeting : circle,
     aim,
     charging: shownCharge,
     hits: flown.hits,
     backblast,
+    burst,
     beamOn,
   };
 }

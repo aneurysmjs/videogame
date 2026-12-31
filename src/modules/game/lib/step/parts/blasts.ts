@@ -27,6 +27,7 @@ import {
   stepProjectiles,
 } from '@/modules/game/lib/projectiles';
 import { ROCKET, rocketBody, type Rockets } from '@/modules/game/lib/rockets';
+import { castShrapnel } from '@/modules/game/lib/shrapnel';
 import { clankLoudness, hear, quieter } from '@/modules/game/lib/sound';
 import {
   type FiredBackblast,
@@ -157,7 +158,8 @@ interface ExplodeParams {
  * Everything one burst does, whatever burst, flown there or not: the one door for bursts. It is
  * heard; then, if its weapon has a blast (`blastOf`), it is an explosion, kept to be drawn and
  * told (`exploded`); it hurts everyone it sees in it, whoever it struck square by the weapon's
- * `damage` too, in one call of the resolver, and throws them; and it pushes the pieces of what was
+ * `damage` too, and whoever its shrapnel meets if its weapon has some (`castShrapnel`), in one call
+ * of the resolver, and throws them; and it pushes the pieces of what was
  * cut and the bodies in the physics engine's world. The bursts of a step come through here one
  * after another, each on what the one before it left.
  */
@@ -167,7 +169,7 @@ function explode(
 ): Aftermath {
   const { setup, alive, armoury, bodies, log } = scene;
   const { blocks } = setup.level;
-  const { at, weapon, by, struck } = burst;
+  const { id: burstId, at, weapon, by, struck } = burst;
   sounded(log, 'explosion', at);
   const blast = blastOf(setup, weapon);
   if (!blast) {
@@ -177,7 +179,23 @@ function explode(
   // Who it went off among: the boxes it hurts and throws, kept with it for the debug view.
   const among = rocketTargets(player, alive, before.casualties.enemies);
   const radius = blast.blastRadius;
-  const explosions = addExplosion(before.explosions, { at, radius, weapon, among });
+  const { shrapnel, tuning } = tunedWeaponOf(setup, weapon);
+  const rays =
+    shrapnel &&
+    castShrapnel({
+      at,
+      shrapnel,
+      roll: [setup.world.seed, burstId],
+      blocks,
+      targets: among,
+    });
+  const explosions = addExplosion(before.explosions, {
+    at,
+    radius,
+    weapon,
+    among,
+    shrapnel: rays?.map(({ to }) => to),
+  });
   log.events.push({ kind: 'exploded', at, radius, weapon });
 
   // Its damage and the square hit's (its weapon's `damage`, on whoever it struck) are taken off
@@ -192,8 +210,14 @@ function explode(
     from,
   }));
   if (struck !== null) {
-    const strike = tunedWeaponOf(setup, weapon).tuning.damage;
-    damages.push({ to: struck, amount: strike, kind: 'strike', from });
+    damages.push({ to: struck, amount: tuning.damage, kind: 'strike', from });
+  }
+  if (shrapnel && rays) {
+    for (const { target } of rays) {
+      if (target !== null) {
+        damages.push({ to: target, amount: shrapnel.damage, kind: 'shrapnel', from });
+      }
+    }
   }
   const casualties = hurt(before.casualties, { scene, damages, wounds });
   const fragments = shoveFragments(
@@ -238,6 +262,8 @@ export interface StepBlastsParams {
   /** The backblasts of the rockets fired in this step: the enemies', then hers. */
   enemyBackblasts: readonly FiredBackblast[];
   herBackblast: FiredBackblast | null;
+  /** What burst in her hand in this step, never flown (a grenade cooked too long). */
+  herBurst: Burst | null;
 }
 
 /** `hits` as damage: each takes its weapon's off the enemy it hit, who comes looking at `from`. */
@@ -257,7 +283,7 @@ function shotDamages(damages: Damage[], hits: readonly GunHit[], from: Vec3): Da
  * 7. What the launchers fired flies in the physics engine's world (`lib/projectiles.ts`), stepped
  *    here, once a step: the rockets pushed by their motors and the air, bursting on what their
  *    noses meet once their fuzes have armed, or at their range; the grenades bursting as they are
- *    set to. The knocks of those that bounce, the duds' too, are heard. Every burst is an
+ *    set to, and one cooked too long in her hand (`herBurst`). The knocks of those that bounce, the duds' too, are heard. Every burst is an
  *    explosion (`explode`): it hurts everyone it sees in it, the one who set it off too, her as
  *    the enemies, and throws them; it pushes the pieces and the grenades, the lighter the further.
  *    Every backblast of the step hurts and throws whoever is behind the tube but the one who fired
@@ -265,7 +291,7 @@ function shotDamages(damages: Damage[], hits: readonly GunHit[], from: Vec3): Da
  */
 export function stepBlasts(
   field: Battlefield,
-  { scene, gunHits, droneHits, enemyBackblasts, herBackblast }: StepBlastsParams,
+  { scene, gunHits, droneHits, enemyBackblasts, herBackblast, herBurst }: StepBlastsParams,
 ): Battlefield {
   const { setup, dt, alive, armoury, bodies, log } = scene;
   const { level, untouchable } = setup;
@@ -316,7 +342,8 @@ export function stepBlasts(
     explosions: ageExplosions(field.explosions, dt),
     fragments: field.fragments,
   };
-  for (const burst of bursts) {
+  // What burst in her hand is one more, after what flew.
+  for (const burst of herBurst ? [...bursts, herBurst] : bursts) {
     aftermath = explode(aftermath, { scene, burst, player, flying: { rockets, grenades } });
   }
   const { explosions, fragments } = aftermath;

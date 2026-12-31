@@ -159,6 +159,20 @@ describe('createTargetingView', () => {
     expect(targeting.circle.visible).toBe(true);
   });
 
+  it('draws the arc alone for a grenade about to be thrown, ending where it first lands', () => {
+    const { scene, targeting, sync } = view();
+    sync({ ...CHARGING, radius: 0 });
+
+    expect(targeting.dots()).toBeGreaterThan(5);
+    expect(targeting.circle.visible).toBe(false);
+    expect(scene.children.filter(({ visible }) => visible)).toHaveLength(1);
+
+    // Thrown: gone at once.
+    sync(null);
+    expect(targeting.dots()).toBe(0);
+    expect(scene.children.every(({ visible }) => !visible)).toBe(true);
+  });
+
   it('comes in at once, stays as solid while it is held, and fades once it is over', () => {
     const { targeting, sync } = view();
     for (let n = 0; n < 10; n++) {

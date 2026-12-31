@@ -27,6 +27,9 @@
 //   --like Walking,Running   clips both files have, the same motion Meshy fitted to each: every
 //                            bone is fitted as Meshy fitted those (its turn is the old one's times
 //                            a turn learnt from them, which they hold to within a few degrees)
+//   --by-pose                with no clip both files have: the arms, hands and fingers are fitted
+//                            as if the model rested as the other does, each bone turned first the
+//                            way the other's points (arms down in an A raised to its T)
 //   --own-stride             the feet are not put back where they were: the legs turn as fitted,
 //                            so a clip that moves takes the new legs' length, as Meshy's own do
 //   --fingers Walking,Running  the bones the clip does not move (fingers, where the old skeleton
@@ -109,6 +112,7 @@ const into = option('--into');
 const like = option('--like')?.split(',') ?? [];
 const fingersFrom = option('--fingers')?.split(',') ?? [];
 const ownStride = given('--own-stride');
+const byPose = given('--by-pose');
 const [from, animation, character, file] = args;
 const unknown = args.filter((arg) => arg.startsWith('--'));
 
@@ -118,8 +122,12 @@ if (unknown.length > 0 || args.length > (into ? 2 : 4)) {
 
 if (!from || !existsSync(from)) {
   fail(
-    'Usage: node scripts/take-animation.mts <from.glb> <animation> (<character> <file> | --into <model.glb>) [--like <clips>] [--own-stride] [--fingers <clips>]',
+    'Usage: node scripts/take-animation.mts <from.glb> <animation> (<character> <file> | --into <model.glb>) [--like <clips> | --by-pose] [--own-stride] [--fingers <clips>]',
   );
+}
+
+if (byPose && like.length > 0) {
+  fail('--by-pose is for files with no clip in common: give it or --like, not both.');
 }
 
 const source = await io.read(resolve(from));
@@ -288,6 +296,45 @@ const rests = new Map(
   }),
 );
 
+/** The bones of the arms, down to the fingertips: what rests in a T in one file and an A in another. */
+const ARM = /arm|hand/i;
+
+/** Which way a bone points at rest: from its joint to its first child's that both files have. */
+interface RestWays {
+  own: Vector3;
+  old: Vector3;
+}
+
+/** The way `bone` points at rest in the model and in the other file; `null` at a chain's end. */
+function restWaysOf(bone: Node): RestWays | null {
+  const old = lookup(sourceNodes, bone.getName());
+  const child = bone.listChildren().find((own) => sourceNodes.has(own.getName()));
+  const oldChild = child && lookup(sourceNodes, child.getName());
+
+  return child && oldChild?.getParentNode() === old
+    ? {
+        own: vector(child.getWorldTranslation()).sub(vector(bone.getWorldTranslation())),
+        old: vector(oldChild.getWorldTranslation()).sub(vector(old.getWorldTranslation())),
+      }
+    : null;
+}
+
+if (byPose) {
+  // Parents come first: a bone at a chain's end (a fingertip) is turned as the one above it is.
+  const raised = new Map<Node, Quaternion>();
+  for (const bone of bones) {
+    if (ARM.test(bone.getName())) {
+      const ways = restWaysOf(bone);
+      const above = bone.getParentNode();
+      const raise = ways
+        ? swing(ways.own, ways.old)
+        : ((above && raised.get(above)) ?? new Quaternion());
+      raised.set(bone, raise);
+      lookup(rests, bone).turn.premultiply(raise);
+    }
+  }
+}
+
 /**
  * The bones that carry the whole body (the hips): the clip moves them, and nothing it turns is
  * above them. They travel as far as they did, scaled to how high the model's own are.
@@ -450,16 +497,10 @@ interface PoseApart {
 function restPoseApart(): PoseApart {
   let worst: PoseApart = { bone: '', angle: 0 };
   for (const bone of bones) {
-    const old = lookup(sourceNodes, bone.getName());
-    const child = bone.listChildren().find((own) => sourceNodes.has(own.getName()));
-    const oldChild = child && lookup(sourceNodes, child.getName());
-    if (child && oldChild?.getParentNode() === old) {
-      const way = vector(child.getWorldTranslation()).sub(vector(bone.getWorldTranslation()));
-      const oldWay = vector(oldChild.getWorldTranslation()).sub(vector(old.getWorldTranslation()));
-      const angle = way.angleTo(oldWay);
-      if (angle > worst.angle) {
-        worst = { bone: bone.getName(), angle };
-      }
+    const ways = restWaysOf(bone);
+    const angle = ways ? ways.own.angleTo(ways.old) : 0;
+    if (angle > worst.angle) {
+      worst = { bone: bone.getName(), angle };
     }
   }
 
@@ -662,9 +703,11 @@ if (learnt.size > 0) {
       : 'The two skeletons rest alike: the clip is as it was.',
   );
   const pose = restPoseApart();
-  if (pose.angle > REST_POSE_APART) {
+  if (byPose) {
+    console.log('The arms were fitted from the pose the other file rests in (--by-pose).');
+  } else if (pose.angle > REST_POSE_APART) {
     console.warn(
-      `The two rest in other poses (${pose.bone} points ${inDegrees(pose.angle)}° away): fitted so, the clip bends the body wrong. Give --like and a clip both files have.`,
+      `The two rest in other poses (${pose.bone} points ${inDegrees(pose.angle)}° away): fitted so, the clip bends the body wrong. Give --like and a clip both files have, or --by-pose with none.`,
     );
   }
 }

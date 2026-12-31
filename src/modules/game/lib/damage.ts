@@ -19,9 +19,9 @@ import { damage, type Vitals } from '@/modules/game/lib/vitals';
 
 /**
  * What did it: a shot (hers, a drone's, an enemy's bolt), the square hit of something that burst
- * (`Burst.struck`), a blast, or the laser's cut.
+ * (`Burst.struck`), a blast, a piece of its shrapnel, or the laser's cut.
  */
-export type DamageKind = 'shot' | 'strike' | 'blast' | 'cut';
+export type DamageKind = 'shot' | 'strike' | 'blast' | 'shrapnel' | 'cut';
 
 export interface Damage {
   /** Who takes it: her (`ROCKET.player`), or an enemy, by its id. */

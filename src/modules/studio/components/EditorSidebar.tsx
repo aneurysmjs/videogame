@@ -19,7 +19,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { type Control, useForm, useWatch } from 'react-hook-form';
+import { type Control, Controller, useForm, useWatch } from 'react-hook-form';
 import { Trans } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Field, FieldLabel } from '@/components/ui/field';
@@ -50,6 +50,7 @@ import { tuningSchema } from '@/modules/game/infra/tuning.schema';
 import { rosterOf } from '@/modules/game/lib/content';
 import { settingsReadBy } from '@/modules/game/lib/drones';
 import { type EnemyType, spawnPercents } from '@/modules/game/lib/enemies';
+import { BLAST_FALLOFFS, type BlastFalloff } from '@/modules/game/lib/explosions';
 import type { Look } from '@/modules/game/lib/look';
 import { DEFAULT_RENDERER, type RendererChoice } from '@/modules/game/lib/renderer';
 import {
@@ -798,6 +799,9 @@ const PARTS: readonly WeaponPartRow[] = [
   { group: 'launchers', title: 'editor.weapons.rockets' },
   { group: 'salvos', title: 'editor.weapons.salvo' },
   { group: 'grenades', title: 'editor.weapons.grenades' },
+  { group: 'blasts', title: 'editor.weapons.blast' },
+  { group: 'shrapnels', title: 'editor.weapons.shrapnel' },
+  { group: 'throws', title: 'editor.weapons.throw' },
 ];
 
 interface WeaponPartProps {
@@ -817,9 +821,53 @@ const WeaponPart = memo<WeaponPartProps>(function WeaponPart({ group, weapon, ti
         {title}
       </h4>
       <TuningPanel group={group} type={weapon} control={control} />
+      {group === 'blasts' && <FalloffPicker weapon={weapon} control={control} />}
     </section>
   );
 });
+
+/** Each curve a blast may fall by, as a key of the locale files. */
+const FALLOFF_LABELS: Record<BlastFalloff, StudioMessageKey> = {
+  linear: 'editor.weapons.falloff_linear',
+  quadratic: 'editor.weapons.falloff_quadratic',
+};
+
+interface FalloffPickerProps {
+  weapon: string;
+  control: Control<Tuning>;
+}
+
+/** The curve a blast falls by past its inner radius: a word, so it is picked, not slid. */
+const FalloffPicker: FC<FalloffPickerProps> = ({ weapon, control }) => {
+  const { t } = useStudioTranslation();
+  const labelId = useId();
+
+  return (
+    <Controller
+      name={`blasts.${weapon}.falloff`}
+      control={control}
+      render={({ field }) => (
+        <Field className="gap-1.5">
+          <FieldLabel id={labelId}>{t('editor.weapons.falloff')}</FieldLabel>
+          <Select value={field.value} onValueChange={(next) => next && field.onChange(next)}>
+            <SelectTrigger aria-labelledby={labelId} className="w-full">
+              <SelectValue>
+                {(value: BlastFalloff | null) => (value ? t(FALLOFF_LABELS[value]) : '')}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {BLAST_FALLOFFS.map((each) => (
+                <SelectItem key={each} value={each}>
+                  {t(FALLOFF_LABELS[each])}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </Field>
+      )}
+    />
+  );
+};
 
 /**
  * A character's model, in 3D, turned as its "Turn the model" setting (`turn`) turns it, and where

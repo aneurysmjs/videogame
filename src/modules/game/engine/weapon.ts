@@ -4,7 +4,7 @@ import { letFade } from '@/modules/game/engine/fade';
 import { disposeShape, loadPropShape, type PropShape } from '@/modules/game/engine/props';
 import type { AssetStore } from '@/modules/game/infra/assetStore';
 import type { Vec3 } from '@/modules/game/lib/level';
-import { WEAPON, type WeaponDesign } from '@/modules/game/lib/weapon';
+import { WEAPON, type WeaponDesign, type WeaponForm } from '@/modules/game/lib/weapon';
 import { handPlaces } from '@/modules/game/lib/weaponModel';
 
 /**
@@ -62,8 +62,8 @@ function box(size: [number, number, number], at: [number, number, number], tilt 
 
 /**
  * Draw a weapon `length` long, from the end it is held by to its muzzle: its model (`shape`), or
- * without one its look's `form`, a rifle unless it says a tube (`tubeWeapon`). Every part is a
- * closed mesh of its own.
+ * without one its look's `form`, a rifle unless it says a tube (`tubeWeapon`) or a ball
+ * (`ballWeapon`). Every part is a closed mesh of its own.
  */
 export function createWeapon(
   design: WeaponDesign,
@@ -72,9 +72,7 @@ export function createWeapon(
 ): WeaponView {
   const view = shape
     ? modelWeapon(design, length, shape)
-    : design.form === 'tube'
-      ? tubeWeapon(design, length)
-      : rifleWeapon(design, length);
+    : FORMS[design.form ?? 'rifle'](design, length);
   // It fades with the body that carries it: solid until then (`engine/fade.ts`).
   for (const mesh of view.drawn) {
     letFade(mesh);
@@ -221,6 +219,40 @@ function tubeWeapon(design: WeaponDesign, length: number): WeaponView {
 }
 
 /**
+ * A grenade held in both hands, low-poly: a ball at the end of the hold, where it is thrown from,
+ * with a neck and a lever down its side, and a band round it that glows in its accent. One hand on
+ * its side and the other under it.
+ */
+function ballWeapon(design: WeaponDesign, length: number): WeaponView {
+  const radius = 0.05 * design.bulk;
+  const ball = new THREE.SphereGeometry(radius, 12, 8);
+  ball.translate(0, 0, length);
+  const neck = new THREE.CylinderGeometry(radius * 0.35, radius * 0.42, radius * 0.6, 8);
+  neck.translate(0, radius * 1.15, length);
+  const band = new THREE.CylinderGeometry(radius * 1.04, radius * 1.04, radius * 0.16, 12);
+  band.translate(0, 0, length);
+
+  return drawnWeapon({
+    materials: drawnMaterials(design),
+    solid: [
+      ball,
+      neck,
+      // The lever, from the neck down its left side.
+      box([radius * 0.12, radius * 1.3, radius * 0.3], [radius * 1.08, radius * 0.75, length]),
+    ],
+    glowing: [band],
+    hands: {
+      grip: { x: 0, y: 0, z: design.grip },
+      support: { x: 0, y: 0, z: design.support },
+      gripWidth: radius,
+      gripDepth: 0.02,
+      supportWidth: radius,
+      supportHeight: radius,
+    },
+  });
+}
+
+/**
  * A rifle: a stock, a receiver with a sight that glows in the colour of its shots, a grip and a
  * magazine under it, a handguard and a barrel.
  */
@@ -320,6 +352,13 @@ function modelWeapon(design: WeaponDesign, length: number, shape: PropShape): We
     },
   };
 }
+
+/** What draws each form a weapon with no model may have (`WEAPON_FORMS`). */
+const FORMS: Record<WeaponForm, (design: WeaponDesign, length: number) => WeaponView> = {
+  rifle: rifleWeapon,
+  tube: tubeWeapon,
+  ball: ballWeapon,
+};
 
 export interface CreateWeaponShapesParams {
   store: AssetStore;

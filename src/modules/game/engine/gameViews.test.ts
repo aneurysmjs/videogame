@@ -10,11 +10,17 @@ import { createMouseLook } from '@/modules/game/engine/mouseLook';
 import { createViewMeter, type ViewMeter } from '@/modules/game/engine/viewMeter';
 import { createAssetStore } from '@/modules/game/infra/assetStore';
 import { STEP } from '@/modules/game/lib/clock';
-import type { Loadout } from '@/modules/game/lib/content';
-import { TEST_CONTENT, TEST_HER_FOUR, TEST_TUNING } from '@/modules/game/lib/fixtures';
+import type { Content, Loadout } from '@/modules/game/lib/content';
+import {
+  TEST_CONTENT,
+  TEST_HER_FOUR,
+  TEST_TUNING,
+  TEST_FRAG_GRENADE,
+} from '@/modules/game/lib/fixtures';
 import { stepGame } from '@/modules/game/lib/game';
 import type { WeaponKey } from '@/modules/game/lib/inventory';
 import { LIGHTS_AS_EVER } from '@/modules/game/lib/quality';
+import { SHOOTING } from '@/modules/game/lib/shooting';
 import type { GameInput } from '@/modules/game/lib/step/input';
 import { gameSetup, type GameSetup } from '@/modules/game/lib/step/setup';
 import { createGameState, type GameState } from '@/modules/game/lib/step/state';
@@ -28,6 +34,8 @@ interface Playing {
   crowd: Crowd;
   /** The game as the last step left it. */
   state(): GameState;
+  /** Draw a frame of a game. */
+  show(now: GameState): void;
   /** Play `steps` steps with `keys` held, drawing a frame after each. */
   play(steps: number, keys?: Partial<GameInput>): void;
 }
@@ -35,9 +43,13 @@ interface Playing {
 const made: (() => void)[] = [];
 
 /** A game on the fixtures, drawn by every view with no model, no file and no WebGL. */
-function playing(loadout: Loadout = TEST_HER_FOUR, meter: ViewMeter | null = null): Playing {
+function playing(
+  loadout: Loadout = TEST_HER_FOUR,
+  meter: ViewMeter | null = null,
+  content: Content = TEST_CONTENT,
+): Playing {
   const setup = gameSetup({
-    content: TEST_CONTENT,
+    content,
     level: 'test-level',
     tuning: TEST_TUNING,
     seed: 3,
@@ -72,6 +84,25 @@ function playing(loadout: Loadout = TEST_HER_FOUR, meter: ViewMeter | null = nul
     mouse.dispose();
   });
 
+  /** A frame of `now`, drawn. */
+  function show(now: GameState) {
+    const frame: GameFrame = {
+      state: now,
+      setup,
+      tuning: setup.tuning,
+      alpha: 1,
+      elapsed: STEP,
+      real: STEP,
+      owed: 0,
+      respawned: false,
+      camera: follow.camera,
+      step: 1,
+    };
+    views.sync(frame);
+    // As the game does once every view has drawn.
+    crowd.show(follow.camera);
+  }
+
   return {
     setup,
     scene,
@@ -79,6 +110,7 @@ function playing(loadout: Loadout = TEST_HER_FOUR, meter: ViewMeter | null = nul
     views,
     crowd,
     state: () => state,
+    show,
     play(steps, keys = {}) {
       for (let n = 0; n < steps; n++) {
         const stepped = stepGame(state, {
@@ -94,21 +126,7 @@ function playing(loadout: Loadout = TEST_HER_FOUR, meter: ViewMeter | null = nul
           ports: { laser },
         });
         state = stepped.state;
-        const frame: GameFrame = {
-          state,
-          setup,
-          tuning: setup.tuning,
-          alpha: 1,
-          elapsed: STEP,
-          real: STEP,
-          owed: 0,
-          respawned: false,
-          camera: follow.camera,
-          step: 1,
-        };
-        views.sync(frame);
-        // As the game does once every view has drawn.
-        crowd.show(follow.camera);
+        show(state);
       }
     },
   };
@@ -229,6 +247,38 @@ describe('createGameViews', () => {
       most = Math.max(most, flying);
     }
     expect(most).toBeGreaterThan(0);
+  });
+
+  it('draws the shrapnel of a burst as streaks, a copy of the bar a piece, for a moment', () => {
+    const content = { ...TEST_CONTENT, weapons: [...TEST_CONTENT.weapons, TEST_FRAG_GRENADE] };
+    const { crowd, state, show } = playing(undefined, null, content);
+    const bars = () => crowd.all().get('bars')?.count();
+    const bursting = (age: number, weapon = TEST_FRAG_GRENADE.id): GameState => ({
+      ...state(),
+      explosions: {
+        nextId: 2,
+        going: [
+          {
+            id: 1,
+            at: { x: 0, y: 1, z: 0 },
+            radius: 5,
+            weapon,
+            age,
+            among: [],
+            shrapnel: [
+              { x: 9, y: 1, z: 0 },
+              { x: 0, y: 1, z: 9 },
+              { x: 0, y: 9, z: 0 },
+            ],
+          },
+        ],
+      },
+    });
+
+    show(bursting(0.02));
+    expect(bars()).toBe(3);
+    show(bursting(SHOOTING.tracerLifetime));
+    expect(bars()).toBe(0);
   });
 
   it('makes ready for the pieces of its enemies as they come in, before any cut', () => {

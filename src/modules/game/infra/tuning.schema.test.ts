@@ -280,6 +280,18 @@ describe('parseSavedTuning', () => {
           { ...grenade, fuse: 2, restitution: 0.5 },
         ]),
       ),
+      blasts: Object.fromEntries(
+        Object.entries(DEFAULT_TUNING.blasts).map(([id, blast]) => [
+          id,
+          { ...blast, innerRadius: 2, falloff: 'linear' },
+        ]),
+      ),
+      shrapnels: Object.fromEntries(
+        Object.entries(DEFAULT_TUNING.shrapnels).map(([id, each]) => [id, { ...each, count: 30 }]),
+      ),
+      throws: Object.fromEntries(
+        Object.keys(DEFAULT_TUNING.throws).map((id) => [id, { loft: 25 }]),
+      ),
       salvos: Object.fromEntries(
         Object.entries(DEFAULT_TUNING.salvos).map(([id, salvo]) => [
           id,
@@ -368,6 +380,30 @@ describe('parseSavedTuning', () => {
 
     expect(Object.keys(DEFAULT_TUNING.switches)).not.toEqual([]);
     expect(read.switches).toEqual(DEFAULT_TUNING.switches);
+  });
+
+  it('reads a draft saved before there were throws, shrapnel and shaped blasts: theirs are the defaults', () => {
+    const { throws: _t, shrapnels: _s, blasts: _b, ...before } = DEFAULT_TUNING;
+    const read = parseSavedTuning(saved(before));
+
+    for (const group of ['throws', 'shrapnels', 'blasts'] as const) {
+      expect(Object.keys(DEFAULT_TUNING[group])).not.toEqual([]);
+      expect(read[group]).toEqual(DEFAULT_TUNING[group]);
+    }
+  });
+
+  it("reads a blast's shape one by one: a bad curve, or a bad radius, is its default alone", () => {
+    const [id, shape] = Object.entries(DEFAULT_TUNING.blasts)[0];
+    const reading = (blast: unknown) => parseSavedTuning(saved({ blasts: { [id]: blast } }));
+
+    expect(reading({ innerRadius: 2, falloff: 'cubic' }).blasts[id]).toEqual({
+      ...shape,
+      innerRadius: 2,
+    });
+    expect(reading({ innerRadius: -1, falloff: 'linear' }).blasts[id]).toEqual({
+      ...shape,
+      falloff: 'linear',
+    });
   });
 
   it("reads a weapon's switch one by one: a bad one is its default alone", () => {

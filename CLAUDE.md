@@ -37,7 +37,7 @@ section listed below).
 - [docs/game/weapons.md](docs/game/weapons.md): Weapons, the projectile engine, the hitscan
   engine, the damage resolver, switching her weapons, the registry of weapons, Rocket launcher
 - [docs/game/grenades-and-explosions.md](docs/game/grenades-and-explosions.md): Explosions,
-  Grenade launcher, its salvo
+  Grenade launcher, its salvo, the frag grenade (thrown by hand, its shrapnel)
 - [docs/game/content.md](docs/game/content.md): Content, the look of the picture (what a game
   holds on the graphics card with it), Levels, Props, Surfaces, Tuning
 
@@ -460,6 +460,9 @@ There is no shadcn `form` component in this style. Use the **`field`** primitive
   `TEST_HANDLING_GUN`, her gun climbing and spreading as it fires (`TEST_HANDLING`: a 1° cone,
   a degree up a shot, back at 10° a second), `TEST_ASSAULT_RIFLE`, her gun with all three and
   `TEST_MAGAZINE` (every part of the shipped assault rifle but its switch),
+  `TEST_FRAG_GRENADE`, a grenade she throws by hand (`TEST_THROW`: 20° up, not cooking;
+  `TEST_FRAG`: timed, a 2 s fuse, all of its blast within 1 m of 5, then by the quadratic curve;
+  `TEST_SHRAPNEL`: 40 pieces of 10 out to 10 m; `TEST_FRAG_ROUNDS`: one in hand, 3 spare),
   `TEST_CHARGED_RIFLE`, her gun fired on a charge as the PTR41 is (`TEST_CHARGE_FIRE`; its
   charge `TEST_CHARGE`: half a second, no aim area, a red laser; hitscan as `TEST_HITSCAN`; a magazine of one,
   `TEST_ONE_ROUND`, reloaded in a second; 100 damage), `TEST_SCOPED_GUN`, her gun with a scope
@@ -483,7 +486,7 @@ There is no shadcn `form` component in this style. Use the **`field`** primitive
   report with every file's cost. A file over budget is shrunk (`pnpm characters`), or the budget
   is changed on purpose, in that file. A model may be 3.5 MB (the largest, shrunk and
   quantized, is 2.88 MB); a prop or a weapon 0.5 MB, 5,000 triangles and a 1,024 px texture;
-  a character's portrait (`portraits/<id>.webp`) 32 KB; `assets/` is 9.31 MB of 12.
+  a character's portrait (`portraits/<id>.webp`) 32 KB; `assets/` is 9.42 MB of 12.
   **Video memory has budgets beside the download's** (`BUDGETS.video`, `BUDGETS.game`,
   worked out from each file by `modelVideoBytes`, `lib/videoMemory.ts`): a character may take
   70 MB on the graphics card (each takes 67.6 to 67.9: three maps of 2,048 px with their mipmaps; the

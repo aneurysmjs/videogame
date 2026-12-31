@@ -31,7 +31,8 @@ import { STEP } from '@/modules/game/lib/clock';
 import { droneKindsOf } from '@/modules/game/lib/droneKinds';
 import { spawningTypes } from '@/modules/game/lib/enemies';
 import { keptFor } from '@/modules/game/lib/kept';
-import { EMPTY_SHOTS } from '@/modules/game/lib/shooting';
+import { EMPTY_SHOTS, type ShotStyle } from '@/modules/game/lib/shooting';
+import { shrapnelTracers } from '@/modules/game/lib/shrapnel';
 import { herHeats } from '@/modules/game/lib/step/readouts';
 import { type GameSetup, gunsOf } from '@/modules/game/lib/step/setup';
 import type { GameState } from '@/modules/game/lib/step/state';
@@ -101,6 +102,9 @@ export interface GameViews extends FrameView {
   fragments: FragmentView;
   beam: LaserBeamView;
 }
+
+/** How a piece of shrapnel is drawn, whatever its weapon's shot: a thin streak, metres across and long. */
+const SHRAPNEL_STREAK: Pick<ShotStyle, 'width' | 'length'> = { width: 0.03, length: 0.6 };
 
 /** `view` with the name it is timed under. */
 function named(name: string, view: FrameView): [name: string, view: FrameView] {
@@ -196,7 +200,8 @@ export function createGameViews(
   const heat = createHeatView(scene);
   // The warning laser of a weapon she charges, from her muzzle along her aim.
   const chargeLaser = createChargeLaserView(scene, { weapons: content.weapons });
-  // The salvo she charges or sends: its circle on the ground, and the arc to it.
+  // The salvo she charges or sends: its circle on the ground, and the arc to it. Or the arc of the
+  // grenade she is about to throw.
   const targeting = createTargetingView(scene, { weapons: content.weapons, ground: level });
   // The explosions going off, a rocket's or a grenade's, in the colours of its weapon.
   const explosions = createExplosionView(scene, {
@@ -204,6 +209,10 @@ export function createGameViews(
     blocks: level.blocks,
     lights,
   });
+  /** The shrapnel each burst throws out, a streak a piece, in its weapon's shot's colour. */
+  const shrapnelViews = content.weapons.flatMap(({ id, shrapnel, shot }) =>
+    shrapnel ? [{ id, view: createTracerView(crowd, { ...shot, ...SHRAPNEL_STREAK }) }] : [],
+  );
   // The backblasts behind the tubes that fire rockets: a flash, then fire, smoke and dust.
   const backblasts = createBackblastView(scene, { blocks: level.blocks });
 
@@ -311,6 +320,18 @@ export function createGameViews(
         explosions.sync({ explosions: now.explosions, ahead: owed, camera }),
       dispose: () => explosions.dispose(),
     }),
+    ...shrapnelViews.map(({ id, view }) =>
+      named('shrapnel', {
+        sync: ({ state: now, owed }) => {
+          for (const explosion of now.explosions.going) {
+            if (explosion.weapon === id) {
+              view.sync(shrapnelTracers(explosion), owed);
+            }
+          }
+        },
+        dispose: () => view.dispose(),
+      }),
+    ),
     named('backblasts', {
       sync: ({ state: now, owed, camera }) =>
         backblasts.sync({ backblasts: now.backblasts, ahead: owed, camera }),

@@ -417,7 +417,7 @@ describe('flyGrenades', () => {
     });
 
     expect(stepped.bursts).toEqual<Burst[]>([
-      { at: vec(0, 0.12, -6), weapon: WEAPON, by: ROCKET.player, struck: 3 },
+      { id: 1, at: vec(0, 0.12, -6), weapon: WEAPON, by: ROCKET.player, struck: 3 },
     ]);
     expect(stepped.state.flying).toEqual([]);
     expect(world.calls.filter((call) => call.startsWith('remove'))).toEqual(['remove 1']);

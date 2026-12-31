@@ -89,6 +89,23 @@ describe('WeaponBar', () => {
     expect(within(lobber).queryByRole('progressbar')).toBeNull();
   });
 
+  it('shows the spares after a plus, for a weapon that runs out of them, down to none', () => {
+    const holding = (spare: number): WeaponHud => ({
+      ...INITIAL_WEAPON_HUD,
+      armed: 3,
+      magazines: { 3: { rounds: 1, of: 1, spare, loading: null } },
+    });
+    const weapon = createLatest(holding(3));
+    render(<WeaponBar slots={SLOTS} weapon={weapon} />);
+    const slot = screen.getAllByRole('listitem')[2];
+
+    expect(slot).toHaveTextContent('1/1 +3');
+    expect(within(slot).getByText('Rounds: 1 of 1. Spare: 3')).toBeInTheDocument();
+
+    act(() => weapon.set(holding(0)));
+    expect(slot).toHaveTextContent('1/1 +0');
+  });
+
   it('marks the weapon picked faintly while it comes up, with how far the switch has gone', () => {
     const weapon = createLatest<WeaponHud>({ ...INITIAL_WEAPON_HUD, armed: 2, switching: 0.25 });
     render(<WeaponBar slots={SLOTS} weapon={weapon} />);

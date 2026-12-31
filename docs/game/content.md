@@ -330,7 +330,7 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
       the game shows them (`Crowd.show`, after the lights are given out).
     - **What is a copy**: a drone's shell, eye and band (`drone-shells`, `drone-eyes`,
       `drone-bands`, 32 each: `DRONE_COPIES`), every shot in flight and every tracer's streak
-      whatever its weapon (`bars`, 64: one box a metre a side, sized and coloured a copy), and
+      whatever its weapon (`bars`, 160: one box a metre a side, sized and coloured a copy), and
       every impact's flash (`impacts`, 64: one ball, sized, coloured and faded a copy). One
       mesh serves every look, since a look is a size and a colour. A mesh a look would be as
       many draws as there are looks in flight, for nothing in return.
@@ -338,8 +338,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
       meshes of its own exactly as before (so its place among the frame's see-through things
       and its see-through programs are what they were), a drone's jet, repair beam and zap,
       and anything past a capacity. A drone past `DRONE_COPIES` is drawn by its own meshes; a
-      shot or an impact past its 64 is not drawn (eight players have 8 bars and 19 flashes at
-      their most).
+      bar past its 160 or an impact past its 64 is not drawn (eight players have 8 bars and 19
+      flashes at their most; a frag grenade's burst is 48 bars for 0.08 s, so two at once fit
+      beside a fight, and there were 64 bars before it).
     - **Never culled as a whole.** three.js would cull a set of copies by a sphere worked out
       once, and copies that move would vanish at the screen's edge, so every copy is handed to
       the card, which clips those out of view (`frustumCulled` off). With eight players that
@@ -892,7 +893,10 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   speed; her weapons), a `switch` (`tuning.switches.<id>`: equip, unequip, in times a second;
   her weapons), a `scope` (`tuning.scopes.<id>`: zoom, time; the PTR41 and her assault rifle),
   a `salvo` (`tuning.salvos.<id>`: nearest, furthest, charge time, radius, count,
-  interval) and a `grenade` (`tuning.grenades.<id>`, `GRENADE_SETTINGS`: fuse,
+  interval), a `throw` (`tuning.throws.<id>`: loft), `shrapnel` (`tuning.shrapnels.<id>`: count,
+  damage, range), a blast with a shape of its own (`tuning.blasts.<id>`: its inner radius, and
+  its `falloff`, a word, which is picked and has no row; only a file with both) and a `grenade`
+  (`tuning.grenades.<id>`, `GRENADE_SETTINGS`: fuse,
   restitution, and the blast's rows as a launcher's), each group with its rows in
   `TUNING_FIELDS` (`WEAPON_GROUPS` lists them), read setting by setting like the rest: a draft
   saved before a group was there reads its defaults. **Their defaults are content**: each

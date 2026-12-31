@@ -139,7 +139,8 @@ radio cards (see "The characters' picker"), reusing its items' shape and its `St
 
 - **`weaponCatalog({ content, character, tuning })`**: her arsenal in its order, each weapon by
   its id and label, in the group of what it fires (`GROUP_OF` over `weaponCategory`: Rifles for
-  hitscan and shots, Launchers for rockets and grenades, Energy for a beam), with its numbers as
+  hitscan and shots, Launchers for rockets and grenades, Energy for a beam; `groupOf` puts what has
+  a `throw` in Explosives, the frag grenade, though what it fires is grenades), with its numbers as
   tuned. A weapon of her arsenal with no file is left out.
 - **`weaponPickProblems(weapons, { content, character })`**: `loadoutProblems` (the one rule)
   worded for a player (`WEAPON_PROBLEM_KEYS`): none picked, over her cap (counting it), not hers,
@@ -156,27 +157,31 @@ radio cards (see "The characters' picker"), reusing its items' shape and its `St
 most groups, bars against each group's best would all be full). `weaponStats(tunedWeapon(…))`
 gives each number a weapon's parts have, so the rows differ by what it fires:
 
-| Row (`WEAPON_STATS`)            | From                                                | Shown for                |
-| ------------------------------- | --------------------------------------------------- | ------------------------ |
-| Damage                          | `tuning.damage`                                     | shots, hitscan           |
-| Blast damage, Blast radius      | `launcher` or `grenade`                             | rockets, grenades        |
-| Direct hit bonus                | `tuning.damage`                                     | rockets, grenades        |
-| Grenades per salvo              | `salvo.count`                                       | a salvo                  |
-| Fire rate (/min)                | `fire.rate`                                         | single, automatic, burst |
-| Charge time (s)                 | `charge.duration`                                   | a charge of its own      |
-| Damage per second, with reloads | `sustainedDamage`                                   | shots, hitscan           |
-| Shot speed (m/s)                | `tuning.speed`                                      | shots that fly           |
-| Range (m)                       | `hitscan.range`, `launcher.range`, `salvo.maxRange` | those                    |
-| Magazine, Reload (s)            | `magazine`                                          | a magazine               |
-| Overheats after, Cools down in  | `heat`                                              | a heat                   |
-| Switch time (s)                 | `switchTimes(switch).equip`                         | a switch                 |
+| Row (`WEAPON_STATS`)                 | From                                                | Shown for                |
+| ------------------------------------ | --------------------------------------------------- | ------------------------ |
+| Damage                               | `tuning.damage`                                     | shots, hitscan           |
+| Blast damage, Blast radius           | `launcher` or `grenade`                             | rockets, grenades        |
+| Direct hit bonus                     | `tuning.damage`                                     | those not on a fuse      |
+| Pieces of shrapnel, Damage per piece | `shrapnel`                                          | shrapnel                 |
+| Fuse (s)                             | `grenade.fuse`                                      | a timed grenade          |
+| Grenades per salvo                   | `salvo.count`                                       | a salvo                  |
+| Fire rate (/min)                     | `fire.rate`                                         | single, automatic, burst |
+| Charge time (s)                      | `charge.duration`                                   | a charge of its own      |
+| Damage per second, with reloads      | `sustainedDamage`                                   | shots, hitscan           |
+| Shot speed (m/s)                     | `tuning.speed`                                      | shots that fly           |
+| Range (m)                            | `hitscan.range`, `launcher.range`, `salvo.maxRange` | those                    |
+| Magazine, Reload (s)                 | `magazine`                                          | a magazine               |
+| Spare rounds                         | `magazine.reserve`                                  | a reserve                |
+| Overheats after, Cools down in       | `heat`                                              | a heat                   |
+| Switch time (s)                      | `switchTimes(switch).equip`                         | a switch                 |
 
 `sustainedDamage` is a magazine's damage over the time it takes to empty and fill again: its
 rounds a fire interval apart (`intervalOf`), then its reload, which begins as the last round
 leaves; the next shot waits for both its reload and its interval. Without a magazine, a shot
 every interval. As shipped: her assault rifle 132 (25 × 30 over 29 × 0.12 s + 2.2 s), her rocket
 launcher 40 blast and 10 direct over 3.5 m, 20 a minute, 60 m; her grenade launcher 100 over 6 m,
-6 a salvo out to 20 m; her laser 4 s before it overheats, 2 s to cool; the PTR41 100, a 1.2 s
+6 a salvo out to 20 m; her frag grenade 100 over 5 m, 48 pieces of shrapnel of 20 each, a 2.5 s
+fuse, one in hand and 3 spare; her laser 4 s before it overheats, 2 s to cool; the PTR41 100, a 1.2 s
 charge, 120 m, a magazine of 1 reloaded in 1.5 s (no fire rate nor damage a second: it fires
 once its charge is full, not at a rate). A weapon retuned in the editor shows its new numbers:
 the screen is given the tuning.
@@ -552,13 +557,19 @@ by 3.4 KB (2,405.7 KB to 2,409.1 KB).
 - The routes' chunk, by 966 bytes: the section, the catalog, its numbers and the letter tile.
 - `badge`, by 22 bytes; the stylesheet by 13. No dependency was added.
 
+Milestone 2 of the explosive system (the frag grenade's card, and what else of it is on the first
+page), `main` before and after, counted afresh again: the JS a player's first page loads grew by
+2,946 bytes gzipped, from 342,781 to 345,727 (23 files each). That is the grenade's file, the
+schema and the checks of its throw and its shrapnel, its three groups of tuning, and the eight new
+keys in three languages. No dependency was added.
+
 ## Tests
 
 - `lib/picker.test.ts`: the made-up catalog of 40 (groups, `itemOf`), the target slot, pressing
   into her keys (fill, replace the last, take out, the slot chosen, moves) and into bays (repeats,
   no toggle), never past `max` nor an item in two slots.
 - `lib/weaponStats.test.ts`: each kind's numbers on the fixtures (gun, hitscan rifle, launcher,
-  salvo, grenades at a rate, laser with and without heat, a switch, a retuned gun),
+  salvo, grenades at a rate, a thrown grenade, laser with and without heat, a switch, a retuned gun),
   `sustainedDamage`'s arithmetic, the table's rows (each once, each some weapon's, named in every
   language).
 - `lib/weaponCatalog.test.ts`: her arsenal as a catalog, its groups, its numbers as tuned, a

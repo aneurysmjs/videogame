@@ -21,6 +21,10 @@ const WEAPON_TEXT: PickerText<WeaponGroup> = {
   groups: {
     rifles: { title: 'loadout.group.rifles', description: 'loadout.group.rifles_text' },
     launchers: { title: 'loadout.group.launchers', description: 'loadout.group.launchers_text' },
+    explosives: {
+      title: 'loadout.group.explosives',
+      description: 'loadout.group.explosives_text',
+    },
     energy: { title: 'loadout.group.energy', description: 'loadout.group.energy_text' },
   },
 };

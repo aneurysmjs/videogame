@@ -28,6 +28,8 @@ export const SOUND_NAMES = [
   'clank',
   'grenadeLaunch',
   'grenadeBounce',
+  'grenadePin',
+  'grenadeThrow',
   'reload',
   'reloaded',
   'dryFire',

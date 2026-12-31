@@ -24,7 +24,9 @@ import type { RecoilTuning } from '@/modules/game/lib/recoil';
 import { type LauncherTuning, launcherSettingsOf } from '@/modules/game/lib/rockets';
 import type { SalvoTuning } from '@/modules/game/lib/salvo';
 import type { ScopeTuning } from '@/modules/game/lib/scope';
+import type { ShrapnelTuning } from '@/modules/game/lib/shrapnel';
 import type { NamedSounds } from '@/modules/game/lib/sound';
+import type { ThrowTuning } from '@/modules/game/lib/throw';
 import type { Tuning } from '@/modules/game/lib/tuning';
 import type { Hold, HoldPlace, WeaponTuning } from '@/modules/game/lib/weapon';
 import { type CarriedWeapon, carriedBy } from '@/modules/game/lib/weaponRegistry';
@@ -247,6 +249,37 @@ export const TEST_GRENADES: GrenadeTuning = Object.freeze({
 });
 
 /**
+ * What a thrown grenade does: bursting two seconds after it leaves her hand, whatever it touches,
+ * a blast 5 m across its radius, at its full 1 m out and falling slowly at first; a ball 8 cm
+ * across its radius, that bounces three tenths back and carries off all of her going.
+ */
+export const TEST_FRAG: GrenadeTuning = Object.freeze({
+  ...TEST_GRENADES,
+  fuse: 2,
+  detonation: 'timed',
+  radius: 0.08,
+  mass: 0.4,
+  restitution: 0.3,
+  inherit: 1,
+  blastRadius: 5,
+  innerRadius: 1,
+  falloff: 'quadratic',
+});
+
+/** How she throws it: 20° over the crosshair, its fuse running from the throw. */
+export const TEST_THROW: ThrowTuning = Object.freeze({ loft: 20, cook: false });
+
+/** Its shrapnel: 40 pieces, 10 points each, out to 10 m. */
+export const TEST_SHRAPNEL: ShrapnelTuning = Object.freeze({ count: 40, damage: 10, range: 10 });
+
+/** What she carries of them: one in her hand, half a second to take another, three spare. */
+export const TEST_FRAG_ROUNDS: MagazineTuning = Object.freeze({
+  rounds: 1,
+  reload: 0.5,
+  reserve: 3,
+});
+
+/**
  * The grenade launcher's magazine: three grenades, so a test empties it in three lobs (1.6 s at
  * its fire rate), then a second and a half to fill it again.
  */
@@ -406,6 +439,11 @@ export const TEST_TUNING: Tuning = {
   grenades: { 'grenade-launcher': grenadeSettingsOf(TEST_GRENADES) },
   // The test launcher fires a grenade at a time: a salvo's tests give it one (`TEST_SALVO`).
   salvos: {},
+  // No weapon of the fixtures' content is thrown, shapes its blast or throws shrapnel: the tests of
+  // those give her `TEST_FRAG_GRENADE`, and read them from its file.
+  throws: {},
+  blasts: {},
+  shrapnels: {},
   // No weapon of the fixtures' content charges: the tests of charging give her
   // `TEST_CHARGED_RIFLE`, and read its charge from its file.
   charges: {},
@@ -531,6 +569,26 @@ export const TEST_SALVO_LAUNCHER: WeaponDefinition = {
   ...TEST_GRENADE_LAUNCHER,
   fire: TEST_SALVO_FIRE,
   salvo: TEST_SALVO,
+};
+
+/**
+ * A grenade she throws by hand (`TEST_THROW`, `TEST_FRAG`, `TEST_SHRAPNEL`), made only of fixture
+ * data, at 16 m/s and one a second at most. Not in `TEST_CONTENT`: the tests of throws put it in.
+ */
+export const TEST_FRAG_GRENADE: WeaponDefinition = {
+  id: 'frag-grenade',
+  label: 'Frag grenade',
+  notes: '',
+  look: { body: '#4a5236', accent: '#d8a13a', bulk: 1.5, form: 'ball' },
+  points: { grip: 0.28, support: 0.3, muzzle: 0.34 },
+  shot: { color: '#ffb03a', impactColor: '#ff6a1f', width: 0.16, length: 0.16, impactSize: 0.4 },
+  cutFace: { color: '#2f3524', glow: '#ff8a2a' },
+  tuning: { speed: 16, damage: 0 },
+  fire: { mode: 'charge', rate: 60 },
+  magazine: TEST_FRAG_ROUNDS,
+  grenade: TEST_FRAG,
+  throw: TEST_THROW,
+  shrapnel: TEST_SHRAPNEL,
 };
 
 /**
@@ -705,6 +763,8 @@ export const TEST_SOUNDS: NamedSounds = {
   clank: { file: 'piece-clank.wav', volume: 0.5, variation: 0.15 },
   grenadeLaunch: { file: 'grenade-launch.wav', volume: 0.4, variation: 0.06 },
   grenadeBounce: { file: 'grenade-bounce.wav', volume: 0.5, variation: 0.2 },
+  grenadePin: { file: 'grenade-pin.wav', volume: 0.4, variation: 0.05 },
+  grenadeThrow: { file: 'grenade-throw.wav', volume: 0.3, variation: 0.06 },
   reload: { file: 'reload.wav', volume: 0.5, variation: 0.04 },
   reloaded: { file: 'reloaded.wav', volume: 0.5, variation: 0.04 },
   dryFire: { file: 'dry-fire.wav', volume: 0.4, variation: 0.08 },

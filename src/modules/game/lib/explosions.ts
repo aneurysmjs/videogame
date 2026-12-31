@@ -34,13 +34,13 @@ export interface BlastTuning {
   blastRadius: number;
   /**
    * Metres from the burst within which the blast is at its full, 0 when it has none. At the
-   * blast's radius or past it, all of the blast is, out to that radius. Its weapon's file's alone:
-   * the editor has no row for it.
+   * blast's radius or past it, all of the blast is, out to that radius. The editor changes it only
+   * for a weapon whose file has it and a `falloff` (`blastShapeOf`).
    */
   innerRadius?: number;
   /**
-   * How it falls from there to its edge: `linear` when it has none. Its weapon's file's alone, as
-   * `innerRadius` is.
+   * How it falls from there to its edge: `linear` when it has none. The editor changes it as it
+   * does `innerRadius`.
    */
   falloff?: BlastFalloff;
   /**
@@ -62,6 +62,20 @@ export interface BlastTuning {
    * nobody.
    */
   knockback: number;
+}
+
+/** The shape of a blast that has one of its own: what the editor changes of it (`Tuning.blasts`). */
+export type BlastShape = Required<Pick<BlastTuning, 'innerRadius' | 'falloff'>>;
+
+/** The shape of every blast that has one, by its weapon's id. */
+export type BlastShapeTunings = Record<string, BlastShape>;
+
+/**
+ * The shape of `blast`, when its file gives it whole; `null` for one without: the editor has no row
+ * for it, so nothing it saves gives that file a part it did not have.
+ */
+export function blastShapeOf({ innerRadius, falloff }: BlastTuning): BlastShape | null {
+  return innerRadius === undefined || falloff === undefined ? null : { innerRadius, falloff };
 }
 
 export const EXPLOSION = {
@@ -91,6 +105,8 @@ export type Shooter = number;
  * says what its blast does), and who it hit square, if anyone.
  */
 export interface Burst {
+  /** Its own, among those of its kind (`ProjectileInFlight.id`): what its shrapnel is turned by. */
+  id: number;
   at: Vec3;
   weapon: string;
   by: Shooter;
@@ -113,6 +129,11 @@ export interface Explosion {
    * debug view, which draws those lines as the blast saw them. The step's own list, not a copy.
    */
   among: readonly Target[];
+  /**
+   * Where each piece of its shrapnel ended (`lib/shrapnel.ts`), from `at`, kept to be drawn: no
+   * rule reads it. Not there for a burst that throws none.
+   */
+  shrapnel?: readonly Vec3[];
 }
 
 /** The explosions going off, everyone's. */
@@ -130,15 +151,19 @@ export interface AddExplosionParams {
   weapon: string;
   /** Everyone it could reach as it went off (`Explosion.among`): none by default. */
   among?: readonly Target[];
+  /** Where each piece of its shrapnel ended: none by default. */
+  shrapnel?: readonly Vec3[];
 }
 
 /** An explosion going off at `at` now, to be drawn. */
 export function addExplosion(
   state: Explosions,
-  { at, radius, weapon, among = [] }: AddExplosionParams,
+  { at, radius, weapon, among = [], shrapnel }: AddExplosionParams,
 ): Explosions {
+  const explosion: Explosion = { id: state.nextId, at, radius, weapon, age: 0, among };
+
   return {
-    going: [...state.going, { id: state.nextId, at, radius, weapon, age: 0, among }],
+    going: [...state.going, shrapnel ? { ...explosion, shrapnel } : explosion],
     nextId: state.nextId + 1,
   };
 }

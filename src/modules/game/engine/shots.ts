@@ -13,11 +13,12 @@ export interface ShotView {
 }
 
 /**
- * The most bars drawn at once, by every view of a game together: the shots in flight and the
- * tracers' streaks. The benchmark's eight players have 8 at their most (seed 7); a bar past it is
- * not drawn.
+ * The most bars drawn at once, by every view of a game together: the shots in flight, the tracers'
+ * streaks and a burst's shrapnel. The benchmark's eight players have 8 at their most (seed 7), and
+ * a fragmentation grenade's burst 48 for three frames: room for two at once beside 64 others. A bar
+ * past it is not drawn.
  */
-export const BAR_COPIES = 64;
+export const BAR_COPIES = 160;
 
 /** The most flashes of an impact drawn at once: eight players have 19 at their most. */
 export const IMPACT_COPIES = 64;

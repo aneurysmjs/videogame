@@ -29,7 +29,7 @@ import {
   BEHAVIOURS,
   SOUND_LIMITS,
 } from '@/modules/game/lib/enemySounds';
-import { BLAST_FALLOFFS, type BlastFalloff } from '@/modules/game/lib/explosions';
+import { BLAST_FALLOFFS, type BlastFalloff, type BlastShape } from '@/modules/game/lib/explosions';
 import { FIRE_MODES, type FireTuning } from '@/modules/game/lib/fire';
 import { type Detonation, DETONATIONS, type GrenadeTuning } from '@/modules/game/lib/grenades';
 import { WEAPON_KEYS } from '@/modules/game/lib/inventory';
@@ -44,6 +44,7 @@ import type { MagazineTuning } from '@/modules/game/lib/magazine';
 import { type PropFit, PROP_FITS } from '@/modules/game/lib/propFit';
 import type { LauncherTuning } from '@/modules/game/lib/rockets';
 import { LOOP_NAMES, type LoopName, SOUND_NAMES, type SoundName } from '@/modules/game/lib/sound';
+import type { ThrowTuning } from '@/modules/game/lib/throw';
 import { type TuningField, TUNING_FIELDS } from '@/modules/game/lib/tuning';
 import {
   BULK_FIELDS,
@@ -208,13 +209,33 @@ export const fireSchema = z.strictObject({
 }) satisfies z.ZodType<FireTuning>;
 
 /**
- * What of a blast is its weapon's file's alone, with no row in the editor: its inner radius, held
- * to its radius by `blastProblems`, and its curve.
+ * What a blast may be without, so a file that has neither stays as it is: its inner radius, held to
+ * its radius by `blastProblems`, and its curve. The editor changes them where a file has both.
  */
 const blastShape = {
   innerRadius: z.number().min(0).optional(),
   falloff: z.enum(BLAST_FALLOFFS as [BlastFalloff, ...BlastFalloff[]]).optional(),
 };
+
+/**
+ * The shape of a blast that has one, as the editor changes it: its row (`TUNING_FIELDS.blasts`), and
+ * its curve, picked.
+ */
+export const blastShapeTuningSchema = groupSchema(TUNING_FIELDS.blasts).extend({
+  falloff: z.enum(BLAST_FALLOFFS as [BlastFalloff, ...BlastFalloff[]]),
+}) satisfies z.ZodType<BlastShape>;
+
+/** What a burst's shrapnel is: the editor's rows (`TUNING_FIELDS.shrapnels`). */
+export const shrapnelTuningSchema = groupSchema(TUNING_FIELDS.shrapnels);
+
+/** How she throws a grenade by hand, as the editor changes it: its rows (`TUNING_FIELDS.throws`). */
+export const throwSettingsSchema = groupSchema(TUNING_FIELDS.throws);
+
+/** A throw in its weapon's file: the editor's rows, and whether it cooks (its file's alone). */
+export const throwSchema = z.strictObject({
+  ...groupShape(TUNING_FIELDS.throws),
+  cook: z.boolean(),
+}) satisfies z.ZodType<ThrowTuning>;
 
 /** What the editor changes of a grenade launcher's grenades: its rows (`TUNING_FIELDS.grenades`). */
 export const grenadeSettingsSchema = groupSchema(TUNING_FIELDS.grenades);
@@ -430,6 +451,8 @@ export const weaponDefinitionSchema = z.strictObject({
   launcher: launcherSchema.optional(),
   grenade: grenadeSchema.optional(),
   salvo: strictGroupSchema(TUNING_FIELDS.salvos).optional(),
+  throw: throwSchema.optional(),
+  shrapnel: strictGroupSchema(TUNING_FIELDS.shrapnels).optional(),
   charge: chargeSchema.optional(),
   scope: strictGroupSchema(TUNING_FIELDS.scopes).optional(),
 }) satisfies z.ZodType<WeaponDefinition>;

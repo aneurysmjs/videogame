@@ -11,6 +11,8 @@ import {
   TEST_SALVO_LAUNCHER,
   TEST_SCOPED_GUN,
   TEST_TUNING,
+  TEST_FRAG_GRENADE,
+  TEST_FRAG_ROUNDS,
 } from '@/modules/game/lib/fixtures';
 import {
   heatHud,
@@ -131,6 +133,16 @@ describe('magazineHud', () => {
     });
   });
 
+  it('shows the spares of a magazine that has some, and one fewer is news', () => {
+    const shown = (spare: number) =>
+      magazineHud({ magazine: { rounds: 1, loading: null, spare }, tuning: TEST_FRAG_ROUNDS });
+    const hud = (spare: number) => ({ ...INITIAL_WEAPON_HUD, magazines: { 2: shown(spare) } });
+
+    expect(shown(3)).toEqual({ rounds: 1, of: 1, spare: 3, loading: null });
+    expect(sameWeaponHud(hud(3), hud(3))).toBe(true);
+    expect(sameWeaponHud(hud(3), hud(2))).toBe(false);
+  });
+
   it('shows how far it has reloaded in steps, rounded down', () => {
     expect(report({ rounds: 0, loading: 0 }).loading).toBe(0);
     expect(report({ rounds: 0, loading: TEST_MAGAZINE.reload / 2 }).loading).toBe(0.5);
@@ -233,6 +245,15 @@ describe('sameWeaponHud', () => {
 });
 
 describe('weaponSlots', () => {
+  it('says which she throws by hand', () => {
+    const content = { weapons: [TEST_GUN, TEST_FRAG_GRENADE] };
+
+    expect(weaponSlots(content, { weapons: [TEST_GUN.id, TEST_FRAG_GRENADE.id] })).toEqual([
+      expect.objectContaining({ key: 1, throws: false }),
+      expect.objectContaining({ key: 2, fires: 'grenades', throws: true, salvo: false }),
+    ]);
+  });
+
   it('puts the weapons of her loadout on her keys in its order, named as their definitions name them', () => {
     expect(weaponSlots(TEST_CONTENT, TEST_CONTENT.characters[0].loadout)).toEqual([
       {
@@ -241,6 +262,7 @@ describe('weaponSlots', () => {
         reloads: false,
         fires: 'shots',
         salvo: false,
+        throws: false,
         charges: false,
         scoped: false,
       },
@@ -250,6 +272,7 @@ describe('weaponSlots', () => {
         reloads: true,
         fires: 'rockets',
         salvo: false,
+        throws: false,
         charges: false,
         scoped: false,
       },
@@ -261,6 +284,7 @@ describe('weaponSlots', () => {
         reloads: false,
         fires: 'shots',
         salvo: false,
+        throws: false,
         charges: false,
         scoped: false,
       },
@@ -270,6 +294,7 @@ describe('weaponSlots', () => {
         reloads: true,
         fires: 'rockets',
         salvo: false,
+        throws: false,
         charges: false,
         scoped: false,
       },
@@ -279,6 +304,7 @@ describe('weaponSlots', () => {
         reloads: false,
         fires: 'grenades',
         salvo: false,
+        throws: false,
         charges: false,
         scoped: false,
       },
@@ -288,6 +314,7 @@ describe('weaponSlots', () => {
         reloads: false,
         fires: 'beam',
         salvo: false,
+        throws: false,
         charges: false,
         scoped: false,
       },
@@ -330,6 +357,7 @@ describe('weaponSlots', () => {
         reloads: true,
         fires: 'rockets',
         salvo: false,
+        throws: false,
         charges: false,
         scoped: false,
       },
@@ -339,6 +367,7 @@ describe('weaponSlots', () => {
         reloads: false,
         fires: 'beam',
         salvo: false,
+        throws: false,
         charges: false,
         scoped: false,
       },

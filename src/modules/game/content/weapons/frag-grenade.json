@@ -1,0 +1,72 @@
+{
+  "id": "frag-grenade",
+  "label": "Frag grenade",
+  "notes": "A fragmentation grenade she throws by hand, last in her arsenal (and in his). Hold the trigger to aim: the arc it would take is drawn from her hand to the first thing it touches, and follows her as she moves and turns. Let go, and it leaves that very moment along that very arc; Escape or another window calls it off and spends nothing. It leaves along the crosshair's line turned up by its throw's loft, 15 degrees, at its speed, 20 m/s: looking level it lands some 12 m off and rolls to rest 15 m off, well past its blast's radius, so a throw straight ahead does not reach her; looking up it lands 18 m off at the furthest. It carries off half of her own going (inherit 0.5), so a throw on the run goes further and one while strafing stays near the crosshair; the arc shows it. It is timed: it bounces off everything, people too, and bursts 2.5 s after it left her hand, wherever it is. That is about 0.6 s of flight and two seconds to roll and lie there, long enough to get out of its way, short enough that a slow enemy does not. Its throw's cook says whether the fuse runs from the press instead, so it can be held to burst sooner, and bursts in her hand if held too long: off. Its blast takes 100 at its full, out to an inner radius of 1.5 m, and falls to nothing at 5 m by a quadratic curve, slowly at first and fast near the edge: a smaller blast than the grenade launcher's 6 m, but a surer one close by. Its shrapnel is 48 pieces, evenly every way, each taking 20 off the first person it meets within 12 m: past the blast it is luck, about a piece and a half at 2 m, one time in three at 4 m and one in twelve at 8 m, on someone standing in the open; a wall stops it, and so does whoever stands in front. Everyone is hurt by both, her too. Its damage is 0: that is what a square hit adds, and a timed grenade makes none. She has one in her hand and three spare, and a second to take the next (its magazine); when they are gone there are no more until she comes back after going down. Its fire rate, 60 a minute, is only the floor under that. The ball is 7 cm across its radius, larger than a real one, to be seen; it keeps a third of its speed bouncing, and its rolling drag and spin damping bring it to rest some 3 m on. Throwing makes no gunfire: no flash, and no enemy hears it. Its pin (grenadePin) and its throw (grenadeThrow) are stand-in sounds. Drawn from primitives, a ball held in both hands, until it has a model of its own. Switching to it takes a third of a second (its switch: 3 times a second), and it goes away in a quarter.",
+  "look": {
+    "body": "#4a5236",
+    "accent": "#c9a227",
+    "bulk": 1.4,
+    "form": "ball"
+  },
+  "points": {
+    "grip": 0.28,
+    "support": 0.3,
+    "muzzle": 0.34
+  },
+  "shot": {
+    "color": "#ffb03a",
+    "impactColor": "#ff6a1f",
+    "width": 0.14,
+    "length": 0.14,
+    "impactSize": 0.4
+  },
+  "cutFace": {
+    "color": "#2f3524",
+    "glow": "#ff8a2a"
+  },
+  "tuning": {
+    "speed": 20,
+    "damage": 0
+  },
+  "fire": {
+    "mode": "charge",
+    "rate": 60
+  },
+  "magazine": {
+    "rounds": 1,
+    "reload": 1,
+    "reserve": 3
+  },
+  "switch": {
+    "equip": 3,
+    "unequip": 4
+  },
+  "grenade": {
+    "fuse": 2.5,
+    "detonation": "timed",
+    "radius": 0.07,
+    "mass": 0.4,
+    "restitution": 0.35,
+    "friction": 0.6,
+    "gravityScale": 1,
+    "spinDamping": 5,
+    "rollingDrag": 4,
+    "inherit": 0.5,
+    "blastRadius": 5,
+    "innerRadius": 1.5,
+    "falloff": "quadratic",
+    "blastDamage": 100,
+    "edgeDamage": 0,
+    "blastPush": 500,
+    "knockback": 10
+  },
+  "throw": {
+    "loft": 15,
+    "cook": false
+  },
+  "shrapnel": {
+    "count": 48,
+    "damage": 20,
+    "range": 12
+  }
+}

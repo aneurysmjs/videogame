@@ -8,6 +8,7 @@ import {
   TEST_LASER,
   TEST_LAUNCHER,
   TEST_TUNING,
+  TEST_FRAG_GRENADE,
 } from '@/modules/game/lib/fixtures';
 import { tunedWeapon } from '@/modules/game/lib/weaponRegistry';
 import { groupsOf } from '@/modules/loadout/lib/catalog';
@@ -59,6 +60,24 @@ describe('her weapons as a catalog', () => {
       grenades: 'launchers',
       beam: 'energy',
     });
+  });
+
+  it('show what she throws by hand among the explosives, not the launchers', () => {
+    const [her] = TEST_CONTENT.characters;
+    const content = {
+      ...TEST_CONTENT,
+      weapons: [...TEST_CONTENT.weapons, TEST_FRAG_GRENADE],
+      characters: [{ ...her, arsenal: [...her.arsenal, TEST_FRAG_GRENADE.id] }],
+    };
+    const groups = groupsOf(catalogOf(content));
+
+    expect(groups.map(({ category }) => category)).toEqual([
+      'rifles',
+      'launchers',
+      'explosives',
+      'energy',
+    ]);
+    expect(groups[2].items.map(({ id }) => id)).toEqual([TEST_FRAG_GRENADE.id]);
   });
 
   it('carry each weapon’s numbers as the tuning has it', () => {

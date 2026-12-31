@@ -134,6 +134,25 @@ export function reloadingInHand(setup: GameSetup, { armed, weapons }: GameState)
   return tuning && reloadShare(magazineOf(weaponStateOf(weapons, id).magazine, tuning), tuning);
 }
 
+/**
+ * Whether the weapon on `key` is one she throws, with none left in her hand: thrown, until she has
+ * taken the next. Its rounds are what she holds, so there is nothing of it to draw.
+ */
+export function thrownAway(setup: GameSetup, { key, weapons }: ThrownAwayParams): boolean {
+  const { id } = inHand(setup.carried, key).weapon;
+  const tuned = tunedWeaponOf(setup, id);
+
+  return (
+    tuned.throw !== null &&
+    tuned.magazine !== null &&
+    magazineOf(weaponStateOf(weapons, id).magazine, tuned.magazine).rounds === 0
+  );
+}
+
+export interface ThrownAwayParams extends Pick<GameState, 'weapons'> {
+  key: WeaponKey;
+}
+
 /** Her weapons' heat, by the key each is on: those of her weapons that have one. */
 export type HerHeats = Partial<Record<WeaponKey, Heat | null>>;
 

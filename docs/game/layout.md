@@ -20,6 +20,7 @@ src/modules/game/
                 #   in, a new type
     weapons/    #   a weapon a file (compact-gun.json: her assault rifle, the soldiers' and
                 #   the runners' too; iron-reaper.json, rocket-launcher.json, grenade-launcher.json,
+                #   frag-grenade.json (thrown by hand: a `throw` and `shrapnel`),
                 #   laser.json, ptr41.json, drone-gun.json: what the Sentinel fires, held
                 #   by no hands), named for its id: its look (and model, if it has
                 #   one), its three points, its shots' look and what they do (a beam's look,
@@ -129,14 +130,16 @@ src/modules/game/
                 #   view, the crosshair and the mouse; scopeOf, the scope she may look
                 #   through, none in a switch or while down; crosshairPoint, what the
                 #   crosshair is on, for the view to keep under it; herMagazines,
-                #   reloadingInHand, herHeats, launcherWait),
+                #   reloadingInHand, thrownAway (the grenade out of her hand, the next
+                #   not in it yet), herHeats, launcherWait),
                 #   parts/ (the parts of the step, each a pure function stepGame calls in
                 #   its order: scene.ts, what they share: StepScene, read by all and changed
                 #   by none, and StepLog, the step's events and noises in the order they
                 #   happened: heard, sounded; GunHit, FiredBackblast, rocketTargets,
                 #   moversOf; weapon.ts, stepArming, part 1: the weapon picked and the
                 #   switch to it, and stepHerWeapon, part 4: her weapons' lifecycle and the
-                #   one in her hand fired; aim.ts, where her shot goes: aimShot,
+                #   one in her hand fired; throw.ts, stepHerThrow, the grenade she throws by hand
+                #   and its arc, called by part 4; aim.ts, where her shot goes: aimShot,
                 #   sightedShot, rocketShot, coneNow; enemies.ts, stepFoes, part 2;
                 #   drones.ts, stepSquad, part 5: her drones and what their interceptors
                 #   stop; blasts.ts, stepBlasts, parts 6 and 7: the hits, the rockets and
@@ -210,6 +213,8 @@ src/modules/game/
                 #   magazineSettingsOf (what the editor changes)
     heat.ts     # a beam's heat (HeatTuning: beam, cool; Heat: level, overheated): warm (a step
                 #   on or off: up to overheated, down to cold), isOverheated
+    throwLook.ts # how a throw by hand is seen (THROW_LOOK, drawing only): stepThrowPose (which
+                #   moment of her throw's clip shows, wound up or swinging, and how much of it)
     heatLook.ts # how a heat is seen (HEAT_LOOK, drawing only): heatGlow (the muzzle glowing as
                 #   it heats), smokeDue (a burst as it overheats, then as many puffs a second as
                 #   it is hot), heatPuff (a puff growing, rising its own way, curling, fading)
@@ -248,7 +253,8 @@ src/modules/game/
                 #   puffs of fire, smoke and dust along its cone; BACKBLAST_LOOK)
     explosions.ts # what a blast does, whatever burst (see Explosions): BlastTuning, Burst,
                 #   BlastFalloff (linear, quadratic), blastShare (all of it within the inner
-                #   radius, then along the curve), exposureOf (how much of someone it sees),
+                #   radius, then along the curve), blastShapeOf (what of it the editor tunes, for
+                #   a file that shapes its blast), exposureOf (how much of someone it sees),
                 #   blastWounds (hurt and thrown), blastShoves (an impulse over each thing's
                 #   mass), blastSafe; the explosions drawn (addExplosion, ageExplosions)
     damage.ts   # the damage resolver (see Weapons): Damage (to whom, how many points, what
@@ -262,9 +268,18 @@ src/modules/game/
     salvo.ts    # a grenade launcher's salvo (SalvoTuning): stepSalvo (idle, charging, firing),
                 #   rangeAt (how far it has charged), targetAhead (the circle's middle),
                 #   impactPoints (a point in it for each grenade); Targeting, what is drawn of it
+                #   and of a throw (a radius of 0: the arc alone)
+    throw.ts    # a grenade thrown by hand (ThrowTuning: loft, cook): stepThrow (held, thrown,
+                #   called off, or burst in her hand), lofted, throwVelocity, throwFrom (her
+                #   hand, on her side of a wall), landingOf (the arc to its first touch),
+                #   cookedShare; THROW_SETTINGS (what the editor tunes: throwSettingsOf)
+    shrapnel.ts # what a burst throws out besides its blast (ShrapnelTuning: count, damage,
+                #   range): sphereRays (even over a sphere, turned by a roll), castShrapnel
+                #   (each a castRay to the first thing it meets), shrapnelTracers (drawn)
     grenades.ts # a grenade launcher's grenades (GrenadeTuning; GrenadeDefinition, made from
                 #   it as tuned): lobVelocity and lobShot (the arc that lands one on a point),
-                #   arcAhead (that arc, to draw), launchGrenade, flyGrenades (the body motion:
+                #   arcAhead (that arc, to draw), flightAhead (any flight up to the first thing
+                #   the ball touches), launchGrenade, flyGrenades (the body motion:
                 #   into the physics engine's world, stepped there, burst as their detonation
                 #   says, taken out once), burstsOn, grenadeMembership; GRENADE_SETTINGS (what
                 #   of them the editor tunes: grenadeSettingsOf)
@@ -676,6 +691,8 @@ src/modules/game/
                    #   one mesh, its parts hidden for the laser, or from its model (a
                    #   PropShape); createWeaponShapes: the weapons' models a
                    #   view draws, each loaded once; createMuzzleFlash
+    throwClip.ts   # createThrowClip: a throw's clip laid over a body the mixer has posed, above
+                   #   the hips, and below them as much as asked
     hold.ts        # createArmament: a character's weapon and its arms on it (findArms, the bones
                    #   bent each frame after the clips), its muzzle and its three points drawn,
                    #   its kick (fire(recoil)), its reload and a switch drawn; closeHands: the
@@ -695,7 +712,8 @@ src/modules/game/
                    #   and tracer of the game, one draw), flashesOf (every impact, one draw);
                    #   BAR_COPIES, IMPACT_COPIES
     tracers.ts     # createTracerView: her hitscan shots' tracers, a streak each from the muzzle
-                   #   to the hit (lib/tracerLook.ts), a copy each of the game's bars
+                   #   to the hit (lib/tracerLook.ts), a copy each of the game's bars; a burst's
+                   #   shrapnel too
     rockets.ts     # createRocketView: rockets (closed solids, the laser cuts them: solid) turned
                    #   as the world turns them; while the motor burns, a flame, a light (one
                    #   of the game's pool) and its smoke (ROCKET_TRAIL), which lingers
@@ -708,7 +726,7 @@ src/modules/game/
                    #   and their smoke trails; a launcher's grenades are copies of three
                    #   instanced meshes, four draw calls however many fly
     targeting.ts   # createTargetingView: the salvo's circle, flat on the floor and on the tops of
-                   #   the blocks it reaches, and the arc to it, as dots
+                   #   the blocks it reaches, and the arc to it, as dots; a throw's arc alone
     particles.ts   # createParticles: a layer of particles in one draw call (an instanced quad,
                    #   shaped in its shader), facing the camera or lying flat, added or mixed;
                    #   through the picture's tone curve when it has one, where what is added

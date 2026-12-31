@@ -472,6 +472,7 @@ function flyBody(rocket: Rocket, { definition, body, touches, dt }: RocketWorldS
     );
 
     return bursts({
+      id: rocket.id,
       at: add(nose, way, -ROCKET.standOff),
       weapon: rocket.weapon,
       by: rocket.by,
@@ -479,7 +480,13 @@ function flyBody(rocket: Rocket, { definition, body, touches, dt }: RocketWorldS
     });
   }
   if (flown >= launcher.range) {
-    return bursts({ at: body.position, weapon: rocket.weapon, by: rocket.by, struck: null });
+    return bursts({
+      id: rocket.id,
+      at: body.position,
+      weapon: rocket.weapon,
+      by: rocket.by,
+      struck: null,
+    });
   }
 
   return { fate: fliesOn(null), hit: null, knocks: [] };

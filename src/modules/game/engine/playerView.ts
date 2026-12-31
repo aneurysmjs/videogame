@@ -17,7 +17,7 @@ import { type Drawn, drawnSwitch, inHand, type WeaponKey } from '@/modules/game/
 import { keptFor } from '@/modules/game/lib/kept';
 import type { Vec3 } from '@/modules/game/lib/level';
 import type { RecoilTuning } from '@/modules/game/lib/recoil';
-import { reloadingInHand } from '@/modules/game/lib/step/readouts';
+import { reloadingInHand, thrownAway } from '@/modules/game/lib/step/readouts';
 import type { GameSetup } from '@/modules/game/lib/step/setup';
 import type { GameState } from '@/modules/game/lib/step/state';
 import { switchesOf } from '@/modules/game/lib/step/tables';
@@ -151,6 +151,9 @@ export function createPlayerView(
         lifted: now.drones.some((drone) => drone.lifting),
         reloading: reloadingInHand(on, now),
         up: drawn.up,
+        // A grenade she has thrown is out of her hands until she has taken the next.
+        winding: now.targeting !== null && !!inHand(on.carried, drawn.key).weapon.throw,
+        gone: thrownAway(on, { key: drawn.key, weapons: now.weapons }),
       });
       follow.place({ character, frameTime: real, snap: cut });
       // Down, the model's death clip shows it; without one, the body squashes and fades.
