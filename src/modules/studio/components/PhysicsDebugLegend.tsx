@@ -17,6 +17,7 @@ const ROWS: readonly (readonly [readonly string[], StudioMessageKey])[] = [
   [[DEBUG_INKS.velocity], 'editor.physics_debug.velocity'],
   [[DEBUG_INKS.contact, DEBUG_INKS.normal], 'editor.physics_debug.contact'],
   [[DEBUG_INKS.centre, DEBUG_INKS.reach], 'editor.physics_debug.blast'],
+  [[DEBUG_INKS.inner], 'editor.physics_debug.inner'],
   [[DEBUG_INKS.falloff], 'editor.physics_debug.falloff'],
   [[DEBUG_INKS.clear, DEBUG_INKS.blocked], 'editor.physics_debug.sight'],
 ];

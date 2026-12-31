@@ -49,6 +49,7 @@ export type DebugInk =
   | 'normal'
   | 'centre'
   | 'reach'
+  | 'inner'
   | 'falloff'
   | 'clear'
   | 'blocked';
@@ -62,6 +63,7 @@ export const DEBUG_INKS: Record<DebugInk, string> = {
   normal: '#fb7185',
   centre: '#ffffff',
   reach: '#d946ef',
+  inner: '#fb923c',
   falloff: '#f0abfc',
   clear: '#22c55e',
   blocked: '#ef4444',
@@ -266,7 +268,7 @@ export interface BlastSegmentsParams {
 
 /**
  * A blast as the debug view draws it: its centre; its reach, a sphere drawn as three circles; its
- * damage falling off, rings on the level of its centre at each of `PHYSICS_DEBUG.falloff`; and
+ * inner radius, where it has one, a ring it takes its full damage out to; its damage falling off, rings on the level of its centre at each of `PHYSICS_DEBUG.falloff`; and
  * the lines it saw everyone in reach along, as `exposureOf` drew them, clear or blocked. Fading
  * as it ages, gone with it.
  */
@@ -281,6 +283,8 @@ export function blastSegments({ explosion, blast, blocks }: BlastSegmentsParams)
         return ring === null ? [] : circle(at, ring, [X, Z]);
       })
     : [];
+
+  const inner = blast?.innerRadius ? circle(at, blast.innerRadius, [X, Z]) : [];
 
   const sight = among
     .filter((box) => length(sub(nearestIn(box, at), at)) <= radius)
@@ -300,6 +304,7 @@ export function blastSegments({ explosion, blast, blocks }: BlastSegmentsParams)
       'reach',
       strength,
     ),
+    ...inked(inner, 'inner', strength),
     ...inked(falloff, 'falloff', strength),
     ...sight,
   ];

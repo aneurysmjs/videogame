@@ -287,13 +287,21 @@ export interface ShownLob {
   seconds: number;
 }
 
-/** A salvo to draw: its circle, and while it charges the arc a grenade would fly to it. */
+/**
+ * What she aims, to draw: a salvo's circle, and while it charges the arc a grenade would fly to it;
+ * or the arc of a grenade she is about to throw by hand (`lib/throw.ts`), which has no circle.
+ */
 export interface Targeting {
-  /** The weapon charging it: it is drawn in its colours. */
+  /** The weapon aimed: it is drawn in its colours. */
   weapon: string;
+  /** The circle's middle; for a throw, where the grenade first lands. */
   center: Vec3;
+  /** Metres: the circle's; 0 for a throw. */
   radius: number;
-  /** How far it has charged, 0 to 1: 1 once it is on its way. */
+  /**
+   * How far it has charged, 0 to 1: 1 once it is on its way. For a throw, how much of its fuse has
+   * burnt in her hand.
+   */
   charge: number;
   /** `null` once she has let go: the grenades themselves show the way. */
   lob: ShownLob | null;

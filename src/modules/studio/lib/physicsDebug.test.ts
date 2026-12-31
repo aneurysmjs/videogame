@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { Touch } from '@/modules/game/lib/bodies';
 import type { Target } from '@/modules/game/lib/enemies';
-import { blastShare, EXPLOSION, type Explosion } from '@/modules/game/lib/explosions';
+import {
+  type BlastTuning,
+  blastShare,
+  EXPLOSION,
+  type Explosion,
+} from '@/modules/game/lib/explosions';
 import { TEST_GRENADE_LAUNCHER, TEST_GRENADES } from '@/modules/game/lib/fixtures';
 import type { Grenade } from '@/modules/game/lib/grenades';
 import type { Box, Vec3 } from '@/modules/game/lib/level';
@@ -224,6 +229,23 @@ describe('blastSegments', () => {
     expect(countOf(fresh, 'clear') + countOf(fresh, 'blocked')).toBe(0);
     expect(fresh[0].strength).toBe(1);
     expect(old[0].strength).toBeCloseTo(0.5, 9);
+  });
+
+  it('draws a ring at its inner radius, where it has one', () => {
+    const ringOf = (blast: BlastTuning) =>
+      blastSegments({ explosion: blastAmong([]), blast, blocks: [] }).filter(
+        ({ ink }) => ink === 'inner',
+      );
+
+    expect(ringOf(TEST_GRENADES)).toEqual([]);
+    expect(ringOf({ ...TEST_GRENADES, innerRadius: 0 })).toEqual([]);
+    const ring = ringOf({ ...TEST_GRENADES, innerRadius: 1.5 });
+    const { at: centre } = blastAmong([]);
+    expect(ring).toHaveLength(PHYSICS_DEBUG.circle);
+    for (const { from } of ring) {
+      expect(Math.hypot(from.x - centre.x, from.z - centre.z)).toBeCloseTo(1.5, 9);
+      expect(from.y).toBe(centre.y);
+    }
   });
 
   it('draws only its centre and reach for a weapon with no blast of its own', () => {

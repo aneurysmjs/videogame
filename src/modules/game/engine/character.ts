@@ -14,6 +14,7 @@ import { shadowDepthFor } from '@/modules/game/engine/shadowDepth';
 import { shareMaps } from '@/modules/game/engine/sharedMaps';
 import { lightSuit } from '@/modules/game/engine/suitLights';
 import { sharpenTextures } from '@/modules/game/engine/textures';
+import { createThrowClip, type ThrowClip } from '@/modules/game/engine/throwClip';
 import { createWeaponShapes } from '@/modules/game/engine/weapon';
 import type { AssetStore } from '@/modules/game/infra/assetStore';
 import type { CharacterModel } from '@/modules/game/infra/characterModels';
@@ -25,6 +26,7 @@ import {
   type ClipMap,
   type ClipPart,
   easeToward,
+  GAIT,
   gaitOf,
   GROUND_PARTS,
   type GroundPart,
@@ -42,6 +44,7 @@ import {
 import type { Vec3 } from '@/modules/game/lib/level';
 import { MOVEMENT, PLAYER_SIZE, type PlayerState } from '@/modules/game/lib/physics';
 import type { RecoilTuning } from '@/modules/game/lib/recoil';
+import { NO_THROW_POSE, stepThrowPose, type ThrowPose } from '@/modules/game/lib/throwLook';
 import { type Hold, WEAPON, type WeaponDesign } from '@/modules/game/lib/weapon';
 
 /** Seconds to blend from one clip to another, and to change a moving clip's pace. */
@@ -70,6 +73,13 @@ export interface CharacterSyncParams {
    * away, its muzzle down at her side. Drawing only.
    */
   up?: number;
+  /**
+   * Nothing of the weapon is drawn: a grenade that has left her hand. She swings after it as it
+   * goes, with a clip for that. Not, unless told.
+   */
+  gone?: boolean;
+  /** She holds a grenade back, about to throw it: she winds up. Not, unless told. */
+  winding?: boolean;
 }
 
 export interface CharacterView {
@@ -124,6 +134,8 @@ export interface FittedModel {
   /** The jump, its hips kept from rising (the physics lifts her), and when it leaves and lands. */
   jump: JumpClip | null;
   death: THREE.AnimationClip | null;
+  /** A grenade thrown by hand, laid over the others (`createThrowClip`). */
+  throw: THREE.AnimationClip | null;
   /** What the clips animate (the mixer's root). */
   scene: THREE.Object3D;
   /** Its arms, for holding a weapon (`engine/hold.ts`); `null` when it has none to find. */
@@ -334,6 +346,13 @@ export function createCharacterView(
 
   let model: FittedModel | null = null;
   let animator: Animator | null = null;
+  /** Her throw's clip, once her model is in and if it has one, and what of it shows. */
+  let throwClip: ThrowClip | null = null;
+  let throwing: ThrowPose = NO_THROW_POSE;
+  /** How much of her throw her legs take: all of it standing, none on the move. */
+  let planted = 0;
+  /** Whether what is in her hands was gone as last drawn; `null`: she has just taken it up. */
+  let wasGone: boolean | null = null;
   // The capsule has no hands: its weapon is drawn where it would be held.
   let armament: Armament = createArmament({
     root,
@@ -391,6 +410,7 @@ export function createCharacterView(
         disposeObject(standIn);
         root.add(model.body);
         animator = createAnimator(model, model.body);
+        throwClip = model.throw && createThrowClip(model.throw, model.body);
         arm();
       })
       .catch((error: unknown) => {
@@ -413,6 +433,8 @@ export function createCharacterView(
       lifted = false,
       reloading = null,
       up = 1,
+      gone = false,
+      winding = false,
     }) {
       sinceAim = aim ? 0 : sinceAim + frameTime;
       // A reload lets the weapon down at once: it is not kept up after the last shot.
@@ -431,6 +453,28 @@ export function createCharacterView(
         });
       }
 
+      if (throwClip) {
+        throwing = stepThrowPose(throwing, {
+          winding,
+          thrown: gone && wasGone === false,
+          stopped: !alive || wasGone === null,
+          frameTime,
+        });
+        const { x, z } = player.velocity;
+        planted = blendToward({
+          current: planted,
+          target: player.grounded && Math.hypot(x, z) < GAIT.walkingSpeed ? 1 : 0,
+          frameTime,
+          seconds: BLEND,
+        });
+        throwClip.sync({
+          time: throwing.time,
+          upper: throwing.weight,
+          lower: throwing.weight * planted,
+        });
+      }
+      wasGone = gone;
+
       // After the clips: they swing the arms, and the weapon is held whatever they do.
       armament.sync({
         stance: aimedAt ? 'aimed' : 'lowered',
@@ -439,6 +483,8 @@ export function createCharacterView(
         frameTime,
         reloading,
         up,
+        gone,
+        free: throwing.weight,
       });
     },
 
@@ -454,6 +500,7 @@ export function createCharacterView(
       ({ hold, design } = look);
       weaponModel = look.weaponModel ?? null;
       shapes.want(weaponModel);
+      wasGone = null;
       arm();
     },
 
@@ -659,12 +706,14 @@ export function fitModel({ scene, animations, files = {}, clips }: ModelFiles): 
   const idleClip = named('idle');
   const jumpClip = named('jump');
   const death = named('death');
+  const thrown = named('throw');
   const others = [
     runClip,
     backClip,
     idleClip,
     jumpClip,
     death,
+    thrown,
     ...GROUND_PARTS.map((part) => cast.aimed[part]),
   ];
   const walkClip =
@@ -684,7 +733,21 @@ export function fitModel({ scene, animations, files = {}, clips }: ModelFiles): 
   // While it is still as it was loaded: at rest, facing +z.
   const arms = findArms(body);
 
-  return { body, height, reach, walk, run, back, idle, aimed, jump, death, scene, arms };
+  return {
+    body,
+    height,
+    reach,
+    walk,
+    run,
+    back,
+    idle,
+    aimed,
+    jump,
+    death,
+    throw: thrown,
+    scene,
+    arms,
+  };
 }
 
 /**

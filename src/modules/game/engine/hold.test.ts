@@ -534,6 +534,20 @@ describe('createArmament', () => {
     expect(shown()).toHaveLength(0);
   });
 
+  it('draws nothing of a grenade that has left the hand, until there is another', () => {
+    const root = new THREE.Group();
+    const { hold, design } = TEST_WIELDERS.player;
+    const armament = createArmament({ root, hold, design });
+    const frame = { stance: 'aimed', target: null, alive: true, frameTime: 1 / 60 } as const;
+    const shown = () => armament.drawn.every((mesh) => mesh.parent!.visible);
+
+    armament.sync({ ...frame, gone: true });
+    expect(shown()).toBe(false);
+    armament.sync(frame);
+    expect(shown()).toBe(true);
+    armament.dispose();
+  });
+
   it('takes away everything it added', () => {
     for (const holder of [
       armed('player'),

@@ -88,9 +88,9 @@ export type Movement = 'walk' | 'run' | 'back';
 export type GroundPart = Movement | 'idle';
 export const GROUND_PARTS: readonly GroundPart[] = ['idle', 'walk', 'run', 'back'];
 
-/** Every part a model's clips play: on the ground, in the air, going down. */
-export type ClipPart = GroundPart | 'jump' | 'death';
-export const CLIP_PARTS: readonly ClipPart[] = [...GROUND_PARTS, 'jump', 'death'];
+/** Every part a model's clips play: on the ground, in the air, going down, throwing a grenade. */
+export type ClipPart = GroundPart | 'jump' | 'death' | 'throw';
+export const CLIP_PARTS: readonly ClipPart[] = [...GROUND_PARTS, 'jump', 'death', 'throw'];
 
 /**
  * What the model should be doing. `moving`: how she moves over the ground (`null` standing), and
@@ -316,6 +316,7 @@ const CLIP_NAMES: Record<ClipPart, readonly RegExp[]> = {
   idle: [/^idle$/i, /idle/i, /breath/i],
   jump: [/^jump(ing)?$/i, /jump|leap/i],
   death: [/^dead$/i, /^death$/i, /dead|death|dying/i],
+  throw: [/^throw(ing)?$/i, /throw|toss/i],
 };
 
 /**
@@ -336,7 +337,7 @@ export interface ClipSlots<Clip> {
 /**
  * Sort a model's own clips by their names. A part takes the plainest name among the clips made
  * with the weapon down (`Running` for the run, not `Run_and_Shoot`), and on the ground again
- * among those made with it up. A jump or a death made weapon up will do when there is no other.
+ * among those made with it up. A jump, a death or a throw made weapon up will do when there is no other.
  */
 export function sortClips<Clip extends { name: string }>(clips: readonly Clip[]): ClipSlots<Clip> {
   const up = clips.filter((clip) => WEAPON_UP.test(clip.name));
@@ -365,7 +366,7 @@ export function sortClips<Clip extends { name: string }>(clips: readonly Clip[])
   return {
     down: {
       ...found(GROUND_PARTS, (part) => among(down, part)),
-      ...found(['jump', 'death'], (part) => among(down, part) ?? among(up, part)),
+      ...found(['jump', 'death', 'throw'], (part) => among(down, part) ?? among(up, part)),
     },
     up: found(GROUND_PARTS, (part) => among(up, part)),
   };

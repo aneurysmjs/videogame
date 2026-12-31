@@ -3,6 +3,7 @@ import type { ChargeSettings, ChargeSettingTunings } from '@/modules/game/lib/ch
 import type { DroneTuning, DroneTunings, SquadTuning } from '@/modules/game/lib/drones';
 import type { EnemyTuning, EnemyTunings } from '@/modules/game/lib/enemies';
 import type { EnemySounds } from '@/modules/game/lib/enemySounds';
+import type { BlastShape, BlastShapeTunings } from '@/modules/game/lib/explosions';
 import type { FireSettings, FireSettingTunings } from '@/modules/game/lib/fire';
 import type { GrenadeSettings, GrenadeSettingTunings } from '@/modules/game/lib/grenades';
 import type { HandlingTuning, HandlingTunings } from '@/modules/game/lib/handling';
@@ -15,6 +16,8 @@ import type { RecoilTuning, RecoilTunings } from '@/modules/game/lib/recoil';
 import type { LauncherSettings, LauncherSettingTunings } from '@/modules/game/lib/rockets';
 import type { SalvoTuning, SalvoTunings } from '@/modules/game/lib/salvo';
 import type { ScopeTuning, ScopeTunings } from '@/modules/game/lib/scope';
+import type { ShrapnelTuning, ShrapnelTunings } from '@/modules/game/lib/shrapnel';
+import type { ThrowSettings, ThrowSettingTunings } from '@/modules/game/lib/throw';
 import type { WeaponTuning, WeaponTunings } from '@/modules/game/lib/weapon';
 
 /**
@@ -97,10 +100,26 @@ export interface Tuning {
    */
   grenades: GrenadeSettingTunings;
   /**
+   * The shape of each blast whose file gives it one, by its weapon's id: how far out it is at its
+   * full, and the curve it falls by (`blastShapeOf`: her fragmentation grenade). The curve is a
+   * word, so it is picked in the editor and has no row in `TUNING_FIELDS`.
+   */
+  blasts: BlastShapeTunings;
+  /**
+   * What each burst throws out besides its blast, by its weapon's id: only the weapons with some
+   * (`WeaponDefinition.shrapnel`: her fragmentation grenade).
+   */
+  shrapnels: ShrapnelTunings;
+  /**
    * The salvo each grenade launcher charges, by its weapon's id: only the weapons with one
    * (`WeaponDefinition.salvo`).
    */
   salvos: SalvoTunings;
+  /**
+   * How far over the crosshair she throws each weapon she throws by hand, by its id: only the
+   * weapons with a `WeaponDefinition.throw`. Whether it cooks is its file's alone.
+   */
+  throws: ThrowSettingTunings;
   /**
    * How long each weapon that fires on a charge of its own takes to fill it, by its weapon's id:
    * only the weapons with one (`WeaponDefinition.charge`: her PTR41). Its laser is its file's alone.
@@ -136,7 +155,10 @@ export type TuningGroup =
   | 'aims'
   | 'switches'
   | 'grenades'
+  | 'blasts'
+  | 'shrapnels'
   | 'salvos'
+  | 'throws'
   | 'charges'
   | 'scopes';
 
@@ -153,7 +175,10 @@ export const WEAPON_GROUPS = [
   'switches',
   'launchers',
   'grenades',
+  'blasts',
+  'shrapnels',
   'salvos',
+  'throws',
   'charges',
   'scopes',
 ] as const;
@@ -766,6 +791,66 @@ const GRENADE_FIELDS: Fields<GrenadeSettings> = [
 ];
 
 /**
+ * How far out a blast is at its full, for a weapon whose file shapes its blast; its curve, a word,
+ * is picked (`Tuning.blasts`).
+ */
+const BLAST_SHAPE_FIELDS: Fields<Pick<BlastShape, 'innerRadius'>> = [
+  {
+    key: 'innerRadius',
+    label: 'tuning.blasts.innerRadius.label',
+    hint: 'tuning.blasts.innerRadius.hint',
+    min: 0,
+    max: 10,
+    step: 0.25,
+    unit: 'm',
+  },
+];
+
+/** A burst's shrapnel: how many pieces go out, what one takes, and how far it goes. */
+const SHRAPNEL_FIELDS: Fields<ShrapnelTuning> = [
+  {
+    key: 'count',
+    label: 'tuning.shrapnels.count.label',
+    hint: 'tuning.shrapnels.count.hint',
+    min: 1,
+    max: 96,
+    step: 1,
+    unit: '',
+  },
+  {
+    key: 'damage',
+    label: 'tuning.shrapnels.damage.label',
+    hint: 'tuning.shrapnels.damage.hint',
+    min: 1,
+    max: 100,
+    step: 1,
+    unit: '',
+  },
+  {
+    key: 'range',
+    label: 'tuning.shrapnels.range.label',
+    hint: 'tuning.shrapnels.range.hint',
+    min: 1,
+    max: 30,
+    step: 0.5,
+    unit: 'm',
+  },
+];
+
+/** A throw by hand: how far over the crosshair it leaves. How fast is its weapon's speed. */
+const THROW_FIELDS: Fields<ThrowSettings> = [
+  {
+    key: 'loft',
+    label: 'tuning.throws.loft.label',
+    hint: 'tuning.throws.loft.hint',
+    min: 0,
+    max: 60,
+    step: 1,
+    unit: '°',
+  },
+];
+
+/**
  * The salvo a grenade launcher charges: how far, how quickly, over how wide a circle, and how many
  * grenades how far apart. How fast they fly, their blast and the wait after them are the weapon's
  * other groups' (`weapons`, `grenades`, `fires`).
@@ -896,7 +981,10 @@ export interface TuningFields {
   aims: Fields<AimTuning>;
   switches: Fields<SwitchTuning>;
   grenades: Fields<GrenadeSettings>;
+  blasts: Fields<Pick<BlastShape, 'innerRadius'>>;
+  shrapnels: Fields<ShrapnelTuning>;
   salvos: Fields<SalvoTuning>;
+  throws: Fields<ThrowSettings>;
   charges: Fields<ChargeSettings>;
   scopes: Fields<ScopeTuning>;
 }
@@ -907,7 +995,7 @@ export interface TuningFields {
  * `characters.<character>.<key>`; the drones' at `drones.<type of drone>.<key>`; the weapons' at
  * `weapons.<weapon>.<key>`, and
  * the other weapons' groups (`WEAPON_GROUPS`: fires, hitscans, launchers, magazines, heats,
- * recoils, handlings, aims, switches, grenades, salvos, charges, scopes) at `<group>.<weapon>.<key>`, for the
+ * recoils, handlings, aims, switches, grenades, blasts, shrapnels, salvos, throws, charges, scopes) at `<group>.<weapon>.<key>`, for the
  * weapons that have one.
  */
 export const TUNING_FIELDS: TuningFields = {
@@ -1128,7 +1216,10 @@ export const TUNING_FIELDS: TuningFields = {
   aims: AIM_FIELDS,
   switches: SWITCH_FIELDS,
   grenades: GRENADE_FIELDS,
+  blasts: BLAST_SHAPE_FIELDS,
+  shrapnels: SHRAPNEL_FIELDS,
   salvos: SALVO_FIELDS,
+  throws: THROW_FIELDS,
   charges: CHARGE_FIELDS,
   scopes: SCOPE_FIELDS,
 };

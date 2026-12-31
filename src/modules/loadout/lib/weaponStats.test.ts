@@ -21,6 +21,10 @@ import {
   TEST_SALVO_LAUNCHER,
   TEST_SWITCH,
   TEST_TUNING,
+  TEST_FRAG,
+  TEST_FRAG_GRENADE,
+  TEST_FRAG_ROUNDS,
+  TEST_SHRAPNEL,
 } from '@/modules/game/lib/fixtures';
 import { tunedWeapon } from '@/modules/game/lib/weaponRegistry';
 import {
@@ -70,6 +74,19 @@ describe('a weapon’s numbers', () => {
       blastRadius: TEST_ROCKETS.blastRadius,
       fireRate: launcher.fire.rate,
       range: TEST_ROCKETS.range,
+    });
+  });
+
+  it('are a thrown grenade’s blast, shrapnel, fuse and spares, and no square hit: only its fuse sets it off', () => {
+    expect(weaponStats(tuned(TEST_FRAG_GRENADE))).toEqual({
+      blastDamage: TEST_FRAG.blastDamage,
+      blastRadius: TEST_FRAG.blastRadius,
+      shrapnel: TEST_SHRAPNEL.count,
+      shrapnelDamage: TEST_SHRAPNEL.damage,
+      fuse: TEST_FRAG.fuse,
+      magazine: TEST_FRAG_ROUNDS.rounds,
+      spare: TEST_FRAG_ROUNDS.reserve,
+      reload: TEST_FRAG_ROUNDS.reload,
     });
   });
 
@@ -181,6 +198,7 @@ describe('the weapons’ stat table', () => {
       TEST_HOT_LASER,
       TEST_CHARGED_RIFLE,
       { ...TEST_GUN, switch: TEST_SWITCH },
+      TEST_FRAG_GRENADE,
     ].flatMap((weapon) => Object.keys(weaponStats(tuned(weapon))) as WeaponStat[]),
   );
 

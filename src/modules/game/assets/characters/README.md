@@ -162,6 +162,7 @@ the definition, the names are not guessed at in the game: a clip it leaves out p
 | `back.glb`                                                    | walking backward                                                                                 |
 | `jump.glb`                                                    | the jump (the player's only: enemies don't jump)                                                 |
 | `death.glb`                                                   | going down                                                                                       |
+| `throw.glb`                                                   | throwing a grenade by hand (a character who carries one)                                         |
 | `aim-idle.glb`, `aim-walk.glb`, `aim-run.glb`, `aim-back.glb` | the same with the weapon up: while she fires and for a moment after, and for an enemy in a fight |
 
 - **Only the file's name counts**, whatever Meshy called the clip inside it. Rename the download:
@@ -191,6 +192,7 @@ has none, the game works out which is which, by name, plainest first:
 | idle          | `Idle`          | idle, breath        |
 | jump          | `Jump`          | jump, leap          |
 | death         | `Dead`          | dead, death, dying  |
+| throw         | `Throw`         | throw, toss         |
 
 So in a file with `Walking`, `Groovy_Walk` and `Walk_Backward`, the walk is `Walking`. Other
 clips (dances, `Hit_Reaction`…) are kept in the file but not played yet; the editor's preview
@@ -222,6 +224,10 @@ taken out of it and fitted to this one (see "An animation from another file").
   takes that travel out of the walk, run, walk backward and idle, since it moves her itself:
   left in, she would slide away and jump back at every loop. So either kind of clip works. The
   editor's preview still plays each clip as it is in the file.
+- **Throwing** a grenade plays the throw clip over the others: its wind-up while the trigger is
+  held, its swing as it is let go of. Her legs take part only standing still. The moments it does
+  so at (`THROW_LOOK`, `lib/throwLook.ts`) are those of the clip there is: another motion needs its
+  own. Without a throw clip, she holds the grenade before her until it is gone.
 - **Going down** plays the death clip once and holds its last pose until she respawns.
 - **Jumping** follows the game's jump, not the clip's clock. The clip's crouch before takeoff is
   skipped (the jump leaves at once), its time in the air is stretched over hers (top of the clip
@@ -375,6 +381,15 @@ node scripts/take-animation.mts old.glb Run_and_Shoot --into ~/Downloads/alice.g
   turns them differently in the two) and the legs up to 32° (Meshy bends them to reach). Fitted
   from the walk alone, today's run came out exact on the spine, the neck and the hands against
   Meshy's own run, and within 2.5 to 4.5° on the arms on average (7.5° at most).
+- `--by-pose`, when no clip is in both files: the arms, hands and fingers are fitted as if the
+  model rested as the other does. Each bone is turned first the way the other's points at rest
+  (an A raised to its T), then as much as the clip turns it. `throw.glb`, Alice's and Moltar's, is
+  made so, from a file with that one clip and its arms resting in a T, 50° from theirs:
+
+  ```sh
+  node scripts/take-animation.mts animations/mage-spell-cast-6.glb mage_soell_cast_6 player throw --by-pose
+  ```
+
 - `--own-stride`: the feet are not put back where they were. For a clip that moves: the legs
   turn as learnt, so the stride takes the new legs' length, as Meshy's own clips do (without it
   the run came out 20% short).

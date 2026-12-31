@@ -9,6 +9,7 @@ import {
 } from '@/modules/game/lib/loadout';
 import {
   findWeapon,
+  type TunedWeapon,
   tunedWeapon,
   type WeaponCategory,
   weaponCategory,
@@ -26,11 +27,14 @@ import { weaponStats } from '@/modules/loadout/lib/weaponStats';
  */
 
 /** The groups her weapons are shown in, in order. */
-export const WEAPON_GROUPS = ['rifles', 'launchers', 'energy'] as const;
+export const WEAPON_GROUPS = ['rifles', 'launchers', 'explosives', 'energy'] as const;
 
 export type WeaponGroup = (typeof WEAPON_GROUPS)[number];
 
-/** The group of a weapon by what it fires (`weaponCategory`): worked out, never stored. */
+/**
+ * The group of a weapon by what it fires (`weaponCategory`): worked out, never stored. One she
+ * throws by hand is an explosive, whatever it is (`groupOf`).
+ */
 export const GROUP_OF: Readonly<Record<WeaponCategory, WeaponGroup>> = {
   hitscan: 'rifles',
   shots: 'rifles',
@@ -38,6 +42,11 @@ export const GROUP_OF: Readonly<Record<WeaponCategory, WeaponGroup>> = {
   grenades: 'launchers',
   beam: 'energy',
 };
+
+/** The group `weapon` is shown in. */
+function groupOf(weapon: TunedWeapon): WeaponGroup {
+  return weapon.throw ? 'explosives' : GROUP_OF[weaponCategory(weapon)];
+}
 
 export interface WeaponCatalogParams {
   /** Every weapon there is. */
@@ -50,7 +59,7 @@ export interface WeaponCatalogParams {
 
 /**
  * `character`'s arsenal as a catalog, in its order: each weapon by its id and label, in the group
- * of what it fires (`GROUP_OF`), with its numbers as tuned (`weaponStats`). A weapon of her arsenal
+ * of what it fires (`groupOf`), with its numbers as tuned (`weaponStats`). A weapon of her arsenal
  * with no file is left out (`contentProblems` refuses such a file anyway).
  */
 export function weaponCatalog({
@@ -69,7 +78,7 @@ export function weaponCatalog({
       {
         id,
         label: definition.label,
-        category: GROUP_OF[weaponCategory(weapon)],
+        category: groupOf(weapon),
         stats: weaponStats(weapon),
       },
     ];

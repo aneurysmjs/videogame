@@ -3,6 +3,7 @@ import { CONTENT, DEFAULT_TUNING } from '@/modules/game/infra/content';
 import {
   animationSoundSchema,
   behaviourSoundSchema,
+  blastShapeTuningSchema,
   chargeTuningSchema,
   enemyTuningSchema,
   enemyTypeSoundsSchema,
@@ -20,6 +21,8 @@ import {
   salvoTuningSchema,
   scopeTuningSchema,
   settingSchema,
+  shrapnelTuningSchema,
+  throwSettingsSchema,
   weaponTuningSchema,
 } from '@/modules/game/infra/content.schema';
 import type { CharacterTunings } from '@/modules/game/lib/character';
@@ -31,6 +34,7 @@ import {
   type EnemyTypeSounds,
   SOUND_LIMITS,
 } from '@/modules/game/lib/enemySounds';
+import type { BlastShape, BlastShapeTunings } from '@/modules/game/lib/explosions';
 import type { FireSettings, FireSettingTunings } from '@/modules/game/lib/fire';
 import { defaultCharacter } from '@/modules/game/lib/loadout';
 import {
@@ -76,6 +80,12 @@ const AIMS = Object.keys(DEFAULT_TUNING.aims);
 const SWITCHES = Object.keys(DEFAULT_TUNING.switches);
 /** The ids of the weapons that fire grenades. */
 const GRENADES = Object.keys(DEFAULT_TUNING.grenades);
+/** The ids of the weapons whose file shapes their blast. */
+const BLASTS = Object.keys(DEFAULT_TUNING.blasts);
+/** The ids of the weapons whose burst throws shrapnel. */
+const SHRAPNELS = Object.keys(DEFAULT_TUNING.shrapnels);
+/** The ids of the weapons she throws by hand. */
+const THROWS = Object.keys(DEFAULT_TUNING.throws);
 /** The ids of the weapons that charge a salvo. */
 const SALVOS = Object.keys(DEFAULT_TUNING.salvos);
 /** The ids of the weapons that fire on a charge of their own. */
@@ -115,6 +125,12 @@ export interface TuningIds {
   switches?: readonly string[];
   /** The weapons that fire grenades: none, unless given. */
   grenades?: readonly string[];
+  /** The weapons whose file shapes their blast: none, unless given. */
+  blasts?: readonly string[];
+  /** The weapons whose burst throws shrapnel: none, unless given. */
+  shrapnels?: readonly string[];
+  /** The weapons she throws by hand: none, unless given. */
+  throws?: readonly string[];
   /** The weapons that charge a salvo: none, unless given. */
   salvos?: readonly string[];
   /** The weapons that fire on a charge of their own: none, unless given. */
@@ -147,7 +163,10 @@ export function tuningSchemaFor({
   aims = [],
   switches = [],
   grenades = [],
+  blasts = [],
+  shrapnels = [],
   salvos = [],
+  throws = [],
   charges = [],
   scopes = [],
 }: TuningIds) {
@@ -177,7 +196,10 @@ export function tuningSchemaFor({
     aims: byId(aims, aimTuningSchema),
     switches: byId(switches, switchTuningSchema),
     grenades: byId(grenades, grenadeSettingsSchema),
+    blasts: byId(blasts, blastShapeTuningSchema),
+    shrapnels: byId(shrapnels, shrapnelTuningSchema),
     salvos: byId(salvos, salvoTuningSchema),
+    throws: byId(throws, throwSettingsSchema),
     charges: byId(charges, chargeTuningSchema),
     scopes: byId(scopes, scopeTuningSchema),
   }) satisfies z.ZodType<Tuning>;
@@ -199,7 +221,10 @@ export const tuningSchema = tuningSchemaFor({
   aims: AIMS,
   switches: SWITCHES,
   grenades: GRENADES,
+  blasts: BLASTS,
+  shrapnels: SHRAPNELS,
   salvos: SALVOS,
+  throws: THROWS,
   charges: CHARGES,
   scopes: SCOPES,
 });
@@ -477,8 +502,11 @@ function readFires({ values, launchers, grenades, drones }: ReadFiresParams): Fi
   );
 }
 
+/** The weapons' groups whose every setting is a row: all but those read on their own. */
+type RowGroup = Exclude<WeaponGroup, 'weapons' | 'fires' | 'blasts'>;
+
 /** The ids that have settings in each of the weapons' groups past the weapons' and the fires'. */
-const IDS_OF: Record<Exclude<WeaponGroup, 'weapons' | 'fires'>, readonly string[]> = {
+const IDS_OF: Record<RowGroup, readonly string[]> = {
   hitscans: HITSCANS,
   launchers: LAUNCHERS,
   magazines: MAGAZINES,
@@ -488,7 +516,9 @@ const IDS_OF: Record<Exclude<WeaponGroup, 'weapons' | 'fires'>, readonly string[
   aims: AIMS,
   switches: SWITCHES,
   grenades: GRENADES,
+  shrapnels: SHRAPNELS,
   salvos: SALVOS,
+  throws: THROWS,
   charges: CHARGES,
   scopes: SCOPES,
 };
@@ -498,10 +528,7 @@ const IDS_OF: Record<Exclude<WeaponGroup, 'weapons' | 'fires'>, readonly string[
  * launcher's grenades, its salvo), each weapon's setting by setting: a bad or missing one is its
  * default, and a group saved before it existed is all defaults.
  */
-function readByWeapon<G extends Exclude<WeaponGroup, 'weapons' | 'fires'>>(
-  group: G,
-  values: Values,
-): Tuning[G] {
+function readByWeapon<G extends RowGroup>(group: G, values: Values): Tuning[G] {
   return Object.fromEntries(
     IDS_OF[group].map((id) => [
       id,
@@ -511,6 +538,32 @@ function readByWeapon<G extends Exclude<WeaponGroup, 'weapons' | 'fires'>>(
       }),
     ]),
   ) as Tuning[G];
+}
+
+/**
+ * The shapes of the blasts as saved, each weapon's setting by setting: its row as any group's, and
+ * its curve, a word, on its own.
+ */
+function readBlasts(values: Values): BlastShapeTunings {
+  return Object.fromEntries(
+    BLASTS.map((id) => {
+      const saved = values?.[id] as Values;
+      const defaults = DEFAULT_TUNING.blasts[id];
+      const falloff = blastShapeTuningSchema.shape.falloff.safeParse(saved?.falloff);
+      const row = readGroup<Pick<BlastShape, 'innerRadius'>>(TUNING_FIELDS.blasts, {
+        values: saved,
+        defaults,
+      });
+
+      return [
+        id,
+        {
+          innerRadius: row.innerRadius,
+          falloff: falloff.success ? falloff.data : defaults.falloff,
+        },
+      ];
+    }),
+  );
 }
 
 /**
@@ -606,7 +659,10 @@ export function readSavedTuning(saved: unknown): Tuning {
     aims: readByWeapon('aims', groupOf('aims')),
     switches: readByWeapon('switches', groupOf('switches')),
     grenades: readByWeapon('grenades', groupOf('grenades')),
+    blasts: readBlasts(groupOf('blasts')),
+    shrapnels: readByWeapon('shrapnels', groupOf('shrapnels')),
     salvos: readByWeapon('salvos', groupOf('salvos')),
+    throws: readByWeapon('throws', groupOf('throws')),
     charges: readByWeapon('charges', groupOf('charges')),
     scopes: readByWeapon('scopes', groupOf('scopes')),
   };

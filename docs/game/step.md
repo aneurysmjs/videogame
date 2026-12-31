@@ -45,11 +45,12 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     (`switching`: the weapon in her hands and how far up it is, `null` once it is up; see
     Weapons, "Switching her weapons"), her weapons as they are now
     (`weapons`, a record each by weapon id: its cooldown, the shots asked of it, its
-    magazine and spare rounds, its heat, and the seconds its charge has filled, see Weapons), the
+    magazine and spare rounds, its heat, and the seconds its charge has filled or its grenade has
+    been held, see Weapons), the
     charge of the weapon in her hand and its warning laser (`charging`, a `Charging`: how full,
     0 to 1, whole in the step it fires; the laser's line, `null` that step; the enemy it is
     locked onto, `locked`; `null` while nothing charges; see Weapons, "A shot fired on a charge"), the shots of each gun she carries (`shots`, a `HerShots`: a `Shots` by the gun's id, `gunsOf`: those in flight, and the tracers of those that hit at once, drawn only), her `salvo` and what is drawn of it
-    (`targeting`), what her laser's beam is doing (`laser`) and the beam to draw (`beam`, a `ShownBeam`), the enemies, their bolts by type, their sounds, the rockets in flight
+    or of the grenade she is about to throw (`targeting`), what her laser's beam is doing (`laser`) and the beam to draw (`beam`, a `ShownBeam`), the enemies, their bolts by type, their sounds, the rockets in flight
     (`rockets`), the grenades (`grenades`), the explosions going off (`explosions`), the
     backblasts behind the tubes (`backblasts`, drawn only), the drones
     and their shots, what the drones stopped in the last moments (`interceptions`, drawn only: see
@@ -97,9 +98,11 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     what its shot hits there, hit with the others in the hits; a weapon with a charge of its own
     fills it while its trigger is held, shows its warning laser along the line its shot would
     take (`scanLine`), and fires by itself the step it is full (`stepCharge`); a launcher with a
-    salvo charges and sends it here, a grenade a step at most); the drones, then what their interceptors stop of the enemies' bolts, rockets and grenades in flight (`stepInterceptors`, `lib/intercept.ts`: each gone before it lands or flies on, its body out of the physics engine's world); hits; the rockets and the grenades (sent into the physics engine's
+    salvo charges and sends it here, a grenade a step at most; a grenade thrown by hand is aimed
+    while its trigger is held and leaves the step it is let go of, `stepHerThrow`); the drones, then what their interceptors stop of the enemies' bolts, rockets and grenades in flight (`stepInterceptors`, `lib/intercept.ts`: each gone before it lands or flies on, its body out of the physics engine's world); hits; the rockets and the grenades (sent into the physics engine's
     world, stepped once, there, then read), in one call (`stepProjectiles`, see Weapons), every
-    burst an explosion and a dud rocket's hit a blow; the backblasts of the rockets fired this
+    burst an explosion, one that ran out in her hand after them (`herBurst`), and a dud rocket's hit
+    a blow; the backblasts of the rockets fired this
     step, whoever is behind a tube hurt and thrown; the pieces; the laser's beam, on while its trigger is held, a cut a step at most;
     bolts, what her drones repair (`squadRepair`, from the drones as this step moved them, after
     the bolts' damage so a hit is repaired from the step it lands, and never when it downs her),
@@ -114,7 +117,7 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     that says why.
   - **Every hurt goes through the damage resolver** (`resolveDamage`, `lib/damage.ts`, see
     Weapons) in the part that caused it: the hits (her shots and the drones', one call), each
-    burst (its blast and square hit on her and the enemies, one call a burst: before phase 8 of
+    burst (its blast, square hit and shrapnel on her and the enemies, one call a burst: before phase 8 of
     the weapon spec her share of every blast waited for the bolts' part), the laser's cuts, and
     the bolts (one call a type). Summed in a call and taken off once, so someone hit twice at
     once goes down once.

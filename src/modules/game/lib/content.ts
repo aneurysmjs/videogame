@@ -12,6 +12,7 @@ import type {
 } from '@/modules/game/lib/drones';
 import { ENEMY, type EnemyTuning, type EnemyType, type Roster } from '@/modules/game/lib/enemies';
 import { ANIMATION_PARTS, type EnemyTypeSounds } from '@/modules/game/lib/enemySounds';
+import { blastShapeOf } from '@/modules/game/lib/explosions';
 import { type FireTuning, fireSettingsOf } from '@/modules/game/lib/fire';
 import { type GrenadeTuning, grenadeSettingsOf } from '@/modules/game/lib/grenades';
 import type { HandlingTuning } from '@/modules/game/lib/handling';
@@ -28,7 +29,9 @@ import { type LauncherTuning, launcherSettingsOf } from '@/modules/game/lib/rock
 import type { SalvoTuning } from '@/modules/game/lib/salvo';
 import type { ScopeTuning } from '@/modules/game/lib/scope';
 import type { ShotStyle } from '@/modules/game/lib/shooting';
+import type { ShrapnelTuning } from '@/modules/game/lib/shrapnel';
 import { HUM, hum, type LoopSounds, type NamedSounds } from '@/modules/game/lib/sound';
+import { throwSettingsOf, type ThrowTuning } from '@/modules/game/lib/throw';
 import type { Tuning } from '@/modules/game/lib/tuning';
 import {
   type HoldPlace,
@@ -40,6 +43,7 @@ import {
   carriedBy,
   firesBeam,
   tunedWeapon,
+  weaponBlast,
   type WeaponTuningGroups,
   weaponProblems,
 } from '@/modules/game/lib/weaponRegistry';
@@ -301,6 +305,21 @@ export interface WeaponDefinition {
    * (`lib/salvo.ts`). Only with a `grenade`. None: it fires a grenade at a time, at the crosshair.
    */
   salvo?: SalvoTuning;
+  /**
+   * What makes it a grenade she throws by hand (its `loft` the defaults of `Tuning.throws[id]`):
+   * its fire's mode is `charge`, the trigger held shows the arc it would take, and let go of
+   * throws it (`lib/throw.ts`), at the weapon's `speed`. Whether its fuse runs from the press
+   * (`cook`) is its file's alone. Only with a `grenade`, never with a `salvo` or a `charge`, and
+   * only hers. None: it is fired.
+   */
+  throw?: ThrowTuning;
+  /**
+   * What its burst throws out besides its blast (the defaults of `Tuning.shrapnels[id]`): `count`
+   * rays evenly every way, each taking `damage` off the first person it meets within `range`
+   * (`lib/shrapnel.ts`). Only with a blast (a `launcher`'s or a `grenade`'s), and only hers. None:
+   * its blast alone.
+   */
+  shrapnel?: ShrapnelTuning;
   /**
    * What makes it fire on a charge of its own (its `duration` the defaults of
    * `Tuning.charges[id]`): its fire's mode is `charge`, the trigger held fills it, and full, it
@@ -569,7 +588,27 @@ export function defaultTuning({ enemies, characters, drones, squad, weapons }: C
     grenades: Object.fromEntries(
       weapons.flatMap(({ id, grenade }) => (grenade ? [[id, grenadeSettingsOf(grenade)]] : [])),
     ),
+    // Only the blasts whose file shapes them: the others have no row for it.
+    blasts: Object.fromEntries(
+      weapons.flatMap((weapon) => {
+        const blast = weaponBlast({
+          launcher: weapon.launcher ?? null,
+          grenade: weapon.grenade ?? null,
+        });
+        const shape = blast && blastShapeOf(blast);
+
+        return shape ? [[weapon.id, shape]] : [];
+      }),
+    ),
+    shrapnels: Object.fromEntries(
+      weapons.flatMap(({ id, shrapnel }) => (shrapnel ? [[id, shrapnel]] : [])),
+    ),
     salvos: Object.fromEntries(weapons.flatMap(({ id, salvo }) => (salvo ? [[id, salvo]] : []))),
+    throws: Object.fromEntries(
+      weapons.flatMap((weapon) =>
+        weapon.throw ? [[weapon.id, throwSettingsOf(weapon.throw)]] : [],
+      ),
+    ),
     charges: Object.fromEntries(
       weapons.flatMap(({ id, charge }) => (charge ? [[id, chargeSettingsOf(charge)]] : [])),
     ),

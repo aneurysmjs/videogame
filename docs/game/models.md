@@ -110,7 +110,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     `Walk_Backward_While_Shooting_inplace` were fitted so from the model before, and her
     death from the first model's `Dead`. Without the new options the script writes what it
     always did, to the byte. How: `assets/characters/README.md`'s "An animation from another
-    file". Her strides were set to the new legs after it: 1.5 and 3 where they were 1.4 and
+    file". **With no clip in common, `--by-pose`** (2026-12-31, for `throw.glb`): the arms are
+    first turned to the way the other file's rest, then fitted as the first way does. Her hands
+    then follow the original's within the difference in their arms' lengths. Her strides were set to the new legs after it: 1.5 and 3 where they were 1.4 and
     2.8, since Meshy's walk and run carry the new model about 6% farther a loop (1.49 and 2.97
     measured; the sliders step by 0.1). Her walk backward's would be 1.24, so it stays 1.2.
     That, unlike the model, is content: it moved the content's hash and every level's version,
@@ -231,7 +233,7 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     level's blocks. With these it is never. The shadows are the same to the pixel (five frames
     of a replayed fight compared).
   - **Which clip plays what** (`lib/character.ts`, pure): the parts are walk, run, back (walk
-    backward), idle, jump and death. Every clip is put in a slot (`ClipSlots`: a part, with the
+    backward), idle, jump, death and throw. Every clip is put in a slot (`ClipSlots`: a part, with the
     weapon down or up): the model's own clips by their names (`sortClips`: plainest name
     first, so in a Meshy "All Added" file of Running, Walking, Groovy_Walk, Hip_Hop_Dance_3…
     the walk is `Walking`; then looser ones), those in files of their own by the file's name
@@ -288,6 +290,17 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     its place.
   - **Playing the clips is `createAnimator(model, body)`**, apart from the view, so the enemies
     play theirs the same way (below).
+  - **A throw is laid over the others** (`throw.glb`, Alice's and Moltar's; `createThrowClip`,
+    `engine/throwClip.ts`; `stepThrowPose`, `lib/throwLook.ts`, pure). The mixer shares a body out
+    by whole clips, and a throw takes only a part of one on the move, so it is laid on bone by
+    bone after the mixer has played: everything above the hips, and the hips and legs only while
+    she stands (`planted`), so thrown on the run her legs go on running. **It follows the trigger,
+    not its own clock**: the grenade leaves the step the trigger is let go of, by the rules, so
+    held she winds up (to `THROW_LOOK.wound`, 0.65 s into the clip) and waits there, and let go of
+    she swings from 0.8 s, where her hand passes in front of her, to 1.5 s. A tap swings with no
+    wind-up; one called off blends out. While it shows, her arms are the clip's
+    (`ArmamentSyncParams.free`) and the grenade stays in her right hand. Drawing only: the arc and
+    the grenade still leave from where the rules hold it, in front of her.
   - **A clip blended out is mixed no more** (`blendToward`, `lib/character.ts`). three.js
     works out every track of a clip that has any weight at all, and a weight eased alone only
     ever nears 0: each clip a character had played went on costing what the one showing does,

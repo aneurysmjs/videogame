@@ -20,6 +20,8 @@ import type { RecoilTuning } from '@/modules/game/lib/recoil';
 import type { LauncherTuning } from '@/modules/game/lib/rockets';
 import type { SalvoTuning } from '@/modules/game/lib/salvo';
 import type { ScopeTuning } from '@/modules/game/lib/scope';
+import type { ShrapnelTuning } from '@/modules/game/lib/shrapnel';
+import type { ThrowTuning } from '@/modules/game/lib/throw';
 import type { Tuning } from '@/modules/game/lib/tuning';
 import {
   designOf,
@@ -83,7 +85,7 @@ export const WEAPON_CATEGORIES = ['beam', 'rockets', 'grenades', 'hitscan', 'sho
  * - `beam`: its beam, on while the trigger is held (`lib/laser.ts`): it fires `continuous`.
  * - `rockets`: rockets that fly straight and burst (`lib/rockets.ts`): it has a `launcher`.
  * - `grenades`: grenades the physics engine moves (`lib/grenades.ts`): it has a `grenade` (and a
- *   `salvo`, if it charges one).
+ *   `salvo`, if it charges one, or a `throw`, if she throws it by hand).
  * - `hitscan`: shots that hit at once (`lib/hitscan.ts`): it has a `hitscan`.
  * - `shots`: shots that fly (`lib/shooting.ts`, the enemies' bolts): it has none of those.
  */
@@ -140,7 +142,10 @@ export type WeaponTuningGroups = Pick<
   | 'switches'
   | 'launchers'
   | 'grenades'
+  | 'blasts'
+  | 'shrapnels'
   | 'salvos'
+  | 'throws'
   | 'charges'
   | 'scopes'
 >;
@@ -178,8 +183,15 @@ export interface TunedWeapon {
   launcher: LauncherTuning | null;
   /** Its grenades: what the tuning changes of them over its own (`Tuning.grenades`); `null`: none. */
   grenade: GrenadeTuning | null;
+  /** What its burst throws out besides its blast (`Tuning.shrapnels`); `null`: nothing. */
+  shrapnel: ShrapnelTuning | null;
   /** The salvo it charges (`Tuning.salvos`); `null`: it fires as the trigger says. */
   salvo: SalvoTuning | null;
+  /**
+   * How she throws it by hand (its file's cooking, at the tuning's loft: `Tuning.throws`); `null`:
+   * it is fired, not thrown.
+   */
+  throw: ThrowTuning | null;
   /**
    * The charge it fires on (its file's laser, at the tuning's duration: `Tuning.charges`); `null`:
    * it fires as the trigger says.
@@ -212,10 +224,18 @@ export function tunedWeapon(definition: WeaponDefinition, tuning: WeaponTuningGr
     switch: definition.switch ? (tuning.switches[id] ?? definition.switch) : null,
     // The editor changes some of a launcher's settings: its rocket's body and when its motor
     // lights stay as the file has them.
-    launcher: definition.launcher ? { ...definition.launcher, ...tuning.launchers[id] } : null,
-    // The editor changes some of a grenade's settings: the rest stay as the file has them.
-    grenade: definition.grenade ? { ...definition.grenade, ...tuning.grenades[id] } : null,
+    launcher: definition.launcher
+      ? { ...definition.launcher, ...tuning.launchers[id], ...tuning.blasts[id] }
+      : null,
+    // The editor changes some of a grenade's settings: the rest stay as the file has them. The
+    // shape of its blast is a group of its own, which only a file with one has.
+    grenade: definition.grenade
+      ? { ...definition.grenade, ...tuning.grenades[id], ...tuning.blasts[id] }
+      : null,
+    shrapnel: definition.shrapnel ? (tuning.shrapnels[id] ?? definition.shrapnel) : null,
     salvo: definition.salvo ? (tuning.salvos[id] ?? definition.salvo) : null,
+    // The editor changes a throw's loft: whether it cooks stays as the file has it.
+    throw: definition.throw ? { ...definition.throw, ...tuning.throws[id] } : null,
     // The editor changes how long a charge takes: its laser stays as the file has it.
     charge: definition.charge ? { ...definition.charge, ...tuning.charges[id] } : null,
     scope: definition.scope ? (tuning.scopes[id] ?? definition.scope) : null,
@@ -413,14 +433,16 @@ export function carriersOf(
 }
 
 /**
- * What is wrong with how a weapon fires: what is charged is a salvo or a charge of its own, so a
- * weapon fires on a charge exactly when it has one of them, never both; a burst says how many shots
+ * What is wrong with how a weapon fires: what is charged is a salvo or a charge of its own, or a
+ * grenade held to be thrown, so a weapon fires on a charge exactly when it has one of them, never
+ * two; only a grenade is thrown; shrapnel comes out of a blast; a burst says how many shots
  * a press asks for, and only a burst does; a beam (`continuous`) fires no rockets, grenades or
  * salvo, and has no magazine to empty; only a beam heats; and only shots hit at once, handle
  * (recoil and spread) and are charged, not rockets, grenades nor a beam.
  */
 function fireProblems(weapon: WeaponDefinition): string[] {
   const { id, fire, salvo, launcher, grenade, magazine, heat, hitscan, handling, charge } = weapon;
+  const { throw: thrown, shrapnel } = weapon;
   const beam = firesBeam(weapon);
   const problems: string[] = [];
   /** Whether it has what fires something other than shots (a salvo too, refused without grenades). */
@@ -434,9 +456,9 @@ function fireProblems(weapon: WeaponDefinition): string[] {
         ? 'a salvo'
         : 'fires a beam ("continuous")';
 
-  if (fire.mode === 'charge' && !salvo && !charge) {
+  if (fire.mode === 'charge' && !salvo && !charge && !thrown) {
     problems.push(
-      `The weapon ${id} fires on a charge and has neither a salvo nor a charge: it has nothing to charge.`,
+      `The weapon ${id} fires on a charge and has neither a salvo nor a charge, nor a throw: it has nothing to charge.`,
     );
   }
   if (fire.mode !== 'charge' && salvo) {
@@ -452,6 +474,24 @@ function fireProblems(weapon: WeaponDefinition): string[] {
   if (salvo && charge) {
     problems.push(
       `The weapon ${id} has both a salvo and a charge: what it charges is one or the other.`,
+    );
+  }
+  if (thrown && fire.mode !== 'charge') {
+    problems.push(
+      `The weapon ${id} has a throw and fires "${fire.mode}": it is held to aim and let go of to throw, so its fire's mode is "charge".`,
+    );
+  }
+  if (thrown && !grenade) {
+    problems.push(`The weapon ${id} has a throw and no grenade: it has nothing to throw.`);
+  }
+  if (thrown && (salvo || charge)) {
+    problems.push(
+      `The weapon ${id} has both a throw and a ${salvo ? 'salvo' : 'charge'}: what its trigger holds is one or the other.`,
+    );
+  }
+  if (shrapnel && !launcher && !grenade) {
+    problems.push(
+      `The weapon ${id} has shrapnel and no blast: shrapnel comes out of a burst, a rocket's or a grenade's.`,
     );
   }
   if (fire.mode === 'burst' && fire.burst === undefined) {
@@ -582,7 +622,7 @@ function characterWeaponProblems({
  * the weapon's `speed`, those of a weapon that hits at once in her hands too, and its type aims
  * and spreads them (`EnemyTuning`), whatever the weapon's handling says: so it may carry any
  * weapon of hers that fires shots, her assault rifle for one. Grenades are a character's alone,
- * and so are a beam and a charge (its AI says when it fires).
+ * thrown ones with them, and so are shrapnel, a beam and a charge (its AI says when it fires).
  */
 function enemyWeaponProblems({ enemies, weapons }: Pick<Content, 'enemies' | 'weapons'>): string[] {
   return enemies.flatMap(({ id, weapon: named }) => {
@@ -593,6 +633,9 @@ function enemyWeaponProblems({ enemies, weapons }: Pick<Content, 'enemies' | 'we
     return [
       ...(weapon.grenade
         ? [`${id} carries "${named}", a grenade launcher: only a character fires grenades.`]
+        : []),
+      ...(weapon.shrapnel
+        ? [`${id} carries "${named}", which throws shrapnel: only a character's weapon does.`]
         : []),
       ...(firesBeam(weapon)
         ? [

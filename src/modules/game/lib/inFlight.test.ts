@@ -28,7 +28,13 @@ const at =
 /** Three in flight: 1 at x 0, 2 at x 1, 3 at x 2. */
 const THREE = [at(0), at(1), at(2)].reduce(launchProjectile, NONE);
 
-const burstAt = (x: number): Burst => ({ at: vec(x, 1, 0), weapon: 'w', by: 7, struck: null });
+const burstAt = (x: number): Burst => ({
+  id: 1,
+  at: vec(x, 1, 0),
+  weapon: 'w',
+  by: 7,
+  struck: null,
+});
 
 /** Its fate: it bursts where it is. */
 const bursting = ({ id, position }: ProjectileInFlight): Fate<ProjectileInFlight> => ({

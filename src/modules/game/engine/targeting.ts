@@ -48,7 +48,7 @@ const ARC = {
 } as const;
 
 export interface TargetingSyncParams {
-  /** The salvo's circle and arc as the last step left them; `null` with none. */
+  /** The salvo's circle and arc, or a throw's arc, as the last step left them; `null` with none. */
   targeting: Targeting | null;
   /** As that step began: they are drawn between the two. */
   before: Targeting | null;
@@ -60,7 +60,10 @@ export interface TargetingSyncParams {
 }
 
 export interface TargetingView {
-  /** Draw the salvo being charged or sent: its circle on the ground, and the arc to it. */
+  /**
+   * Draw the salvo being charged or sent: its circle on the ground, and the arc to it. Or the
+   * grenade about to be thrown: its arc alone, to where it first lands (`Targeting.radius` 0).
+   */
   sync(params: TargetingSyncParams): void;
   /** How many dots the arc is drawn with. */
   dots(): number;
@@ -172,6 +175,9 @@ const clamp = (value: number, min: number, max: number) => Math.min(max, Math.ma
  * that, until the last grenade has left. The arc is `arcAhead` from the very velocity the step
  * would send a grenade at, so it is the shot's own, drawn in a layer of particles: dots going the
  * grenade's way, and one where it lands. Three draw calls in all, none with no salvo.
+ *
+ * A grenade she throws by hand (`lib/throw.ts`) has no circle, its radius 0: its arc alone is drawn,
+ * the same way, up to the first thing it touches, and is gone as she lets go.
  */
 export function createTargetingView(
   scene: THREE.Scene,
@@ -286,9 +292,11 @@ export function createTargetingView(
       arc.clear();
       if (last && shown > 0) {
         tint(last);
-        drawCircle(last);
-        onTop.opacity = shown;
-        through.opacity = shown * CIRCLE.hidden;
+        if (last.radius > 0) {
+          drawCircle(last);
+          onTop.opacity = shown;
+          through.opacity = shown * CIRCLE.hidden;
+        }
         if (now?.lob) {
           drawArc(now.lob);
         }
@@ -296,8 +304,9 @@ export function createTargetingView(
         last = null;
       }
       arc.show(camera);
-      circle.visible = last !== null;
-      hidden.visible = last !== null;
+      const circled = last !== null && last.radius > 0;
+      circle.visible = circled;
+      hidden.visible = circled;
     },
 
     dots: () => arc.count(),

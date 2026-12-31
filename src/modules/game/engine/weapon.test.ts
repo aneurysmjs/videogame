@@ -11,7 +11,7 @@ const WIELDERS = Object.keys(TEST_WIELDERS);
 const HOLDS = Object.fromEntries(WIELDERS.map((who) => [who, TEST_WIELDERS[who].hold]));
 const WEAPON_DESIGNS = Object.fromEntries(WIELDERS.map((who) => [who, TEST_WIELDERS[who].design]));
 /** Those who carry a rifle, drawn as one: the launcher is a tube. */
-const RIFLES = WIELDERS.filter((who) => WEAPON_DESIGNS[who].form !== 'tube');
+const RIFLES = WIELDERS.filter((who) => (WEAPON_DESIGNS[who].form ?? 'rifle') === 'rifle');
 
 describe('createWeapon', () => {
   it.each(RIFLES)('draws %s a weapon that ends at its muzzle, held end at the origin', (who) => {
@@ -139,6 +139,24 @@ async function rifleShape(): Promise<PropShape> {
 
   return propShape(gltf.scene) as PropShape;
 }
+
+describe('createWeapon, a ball', () => {
+  it('draws a grenade at the end of the hold, where it leaves the hand, both hands round it', () => {
+    const { length } = HOLDS.player;
+    const design = { ...WEAPON_DESIGNS.player, form: 'ball' as const, bulk: 1.4 };
+    const weapon = createWeapon(design, length);
+    const box = new THREE.Box3().setFromObject(weapon.group);
+    const middle = box.getCenter(new THREE.Vector3());
+
+    expect(middle.z).toBeCloseTo(length, 2);
+    expect(box.max.x - box.min.x).toBeLessThan(0.2);
+    expect(box.max.z - box.min.z).toBeLessThan(0.2);
+    // One mesh of two materials, as any drawn weapon.
+    expect(weapon.drawn).toHaveLength(1);
+    expect(weapon.materials).toHaveLength(2);
+    weapon.dispose();
+  });
+});
 
 describe('createWeapon, from a model', () => {
   it('scales it for its far end to be the muzzle, in the middle of it, its held end at the origin', async () => {

@@ -41,6 +41,8 @@ export interface MagazineHud {
   rounds: number;
   /** Rounds it holds, full. */
   of: number;
+  /** Spare rounds left to reload from; none, for one that reloads from nothing. */
+  spare?: number;
   /**
    * How far it has reloaded, 0 to 1 in steps of `READY_STEPS` (rounded down, so it reads full
    * only once it is); `null` while it is not reloading.
@@ -106,13 +108,14 @@ function stepped(share: number): number {
   return Math.min(1, Math.max(0, Math.floor(share * READY_STEPS) / READY_STEPS));
 }
 
-/** What the HUD shows of a magazine now: its rounds, and its reload in steps. */
+/** What the HUD shows of a magazine now: its rounds, its spares if it has some, and its reload in steps. */
 export function magazineHud({ magazine, tuning }: MagazineReport): MagazineHud {
   const share = reloadShare(magazine, tuning);
 
   return {
     rounds: magazine.rounds,
     of: tuning.rounds,
+    ...(magazine.spare === undefined ? {} : { spare: magazine.spare }),
     loading: share === null ? null : stepped(share),
   };
 }
@@ -155,7 +158,9 @@ export function weaponHud({
 
 /** Whether two magazines show the same. */
 function sameMagazine(a: MagazineHud | undefined, b: MagazineHud | undefined): boolean {
-  return a?.rounds === b?.rounds && a?.of === b?.of && a?.loading === b?.loading;
+  return (
+    a?.rounds === b?.rounds && a?.of === b?.of && a?.spare === b?.spare && a?.loading === b?.loading
+  );
 }
 
 /** Whether two heats show the same. */
@@ -196,6 +201,8 @@ export interface WeaponSlot {
   fires: WeaponCategory;
   /** It charges a salvo while the trigger is held (`salvo`): the controls name its key. */
   salvo: boolean;
+  /** She throws it by hand (`throw`): held, it shows its arc. The controls name its key. */
+  throws: boolean;
   /**
    * It fires on a charge of its own (`charge`): held, it fires by itself once full. The controls
    * name its key.
@@ -226,6 +233,7 @@ export function weaponSlots(
       reloads: fires === 'rockets',
       fires,
       salvo: weapon.salvo !== undefined,
+      throws: weapon.throw !== undefined,
       charges: weapon.charge !== undefined,
       scoped: weapon.scope !== undefined,
     };

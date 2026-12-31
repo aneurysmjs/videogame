@@ -284,6 +284,7 @@ describe('sortClips and castClips', () => {
       back: 'Walk_Backward_While_Shooting_inplace',
       jump: 'Regular_Jump',
       death: null,
+      throw: null,
     });
     // Her only walk backward was made shooting: it plays weapon up or not, as the part's own.
     expect(cast.aimed).toEqual({ idle: null, walk: null, run: 'Run_and_Shoot', back: null });
@@ -337,7 +338,15 @@ describe('sortClips and castClips', () => {
   it('gives a model with no clips nothing', () => {
     expect(sortClips([])).toEqual({ down: {}, up: {} });
     expect(castNames([])).toEqual({
-      parts: { idle: null, walk: null, run: null, back: null, jump: null, death: null },
+      parts: {
+        idle: null,
+        walk: null,
+        run: null,
+        back: null,
+        jump: null,
+        death: null,
+        throw: null,
+      },
       aimed: { idle: null, walk: null, run: null, back: null },
     });
   });
@@ -359,14 +368,15 @@ describe('clipFileUse', () => {
       'back',
       'jump',
       'death',
+      'throw',
       'aim-idle',
       'aim-walk',
       'aim-run',
       'aim-back',
     ]);
     expect(CLIP_FILES.map((name) => clipFileUse(name) !== null)).not.toContain(false);
-    // Nobody jumps or dies with a clip of its own for the weapon; a dance is not a part.
-    for (const name of ['aim-jump', 'aim-death', 'dance', 'running', 'aim-', '']) {
+    // Nobody jumps, dies or throws with a clip of its own for the weapon; a dance is not a part.
+    for (const name of ['aim-jump', 'aim-death', 'aim-throw', 'dance', 'running', 'aim-', '']) {
       expect(clipFileUse(name)).toBeNull();
     }
   });

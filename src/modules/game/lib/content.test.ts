@@ -42,6 +42,9 @@ import {
   TEST_SALVO_FIRE,
   TEST_SALVO_LAUNCHER,
   TEST_TUNING,
+  TEST_FRAG_GRENADE,
+  TEST_SHRAPNEL,
+  TEST_THROW,
 } from '@/modules/game/lib/fixtures';
 import { at, COVER } from '@/modules/game/lib/level';
 import { launcherSettingsOf } from '@/modules/game/lib/rockets';
@@ -145,6 +148,9 @@ const UNTUNED: RosterTuning = {
   recoils: {},
   grenades: {},
   salvos: {},
+  throws: {},
+  blasts: {},
+  shrapnels: {},
 };
 
 describe('rosterOf', () => {
@@ -533,6 +539,57 @@ describe('contentProblems', () => {
         expect.stringContaining(`carries "${TEST_CHARGED_RIFLE.id}", which fires on a charge`),
       ]),
     );
+  });
+
+  it('wants a throw on a grenade held and let go of, beside no salvo nor charge', () => {
+    const { id } = TEST_FRAG_GRENADE;
+    const thrown = (changes: Partial<Content['weapons'][number]>) =>
+      contentProblems(
+        {
+          ...TEST_CONTENT,
+          weapons: [...TEST_CONTENT.weapons, { ...TEST_FRAG_GRENADE, ...changes }],
+        },
+        LIBRARY,
+      );
+    const says = (text: string) => expect.arrayContaining([expect.stringContaining(text)]);
+
+    expect(thrown({})).toEqual([]);
+    expect(thrown({ fire: { ...TEST_FRAG_GRENADE.fire, mode: 'single' } })).toEqual([
+      expect.stringContaining(`The weapon ${id} has a throw and fires "single"`),
+    ]);
+    expect(thrown({ grenade: undefined })).toEqual(
+      says(`The weapon ${id} has a throw and no grenade`),
+    );
+    expect(thrown({ salvo: { ...TEST_SALVO, count: 1 } })).toEqual(
+      says(`The weapon ${id} has both a throw and a salvo`),
+    );
+    expect(thrown({ charge: TEST_CHARGE })).toEqual(
+      says(`The weapon ${id} has both a throw and a charge`),
+    );
+    expect(thrown({ throw: undefined })).toEqual(
+      says(`The weapon ${id} fires on a charge and has neither`),
+    );
+  });
+
+  it('wants shrapnel out of a blast, and on no enemy’s nor drone’s weapon', () => {
+    expect(contentProblems(withWeapon(TEST_GUN.id, { shrapnel: TEST_SHRAPNEL }), LIBRARY)).toEqual([
+      expect.stringContaining(`The weapon ${TEST_GUN.id} has shrapnel and no blast`),
+    ]);
+    expect(
+      contentProblems(withWeapon(TEST_GRENADE_LAUNCHER.id, { shrapnel: TEST_SHRAPNEL }), LIBRARY),
+    ).toEqual([]);
+
+    const content = { ...TEST_CONTENT, weapons: [...TEST_CONTENT.weapons, TEST_FRAG_GRENADE] };
+    const [soldier, ...others] = content.enemies;
+    const [drone] = content.drones;
+    const { id } = TEST_FRAG_GRENADE;
+    expect(
+      contentProblems({ ...content, enemies: [{ ...soldier, weapon: id }, ...others] }, LIBRARY),
+    ).toEqual(expect.arrayContaining([expect.stringContaining('which throws shrapnel')]));
+    expect(contentProblems({ ...content, drones: [{ ...drone, weapons: [id] }] }, LIBRARY)).toEqual(
+      expect.arrayContaining([expect.stringContaining('a grenade launcher')]),
+    );
+    expect(TEST_THROW.cook).toBe(false);
   });
 
   it('wants a burst to say how many shots it is, and only a burst to say so', () => {

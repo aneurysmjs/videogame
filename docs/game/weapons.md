@@ -15,7 +15,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     spread: a gun of hers only, see "How her weapons handle"), its `aim` (`speed`: how fast the
     mouse aims with it), its `switch` (`equip`, `unequip`: how fast she takes it up and puts it
     away, see "Switching her weapons") and its `scope` (`zoom`, `time`: what she sees through it,
-    only seen, see "Looking through a scope"). A character's definition says
+    only seen, see "Looking through a scope"). A grenade she throws by hand has a `throw` and may
+    have `shrapnel` (see [grenades-and-explosions.md](grenades-and-explosions.md)). A character's definition says
     `"weapon": "compact-gun"`, so **changing a character's weapon is one line**
     (`weapons.test.ts` shows it with the runner carrying a weapon that is not its own).
     `carriedBy(character, weapons)` (the
@@ -93,7 +94,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     weapon spec). **Its configuration** is the same for whoever holds it and however many do,
     and nothing in a game changes it: its definition with the editor's tuning over it,
     `tunedWeapon(definition, tuning)` (`lib/weaponRegistry.ts`), a `TunedWeapon` (what its shots do,
-    how it fires, its magazine, heat, recoil, handling, aim, rockets, grenades and salvo, each
+    how it fires, its magazine, heat, recoil, handling, aim, rockets, grenades, salvo, throw and
+    shrapnel, each
     `null` that it lacks; the magazine is its file's with the editor's rounds and reload over
     it, so a `reserve` stays).
     It is the one place a file and the tuning are put together: the step reads it
@@ -206,8 +208,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     still whole: as it ends it takes as many as the magazine lacks, or what is left
     (`loadMagazine`), and called off it takes none. With none left, R does nothing, an empty
     magazine does not reload by itself (`canReload`, `canRefill`), and a press clicks dry; coming
-    back after going down fills them. No shipped weapon keeps one, as there is nothing to pick
-    rounds up from (`TEST_RESERVE` in the tests), and the HUD shows none. **Heat**: a weapon
+    back after going down fills them. Her frag grenade alone keeps one (3), as there is nothing to
+    pick rounds up from (`TEST_RESERVE` in the tests); the HUD shows what is left beside its
+    rounds, "1/1 +3" (`MagazineHud.spare`), and nothing for a weapon without. **Heat**: a weapon
     whose file has a `heat` (`beam`: seconds of beam from cold to full; `cool`: seconds from
     full to cold) heats while its beam was on through the step before, and cools otherwise, in
     her hand or not, at once, cutting or not (`warm`, in `update`; a cold weapon's heat is
@@ -257,7 +260,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     long. A look with `"form": "tube"` (`WEAPON_FORMS`; a rifle without one) is drawn as a
     launcher instead (`tubeWeapon`): a low-poly tube from behind the shoulder to the muzzle,
     flared behind, a grip under it, a sight on its left side with a glowing lens, the left hand
-    under the tube. **It is drawn as one mesh** (`WeaponView.drawn`, `Armament.drawn`): its
+    under the tube. `"form": "ball"` is a grenade held in both hands (`ballWeapon`: a body, a band
+    in its accent, a fuse head and a lever), and nothing is drawn while it is `gone` from them.
+    **It is drawn as one mesh** (`WeaponView.drawn`, `Armament.drawn`): its
     body's parts in one slot, its glow's in another, two draw calls where a mesh a part was
     eight. The laser still cuts the parts one at a time, hidden (`WeaponView.meshes`): merged,
     they overlap (the barrel inside the handguard), and the slicer cannot close a cut through
@@ -438,8 +443,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     of them, where each was a mesh of its own and each impact made a material as it landed.
     The shapes are the game's, shared by every view that draws with them
     (`engine/crowd.ts`); a view adds what the state holds each frame and keeps nothing, so a
-    shot that is gone is simply not added again. Past `BAR_COPIES` or `IMPACT_COPIES` (64
-    each) one more is not drawn. The flashes are drawn before a frame's other see-through
+    shot that is gone is simply not added again. Past `BAR_COPIES` (160: 64 until a burst's
+    shrapnel, 48 bars a grenade, was drawn with them) or `IMPACT_COPIES` (64) one more is not
+    drawn. The flashes are drawn before a frame's other see-through
     things (`IMPACTS_FIRST`). See [content.md](content.md)'s "What there are many of is drawn
     in copies".
   - **Content and the editor**: a weapon's file says `"hitscan": { "range": 90 }` (her assault
@@ -672,7 +678,7 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     phase 1 of the loadout it held `HER_SLOTS`, `slotsOf` and `herWeapons` (see "Her loadout").
     `WeaponDefinition` stays in `lib/content.ts` with the other definitions.
   - **What a weapon fires is worked out, never written** (`weaponCategory`): `beam` (it fires
-    `continuous`), `rockets` (a `launcher`), `grenades` (a `grenade`), `hitscan` (a `hitscan`),
+    `continuous`), `rockets` (a `launcher`), `grenades` (a `grenade`, thrown by hand too), `hitscan` (a `hitscan`),
     else `shots`. A file cannot say one thing and have the parts of another. The step reads it
     (what part 4 fires), so do the HUD (a key shows a launcher's reload) and the editor (a hitscan's
     shots have no speed). The checks read the parts themselves, so a file with two is refused for

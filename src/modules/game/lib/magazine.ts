@@ -16,9 +16,9 @@
  *
  * **Spare rounds** (phase 5 of the owner's weapon spec): a magazine with a `reserve` reloads from
  * it, as many as it lacks or as the reserve has left, taken as the reload ends; with none left it
- * reloads no more, and a press clicks. One without is filled from nothing, as often as asked. No
- * shipped weapon has one yet: there is nothing to pick spare rounds up from, and coming back after
- * going down, the one thing that fills them, would be the way to get more.
+ * reloads no more, and a press clicks. One without is filled from nothing, as often as asked. Her
+ * fragmentation grenade has one, alone of the shipped weapons: there is nothing to pick spare rounds
+ * up from, and only coming back after going down fills them.
  */
 
 /** How many rounds a weapon fires before it reloads, how long reloading takes, and its spare rounds. */

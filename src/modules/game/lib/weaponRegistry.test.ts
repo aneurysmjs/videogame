@@ -45,6 +45,10 @@ import {
   TEST_SWITCH,
   TEST_SWITCHING_CONTENT,
   TEST_TUNING,
+  TEST_FRAG,
+  TEST_FRAG_GRENADE,
+  TEST_SHRAPNEL,
+  TEST_THROW,
 } from '@/modules/game/lib/fixtures';
 import { stepGame } from '@/modules/game/lib/game';
 import { grenadeSettingsOf } from '@/modules/game/lib/grenades';
@@ -95,6 +99,9 @@ const UNTUNED: WeaponTuningGroups = {
   recoils: {},
   grenades: {},
   salvos: {},
+  throws: {},
+  blasts: {},
+  shrapnels: {},
 };
 
 const [HER] = TEST_CONTENT.characters;
@@ -155,7 +162,9 @@ describe('tunedWeapon', () => {
       switch: null,
       launcher: null,
       grenade: TEST_GRENADES,
+      shrapnel: null,
       salvo: TEST_SALVO,
+      throw: null,
       charge: null,
       scope: null,
     });
@@ -269,6 +278,39 @@ describe('tunedWeapon', () => {
 
     expect(tuned.magazine).toEqual({ rounds: 8, reload: 1, reserve: TEST_RESERVE.reserve });
     expect(tunedWeapon(launcher, UNTUNED).magazine).toEqual(TEST_RESERVE);
+  });
+
+  it('takes a throw’s loft, its shrapnel and its blast’s shape as tuned, its cooking its file’s', () => {
+    const { id } = TEST_FRAG_GRENADE;
+    const own = tunedWeapon(TEST_FRAG_GRENADE, UNTUNED);
+    const tuned: WeaponTuningGroups = {
+      ...UNTUNED,
+      throws: { [id]: { loft: 5 } },
+      shrapnels: { [id]: { count: 9, damage: 1, range: 2 } },
+      blasts: { [id]: { innerRadius: 3, falloff: 'linear' } },
+    };
+
+    expect(own).toMatchObject({ throw: TEST_THROW, shrapnel: TEST_SHRAPNEL, grenade: TEST_FRAG });
+    expect(tunedWeapon(TEST_FRAG_GRENADE, tuned)).toMatchObject({
+      throw: { loft: 5, cook: TEST_THROW.cook },
+      shrapnel: { count: 9, damage: 1, range: 2 },
+      grenade: { ...TEST_FRAG, innerRadius: 3, falloff: 'linear' },
+    });
+    // What Export and Save write back: the same.
+    expect(tunedDefinition(TEST_FRAG_GRENADE, tuned)).toEqual({
+      ...TEST_FRAG_GRENADE,
+      throw: { loft: 5, cook: TEST_THROW.cook },
+      shrapnel: { count: 9, damage: 1, range: 2 },
+      grenade: { ...TEST_FRAG, innerRadius: 3, falloff: 'linear' },
+    });
+    // A weapon with none of them gains none.
+    expect(
+      tunedDefinition(TEST_GRENADE_LAUNCHER, {
+        ...UNTUNED,
+        throws: { [TEST_GRENADE_LAUNCHER.id]: { loft: 5 } },
+        shrapnels: { [TEST_GRENADE_LAUNCHER.id]: TEST_SHRAPNEL },
+      }),
+    ).toEqual(TEST_GRENADE_LAUNCHER);
   });
 
   it('takes a heat the editor tuned, or its own', () => {

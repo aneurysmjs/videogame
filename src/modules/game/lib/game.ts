@@ -97,7 +97,8 @@ export interface StepGameParams<S, P extends CutPiece> {
  *    most; a weapon with a charge of its own charges from a press while the trigger is held and
  *    fires by itself once full, its warning laser cast meanwhile along the line its shot would take,
  *    both locked onto an enemy in sight within its aim area (`lib/charge.ts`, `lockOn`,
- *    `GameState.charging`); her laser's beam is on while the trigger is held,
+ *    `GameState.charging`); a grenade thrown by hand is aimed while the trigger is held, its arc
+ *    worked out anew each step, and leaves once let go of (`lib/throw.ts`); her laser's beam is on while the trigger is held,
  *    from a step it may come on in;
  * 5. the drones: their shots in flight, then `stepDrones`, round her as part 3 left her (on a
  *    jump made in the air, two go under her feet in the step she makes it), then what their
@@ -112,8 +113,8 @@ export interface StepGameParams<S, P extends CutPiece> {
  *    once, and each is settled as it left it (`settleRockets`, `settleGrenades`); without the
  *    world nothing moves. Each rocket that hits something or runs out of range bursts, each
  *    grenade as it is set to go off, and every burst is an explosion (`lib/explosions.ts`): it
- *    hurts whoever it sees in it, her and the enemies at once, with what it struck square, and
- *    throws them, and pushes the pieces and the grenades;
+ *    hurts whoever it sees in it, her and the enemies at once, with what it struck square and what
+ *    its shrapnel meets (`lib/shrapnel.ts`), and throws them, and pushes the pieces and the grenades;
  * 8. the pieces of what was cut (`stepFragments`);
  * 9. the laser: its beam, on as part 4 found it, cast, swept, traced, and each cut made at once
  *    (of an enemy, which takes all its health, a rocket in flight or a piece), so the rest of the
@@ -270,6 +271,7 @@ export function stepGame<S, P extends CutPiece>(
       droneHits: squad.hits,
       enemyBackblasts: foes.backblasts,
       herBackblast: fired.backblast,
+      herBurst: fired.burst,
     },
   );
 

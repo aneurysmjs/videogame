@@ -115,8 +115,8 @@ const Rounds: FC<RoundsProps> = ({ magazine: { rounds, of, loading } }) =>
 
 /**
  * Her weapons, each on its key, the one she picked marked (faintly, with how far the switch to it
- * has gone, until it is up), how far a launcher has reloaded, a magazine's rounds left, and how hot
- * her laser is. It reads the reports itself, so switching, firing, reloading or heating draws this
+ * has gone, until it is up), how far a launcher has reloaded, a magazine's rounds left (and its
+ * spares, after a plus, where it has some), and how hot her laser is. It reads the reports itself, so switching, firing, reloading or heating draws this
  * alone. With one weapon there is nothing to switch to, and nothing is shown.
  */
 export const WeaponBar: FC<WeaponBarProps> = ({ slots, weapon, className }) => {
@@ -158,9 +158,12 @@ export const WeaponBar: FC<WeaponBarProps> = ({ slots, weapon, className }) => {
                 <span className="ml-auto font-mono text-xs tabular-nums">
                   <span aria-hidden>
                     {magazine.rounds}/{magazine.of}
+                    {magazine.spare !== undefined && ` +${magazine.spare}`}
                   </span>
                   <span className="sr-only">
                     {t('game.hud.rounds', { rounds: magazine.rounds, of: magazine.of })}
+                    {magazine.spare !== undefined &&
+                      `. ${t('game.hud.spare', { spare: magazine.spare })}`}
                   </span>
                 </span>
               )}

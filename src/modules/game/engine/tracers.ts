@@ -6,7 +6,7 @@ import { tracerStreak } from '@/modules/game/lib/tracerLook';
 
 export interface TracerView {
   /**
-   * Draw her hitscan shots' tracers as the step keeps them. `ahead` is the time since the last
+   * Draw her hitscan shots' tracers (or a burst's shrapnel, `shrapnelTracers`) as the step keeps them. `ahead` is the time since the last
    * physics step: each is drawn that much older, so it runs smoothly between steps.
    */
   sync(tracers: readonly Tracer[], ahead: number): void;

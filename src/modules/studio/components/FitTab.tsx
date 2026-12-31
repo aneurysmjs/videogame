@@ -115,6 +115,7 @@ const PARTS: Record<ClipPart, StudioMessageKey> = {
   back: 'workbench.fit.part.back',
   jump: 'workbench.fit.part.jump',
   death: 'workbench.fit.part.death',
+  throw: 'workbench.fit.part.throw',
 };
 
 /** The clip pickers' value for "none": no clip is called this (Meshy's have no brackets). */

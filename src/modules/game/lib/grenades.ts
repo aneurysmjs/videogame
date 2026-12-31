@@ -257,44 +257,95 @@ export interface ArcAheadParams {
   seconds: number;
 }
 
+export interface FlightAheadParams extends ArcAheadParams {
+  /** Metres: the ball it is, which touches things before its middle would. A point, unless given. */
+  radius?: number;
+  /** Metres from the middle to the map's edge, which holds it in. None, unless given. */
+  halfExtent?: number;
+}
+
+/** A flight worked out ahead: its arc, and the seconds it takes to the last of its points. */
+export interface ArcFlight {
+  points: Vec3[];
+  seconds: number;
+}
+
+/** `box` as a ball's middle meets it: `radius` out on every side. */
+function grownBy({ min, max }: Box, radius: number): Box {
+  return {
+    min: { x: min.x - radius, y: min.y - radius, z: min.z - radius },
+    max: { x: max.x + radius, y: max.y + radius, z: max.z + radius },
+  };
+}
+
+/** The share of the way from `from` to `to` at which it passes `edge`, either side of the middle. */
+function shareToEdge(from: number, to: number, edge: number): number {
+  return Math.abs(to) > edge && to !== from
+    ? Math.max(0, (Math.sign(to) * edge - from) / (to - from))
+    : Infinity;
+}
+
 /**
  * Where a grenade going at `velocity` from `from` would go with nothing but its weight on it: its
- * arc for `seconds` of flight, up to the first block it would meet or the floor. Only a
- * prediction, drawn (the salvo's preview, the physics debug view): the physics engine flies it.
+ * arc for `seconds` of flight, up to the first thing it would touch, a block, the floor or the
+ * map's edge, and how long it takes to get there. Only a prediction: the physics engine flies it.
  */
-export function arcAhead({ from, velocity, gravity, blocks, seconds }: ArcAheadParams): Vec3[] {
-  const steps = Math.round(seconds * GRENADE.arcSteps);
+export function flightAhead({
+  from,
+  velocity,
+  gravity,
+  blocks,
+  seconds,
+  radius = 0,
+  halfExtent = Infinity,
+}: FlightAheadParams): ArcFlight {
+  const solids = radius > 0 ? blocks.map((block) => grownBy(block, radius)) : blocks;
+  const edge = halfExtent - radius;
+  // A hair less, or a whole number of steps that divides badly would be a step more.
+  const steps = Math.ceil(seconds * GRENADE.arcSteps - 1e-9);
   const points = [from];
+  let flown = 0;
 
   for (let step = 1; step <= steps; step += 1) {
-    const t = step / GRENADE.arcSteps;
+    const t = Math.min(seconds, step / GRENADE.arcSteps);
     const next = {
       x: from.x + velocity.x * t,
       y: from.y + velocity.y * t - (gravity * t * t) / 2,
       z: from.z + velocity.z * t,
     };
     const last = points[points.length - 1];
-    const floored = next.y <= 0;
-    // Down to the floor, it stops where it crosses it.
-    const to = floored ? lerp(last, next, last.y / (last.y - next.y)) : next;
+    // Down to the floor, or out to the edge, it stops where it crosses it.
+    const share = Math.min(
+      next.y <= radius ? Math.max(0, (last.y - radius) / (last.y - next.y)) : Infinity,
+      shareToEdge(last.x, next.x, edge),
+      shareToEdge(last.z, next.z, edge),
+    );
+    const stopped = share <= 1;
+    const to = stopped ? lerp(last, next, share) : next;
 
     const way = sub(to, last);
     const far = length(way);
     const ahead = unit(way);
     const met = ahead
-      ? Math.min(far, ...blocks.map((block) => rayEntersBox(last, ahead, block) ?? Infinity))
+      ? Math.min(far, ...solids.map((block) => rayEntersBox(last, ahead, block) ?? Infinity))
       : far;
     if (ahead && met < far) {
       points.push(add(last, ahead, met));
-      break;
+      return { points, seconds: flown + (t - flown) * ((met / far) * Math.min(1, share)) };
     }
     points.push(to);
-    if (floored) {
-      break;
+    if (stopped) {
+      return { points, seconds: flown + (t - flown) * share };
     }
+    flown = t;
   }
 
-  return points;
+  return { points, seconds: flown };
+}
+
+/** The points alone of `flightAhead`: what an arc is drawn from. */
+export function arcAhead(params: ArcAheadParams): Vec3[] {
+  return flightAhead(params).points;
 }
 
 export interface LaunchGrenadeParams {
@@ -306,12 +357,14 @@ export interface LaunchGrenadeParams {
   by: Shooter;
   /** It is one of a salvo's (`Grenade.steady`): not, unless given. */
   steady?: boolean;
+  /** Seconds left on its fuse, cooked before it left: all of its fuse, unless given. */
+  fuse?: number;
 }
 
 /** A grenade made by a shot: it goes into the world as the step's grenades fly. */
 export function launchGrenade(
   state: Grenades,
-  { from, velocity, grenade, by, steady = false }: LaunchGrenadeParams,
+  { from, velocity, grenade, by, steady = false, fuse = grenade.grenade.fuse }: LaunchGrenadeParams,
 ): Grenades {
   return launchProjectile(state, (id) => ({
     id,
@@ -322,7 +375,7 @@ export function launchGrenade(
     velocity,
     orientation: facingAlong(unit(velocity) ?? { x: 0, y: 0, z: 1 }),
     spin: ZERO,
-    fuse: grenade.grenade.fuse,
+    fuse,
     asleep: false,
     steady,
   }));
@@ -437,6 +490,7 @@ function flyBody(
       kind: 'bursts',
       id: grenade.id,
       burst: {
+        id: grenade.id,
         // Where the world left it: on this side of what it hit, never in it.
         at: body.position,
         weapon: grenade.weapon,

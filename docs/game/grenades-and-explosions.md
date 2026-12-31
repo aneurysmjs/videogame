@@ -1,4 +1,4 @@
-# Explosions and the grenade launcher
+# Explosions, the grenade launcher and the frag grenade
 
 Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules most tasks need.
 
@@ -18,20 +18,23 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     (`WeaponTables.blasts`, `lib/step/tables.ts`, read with `blastOf`; the physics debug view
     reads the same), not among the projectiles: what bursts need not have flown. A new part of a
     weapon's file that bursts is added to `weaponBlast` (`lib/weaponRegistry.ts`), and the table
-    has it. Nothing but the projectiles calls it yet.
+    has it. What burst without flying is given to `stepBlasts` (`herBurst`: a grenade cooked too
+    long in her hand) and goes through the same door, after what flew. Each `Burst` has the `id`
+    of what burst, which its shrapnel is turned by.
   - **Damage falls off from the centre** (`blastShare`): all of `blastDamage` there, down to
     `edgeDamage` of it at `blastRadius`, measured to the nearest point of someone's box, and
     nothing past it. The throws and the pushes fall off with it. Evenly, unless the weapon's file
-    says otherwise with either of two optional fields (none shipped has them): `innerRadius`,
+    says otherwise with either of two optional fields (the frag grenade has both): `innerRadius`,
     metres of all of it before it starts to fall (0 when absent), and `falloff`, the curve from
     there, `linear` (when absent) or `quadratic` (one minus the square of the way out: three
     quarters left half way, with an edge of 0). An inner radius at the radius or past it is all
     of it out to the radius, and a radius of 0 reaches only its centre. With neither, the
-    numbers are to the bit what they were. The editor has no rows for them, so they are not in
-    `Tuning`; `contentProblems` (`blastProblems`) refuses an inner radius below 0 or past the
+    numbers are to the bit what they were. The editor has them for a weapon whose file gives both
+    (`blastShapeOf`, `Tuning.blasts`), so nothing it saves gives a launcher a part its file did
+    not have; `contentProblems` (`blastProblems`) refuses an inner radius below 0 or past the
     radius. It is in points of health for everyone: off her 100, and off an enemy's own
     `health` (a soldier's 75), through the damage resolver (`resolveDamage`, see Weapons: one
-    call a burst, its square hit with it). Before phase 8 of the weapon spec an enemy took it
+    call a burst, its square hit and its shrapnel with it). Before phase 8 of the weapon spec an enemy took it
     in hits, one for every 25.
   - **It takes as much as it sees** (`exposureOf`): three lines from the burst up the middle of
     each box, to the legs, the middle and the head (`EXPLOSION.sightLines`); the damage and the
@@ -316,3 +319,81 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     page mounting `Workbench`), its Debug switch drew it over the game with its legend, and a
     grenade's blast its reach and rings. The admin's toolbar button at `/` was not tried in a
     browser (it needs an admin signed in): `EditableGame.test.tsx` holds it.
+
+- **The frag grenade: thrown by hand** (`lib/throw.ts`, `lib/shrapnel.ts`,
+  `lib/step/parts/throw.ts`, `content/weapons/frag-grenade.json`; milestone 2 of the explosive
+  system, 2026-12-31): a weapon with a `grenade` and a `throw` (a `ThrowTuning`: `loft`, `cook`).
+  The grenade is a launcher's in every way once it has left her hand: `launchGrenade`, the physics
+  engine, `timed`. What is new is how it leaves, and its `shrapnel`.
+  - **Hold to aim, let go to throw** (`stepThrow`, pure). It fires on a `charge`, and the seconds
+    she has held it are her weapon's record's (`WeaponState.charge`), as a charged shot's are, so a
+    reload, a switch and going down call it off with no rule of their own. It begins on a press
+    only: a trigger held through a wait begins none, and a second throw takes a second press. Let
+    go of (`Trigger.released`), it leaves in that step and spends a round. The button taken away
+    (Escape, another window) calls it off and spends nothing. It is refused while its rate's wait
+    runs, while the next is taken in hand, in a switch, and before Rapier has loaded.
+  - **Along the crosshair, turned up by `loft`** (`lofted`), at its weapon's `speed`, with
+    `inherit` of her own going over the floor (`throwVelocity`). It leaves from where the grenade
+    is drawn in her hand, pulled back to her side of a wall she stands against (`throwFrom`):
+    her arm reaches further than she stands off it, and it would be thrown through.
+  - **The arc is the throw** (`landingOf`, `flightAhead` in `lib/grenades.ts`): worked out each
+    step from the very velocity it would leave with, so it follows her as she moves and turns. It
+    ends at the first thing the ball would touch (its `radius` allowed for): the floor, a block,
+    someone, or the map's edge. The bounces are not predicted. It is drawn by the salvo's view
+    from the same `Targeting`, whose `radius` of 0 means no circle: dots, and a larger one where
+    it lands. On a real Rapier world the grenade passes within 5 cm of the arc's end in all eight
+    cases tested (level, up, down, running, strafing, a wall, a block's top, a person).
+  - **Cooking** (`cook`; built, shipped off): the fuse runs from the press, and it leaves with what
+    is left. Run out in her hand it bursts there, in the very step a thrown one would have, spends
+    its round and hurts her.
+  - **Shrapnel** (`ShrapnelTuning`: `count`, `damage`, `range`): `count` rays spread evenly over a
+    sphere (`sphereRays`), turned by a roll of the game's seed and the burst's id, so a game
+    replays. Each is a `castRay` against the blocks, the floor and everyone's boxes, out to
+    `range`, and takes `damage` off the first person it meets, her too; Rapier is never asked. They
+    join the blast in the burst's one `resolveDamage` call as the kind `shrapnel`, so someone both
+    reach goes down once. Where each ended is kept on the explosion (`Explosion.shrapnel`), read
+    by no rule: `shrapnelTracers` draws them as tracers for 0.08 s, copies of the game's bars. No
+    bodies and no meshes. They are not "fragments", which are the pieces of what the laser cut.
+  - **Its numbers**, tuned from a scripted game. Looking level it first lands 11.8 m off after
+    0.59 s and bursts at rest 15 m off; the furthest landing is 17.7 m, looking 30° up. The blast
+    takes 100 out to 1.5 m, 90 at 3 m, 64 at 4 m, 22 at 5 m (from the burst to the middle of
+    someone standing; it is measured to their box). Of its 48 pieces, on someone standing in the open:
+
+    | Metres off | Pieces that hit, on average | Damage, on average |
+    | ---------- | --------------------------- | ------------------ |
+    | 2          | 1.45                        | 29                 |
+    | 4          | 0.36                        | 7                  |
+    | 5          | 0.21                        | 4                  |
+    | 8          | 0.08                        | 2                  |
+    | 12         | 0.04                        | 1                  |
+
+    So the blast does the work close by, and shrapnel is luck past it.
+
+  - **One in her hand and three spare** (its magazine: 1 round, 1 s to take the next, a `reserve`
+    of 3): the one shipped weapon with a `reserve`, so the one that can run out. Going down and
+    coming back gives them all back. While it is away and the next not yet in hand, her hands are
+    drawn empty (`thrownAway`).
+  - **She throws it with a clip of its own** (`throw.glb`, an underarm throw): the wind-up while the
+    trigger is held, the swing as it is let go of. See [models.md](models.md)'s "A throw is laid
+    over the others".
+  - **It is quiet**: no `playerFired`, no muzzle flash, and no enemy hears the throw (they hear the
+    blast). `grenadePin` as she takes aim and `grenadeThrow` as it leaves are stand-ins, sounds
+    the game already had.
+  - **Who carries one**: Alice and Moltar have it at the end of their `arsenal`, in no loadout of
+    their own, so the Arena's four keys are as they were. No enemy and no drone may
+    (`enemyWeaponProblems`, `droneWeaponProblems`: grenades and shrapnel are a character's).
+  - `contentProblems` (`fireProblems`) refuses a throw whose fire is not `charge`, one with no
+    grenade, one beside a salvo or a charge, and shrapnel on a weapon with no blast.
+  - **Tuned in the editor**: Throw (Loft), Shrapnel (Pieces, Damage, Range) and Blast (Inner
+    radius, and its Falloff, picked), after its Grenades. Whether it cooks is its file's.
+  - **Online**: nothing yet. A throw takes only the trigger and the aim ray, in the step, as a
+    salvo does.
+  - **Tested** (`throw.test.ts`, `shrapnel.test.ts`, `step/parts/throw.test.ts`, on fixtures and a
+    real Rapier world): it bursts on its fuse and bounces the same twice, the arc's end, the arc
+    following her, every refusal and call-off, cooking, the same rays for the same roll, a wall
+    stopping them, one going down once, and a game through JSON.
+  - **Seen in headless Chrome** (a scratch page mounting `EditableGame`, frozen enemies, her
+    untouchable, on the yard): held, the dots ran from the ball in her hands to a bright one and
+    followed her as she strafed and turned; let go, it passed 3.4 cm from where the arc ended (on a
+    block's side), bounced twice and burst 149 steps later (its fuse is 150, the throw's own step
+    counted), its streaks out every way; the slot read 1/1 +3, then 0/1 +3 filling, then 1/1 +2.
