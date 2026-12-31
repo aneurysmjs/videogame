@@ -111,8 +111,9 @@ export interface LaserWeapon {
   /** What the beam is cutting into, if anything. */
   stroke: Stroke | null;
   /**
-   * Cuts the beam made that wait their turn, the first first: past `PIECE_BUDGET.cutsAStep` a
-   * step, a cut is made in a later one (`sweepLaser`), in the frame of what it cuts.
+   * Cuts the beam made that wait their turn, the first first: past `PIECE_BUDGET.cutsAStep`
+   * (`lib/fragments.ts`) a step, a cut is made in a later one (`sweepLaser`), in the frame of
+   * what it cuts.
    */
   queued: readonly Cut[];
 }

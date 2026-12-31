@@ -502,7 +502,9 @@ There is no shadcn `form` component in this style. Use the **`field`** primitive
   not), a prop, a weapon and a surface 18 MB, and the models of the heaviest game 384 MB (214
   today).
   The same test and the same report hold them, and the intake refuses a file over its line.
-  `PIECE_BUDGET` is what the pieces of cuts may cost a frame (see Laser).
+  `PIECE_DRAW_CALLS` is what drawing the pieces of cuts may take a frame; what the rules hold the
+  pieces to (`PIECE_BUDGET`: the triangles held, a cut a step) is in `lib/fragments.ts`, so no
+  part of the step reads the asset budgets (see Laser).
 
 ## Skills
 

@@ -385,7 +385,8 @@ src/modules/game/
                 #   levelSolids (the level as cuboids, LevelSolid: the level or the edge)
     fragments.ts # rigid bodies for the pieces of what was cut: stepFragments (in parts while a
                 #   piece is fast; the step's knocks, Knock), bodiesAfterCut, addFragments
-                #   (crumbs burn, lasting ones count against the limit and the triangles held);
+                #   (crumbs burn, lasting ones count against the limit and the triangles held,
+                #   PIECE_BUDGET: the triangles and the cuts a step the rules allow);
                 #   a piece's thrust;
                 #   heftOf and shoveFragments (a blast pushes them, by their weight); how
                 #   easily one turns, from its mesh (Inertia, invInertiaOf)
@@ -450,8 +451,7 @@ src/modules/game/
                 #   another kind's from boxes), for tests of the step and of the cuttables (no
                 #   meshes, no WebGL), which records what it was asked (calls, added)
     budgets.ts  # BUDGETS: what the game's files may cost; overBudget() names what goes over;
-                #   PIECE_BUDGET: what the pieces of cuts may cost a frame (triangles held, cuts
-                #   a step, draw calls)
+                #   PIECE_DRAW_CALLS: the draw calls 40 pieces of cuts may take a frame
     videoMemory.ts # what a file costs on the graphics card, worked out from what was read
                 #   of it: mapBytes (a map with its mipmaps), meshBytes, modelVideoBytes;
                 #   pictureBytes and drawnIntoBytes (a picture's and a target's, for the count
