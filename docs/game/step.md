@@ -128,7 +128,7 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     the bolts (one call a type). Summed in a call and taken off once, so someone hit twice at
     once goes down once.
   - **What it causes outside itself is a list of events** (`GameEvent`, in the order they
-    happened): `sound` (a named sound, already heard from where she stood), `file` (an enemy's
+    happened): `sound` (a named sound, as she hears it from where she stood), `file` (an enemy's
     own sound), `loop` (the laser's hum and its sizzle, each every step, `null` to stop),
     `playerFired` (a muzzle flash, and the weapon's `recoil` to draw, or `null`) and
     `enemyFired` (muzzle flashes), `enemiesDown` (the score), `cutDown` (the
@@ -161,8 +161,18 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
       read by every part and changed by none (the setup, the input, `dt`, whether she was up
       as the step began, the kept tables, the physics engine's port), and in it a `StepLog`,
       the one thing every part writes to: the step's events and the noises the next step's
-      enemies hear, each added as it happens (`heard`, `sounded`), so they come out in the
+      enemies hear, each added as it happens (`sounded`, `knocked`), so they come out in the
       order the parts ran. No part returns a list of events to be joined.
+    - **The parts hear nothing.** What they add is a `MatchEvent` (`lib/step/matchEvents.ts`):
+      a sound with where it was made, whose own it is (her seat, for her jump, her shot, her
+      reload, made where she stood as the step began; `null` for the world's) and its loudness
+      (a knock's share, 1 for the rest); her own events with her seat. `hearMatch`
+      (`lib/step/hearing.ts`) hears them after the step, for one listener: her own sounds at her
+      ears, the rest from where they were made, then at their loudness, none out of earshot;
+      her own events without their seat, and another seat's not at all. `stepGame` hears them
+      for seat 0, from where she stood as the step began, with the camera's yaw once the keys
+      have turned it, so it returns the events it always has. Two players hear one blast
+      differently, so a match's step can't hear for them.
     - **What the step works on has a file each**, in `lib/step/`: the game
       (`lib/step/state.ts`: `GameState`, `createGameState`, `retuneGame`, `resquadGame`,
       `respawnEnemies`), what it is played on (`lib/step/setup.ts`: `GameSetup`, `gameSetup`,

@@ -48,13 +48,13 @@ import {
   stepShooting,
   type Trigger,
 } from '@/modules/game/lib/shooting';
-import type { GameEvent } from '@/modules/game/lib/step/events';
 import { aimShot, coneNow, rocketShot, sightedShot } from '@/modules/game/lib/step/parts/aim';
 import { stepHerPlanting } from '@/modules/game/lib/step/parts/planted';
 import {
   type FiredBackblast,
   type GunHit,
   sounded,
+  type StepLog,
   type StepScene,
 } from '@/modules/game/lib/step/parts/scene';
 import { stepHerThrow } from '@/modules/game/lib/step/parts/throw';
@@ -130,8 +130,8 @@ export interface StepArmingParams extends Pick<
   StepScene,
   'setup' | 'input' | 'alive' | 'armoury' | 'dt'
 > {
-  /** The step's events so far: a pick is one. */
-  events: GameEvent[];
+  /** What the step has caused so far: a pick is one of hers. */
+  log: StepLog;
 }
 
 /**
@@ -141,7 +141,7 @@ export interface StepArmingParams extends Pick<
  */
 export function stepArming(
   arming: Arming,
-  { setup, input, alive, armoury, dt, events }: StepArmingParams,
+  { setup, input, alive, armoury, dt, log }: StepArmingParams,
 ): Arming {
   let { armed, previousArmed, switching, weapons, salvo } = arming;
   const { pick: pressed = null, swap = false } = input;
@@ -167,7 +167,7 @@ export function stepArming(
     salvo = NO_SALVO;
     previousArmed = armed;
     ({ armed, switching } = picked);
-    events.push({ kind: 'armed', key: armed });
+    log.events.push({ kind: 'armed', key: armed, seat: log.seat });
   }
   // The switch counts this step's time, so one that takes none is over in the step it was picked.
   ({ armed, switching } = stepSwitch(
@@ -673,7 +673,7 @@ export function stepHerWeapon(
       null,
     );
     log.noises.push({ kind: 'gunfire', at: player.position });
-    log.events.push({ kind: 'playerFired', recoil: tuned.recoil });
+    log.events.push({ kind: 'playerFired', recoil: tuned.recoil, seat: log.seat });
   }
   // A throw is no shot: its pin is heard as she takes aim, and it as it leaves; nothing flashes,
   // and no enemy hears it.
@@ -718,7 +718,7 @@ export function stepHerWeapon(
     }
   }
   if (launched) {
-    log.events.push({ kind: 'reloading', seconds: intervalOf(firing) });
+    log.events.push({ kind: 'reloading', seconds: intervalOf(firing), seat: log.seat });
   }
 
   return {

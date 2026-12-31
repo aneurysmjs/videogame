@@ -118,7 +118,7 @@ export function stepSurvival(survival: Survival, { scene, enemies }: StepSurviva
     weapons = refill(weapons);
     // Drawn where they are now, not swept there from where the step began.
     before = { ...before, player: player.position, drones };
-    log.events.push({ kind: 'respawned' });
+    log.events.push({ kind: 'respawned', seat: log.seat });
   }
 
   return { vitals, bolts, player, heading, drones, weapons, armed, switching, charging, before };

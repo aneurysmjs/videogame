@@ -111,7 +111,11 @@ src/modules/game/
                 #   the rules take it: droneKindsOf, in droneKinds.ts),
                 #   input.ts (GameInput, what she asks of a step, and AimRay),
                 #   events.ts (GameEvent: what a step causes outside itself, an interface a
-                #   kind),
+                #   kind, as she hears it),
+                #   matchEvents.ts (MatchEvent: the same, as a match's step makes it, with
+                #   whose each is and where: MadeSound, MadeFile, SeatEvent, WorldEvent),
+                #   hearing.ts (hearMatch: a match's events heard for one listener, after
+                #   the step, which never imports it),
                 #   cuttables.ts (what the laser cuts in a game: ENEMY_CUTTABLE,
                 #   ROCKET_CUTTABLE, GAME_CUTTABLES, and the world they are cut in,
                 #   GameCutWorld),
@@ -136,7 +140,8 @@ src/modules/game/
                 #   parts/ (the parts of the step, each a pure function stepGame calls in
                 #   its order: scene.ts, what they share: StepScene, read by all and changed
                 #   by none, and StepLog, the step's events and noises in the order they
-                #   happened: heard, sounded; GunHit, FiredBackblast, rocketTargets,
+                #   happened, each with whose it is and where: sounded, knocked; GunHit,
+                #   FiredBackblast, rocketTargets,
                 #   moversOf; weapon.ts, stepArming, part 1: the weapon picked and the
                 #   switch to it, and stepHerWeapon, part 4: her weapons' lifecycle and the
                 #   one in her hand fired; throw.ts, stepHerThrow, the grenade she throws by hand

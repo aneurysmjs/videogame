@@ -10,22 +10,22 @@ import { beamEnd } from '@/modules/game/lib/laser';
 import { jumped, stepPlayer } from '@/modules/game/lib/physics';
 import { leftPlanted } from '@/modules/game/lib/planted';
 import { playerId } from '@/modules/game/lib/seats';
-import {
-  clankLoudness,
-  hear,
-  hearFrom,
-  type Listener,
-  paceClatter,
-  quieter,
-} from '@/modules/game/lib/sound';
+import { clankLoudness, paceClatter } from '@/modules/game/lib/sound';
 import type { GameEvent } from '@/modules/game/lib/step/events';
+import { hearMatch } from '@/modules/game/lib/step/hearing';
 import type { GameInput } from '@/modules/game/lib/step/input';
+import type { MatchEvent } from '@/modules/game/lib/step/matchEvents';
 import { stepBlasts } from '@/modules/game/lib/step/parts/blasts';
 import { stepSquad } from '@/modules/game/lib/step/parts/drones';
 import { stepFoes } from '@/modules/game/lib/step/parts/enemies';
 import { stepLaser } from '@/modules/game/lib/step/parts/laser';
 import { stepHerCharges } from '@/modules/game/lib/step/parts/planted';
-import { heard, sounded, type StepLog, type StepScene } from '@/modules/game/lib/step/parts/scene';
+import {
+  knocked,
+  sounded,
+  type StepLog,
+  type StepScene,
+} from '@/modules/game/lib/step/parts/scene';
 import { stepSurvival } from '@/modules/game/lib/step/parts/vitals';
 import { stepArming, stepHerWeapon } from '@/modules/game/lib/step/parts/weapon';
 import { crosshairPoint } from '@/modules/game/lib/step/readouts';
@@ -153,8 +153,11 @@ export function stepGame<S, P extends CutPiece>(
   const { level, content, tuning } = setup;
   const alive = isAlive(state.vitals);
   const armoury = weaponTablesOf(setup);
-  /** What this step causes outside itself, in order. */
-  const events: GameEvent[] = [];
+  /** What this step causes outside itself, in order: whose each is, and where. */
+  const events: MatchEvent[] = [];
+  // A game is a match of one: she is in seat 0, and her own sounds are made where she stood as the
+  // step began.
+  const log: StepLog = { events, noises: [], seat: 0, stood: state.player.position };
   const before: GameBefore = {
     player: state.player.position,
     enemies: state.enemies,
@@ -170,7 +173,7 @@ export function stepGame<S, P extends CutPiece>(
   // the mouse does, and she turns to what the crosshair is on (an enemy where it stood, else a
   // block or the floor), or to the circle of a salvo she charges or sends, walking or standing.
   // While down, you can still look around, but not move or turn.
-  const arming = stepArming(state, { setup, input, alive, armoury, dt, events });
+  const arming = stepArming(state, { setup, input, alive, armoury, dt, log });
   const { intent } = input;
   const pointedAt = alive
     ? arming.salvo.phase === 'idle'
@@ -185,9 +188,6 @@ export function stepGame<S, P extends CutPiece>(
       dt,
     },
   );
-  // Sounds are heard from where the player stands, left and right as the camera sees them.
-  const listener: Listener = { position: state.player.position, yaw: controlled.cameraYaw };
-  const log: StepLog = { events, noises: [], ears: { listener, sounds: content.sounds.named } };
   const scene: StepScene = {
     setup,
     input,
@@ -295,7 +295,7 @@ export function stepGame<S, P extends CutPiece>(
   const pieces = stepFragments(field.fragments, level, dt);
   const clattered = paceClatter(state.clatter, { knocks: pieces.knocks, dt });
   for (const knock of clattered.heard) {
-    heard(log, quieter(hear('clank', knock.at, log.ears), clankLoudness(knock)));
+    knocked(log, 'clank', { at: knock.at, loudness: clankLoudness(knock) });
   }
 
   // 9. The laser: its beam, on as part 4 found it, where it goes, and what it cuts through this
@@ -350,16 +350,13 @@ export function stepGame<S, P extends CutPiece>(
     dt,
   });
   for (const cue of sounds.cues) {
-    const fileHeard = hearFrom(cue.volume, cue.at, listener);
-    if (fileHeard) {
-      events.push({ kind: 'file', file: cue.file, heard: fileHeard });
-    }
+    events.push({ kind: 'file', file: cue.file, volume: cue.volume, at: cue.at });
   }
 
   // Health is reported in whole points, when they change.
   const health = Math.ceil(survived.vitals.health);
   if (health !== Math.ceil(state.vitals.health)) {
-    events.push({ kind: 'health', health });
+    events.push({ kind: 'health', health, seat: 0 });
   }
 
   return {
@@ -396,7 +393,13 @@ export function stepGame<S, P extends CutPiece>(
       enemiesDown: cut.enemiesDown,
       before: survived.before,
     },
-    events,
+    // Heard after the step, as she hears them: from where she stood as it began, left and right
+    // as the camera sees them once the keys have turned it.
+    events: hearMatch(events, {
+      seat: 0,
+      listener: { position: state.player.position, yaw: controlled.cameraYaw },
+      sounds: content.sounds.named,
+    }),
     cameraYaw: controlled.cameraYaw,
   };
 }

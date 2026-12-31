@@ -29,11 +29,11 @@ import {
 import { ROCKET, rocketBody, type Rockets } from '@/modules/game/lib/rockets';
 import { isPlayer } from '@/modules/game/lib/seats';
 import { castShrapnel } from '@/modules/game/lib/shrapnel';
-import { clankLoudness, hear, quieter } from '@/modules/game/lib/sound';
+import { clankLoudness } from '@/modules/game/lib/sound';
 import {
   type FiredBackblast,
   type GunHit,
-  heard,
+  knocked,
   moversOf,
   rocketTargets,
   sounded,
@@ -331,8 +331,8 @@ export function stepBlasts(
     port: bodies,
   });
   const { rockets, grenades, bursts } = flown;
-  for (const knocked of flown.knocks) {
-    heard(log, quieter(hear('grenadeBounce', knocked.at, log.ears), clankLoudness(knocked)));
+  for (const bounce of flown.knocks) {
+    knocked(log, 'grenadeBounce', { at: bounce.at, loudness: clankLoudness(bounce) });
   }
   // A rocket that hit someone before its fuze armed hurts them with the blow alone: no blast.
   if (flown.hits.length > 0) {
