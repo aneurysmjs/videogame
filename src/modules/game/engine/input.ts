@@ -7,6 +7,7 @@ import {
   type KeyboardState,
   keyUp,
   isRunning,
+  readDetonateKey,
   readIntent,
   readMarkKey,
   readReloadKey,
@@ -23,6 +24,8 @@ export interface KeyboardInput {
   readSwapKey(): boolean;
   /** Whether the reload key was pressed since the last step. Consumes the press. */
   readReloadKey(): boolean;
+  /** Whether F (set off her charges) was pressed since the last step. Consumes the press. */
+  readDetonateKey(): boolean;
   /** Whether the run key (Shift) is held now. Consumes nothing. */
   running(): boolean;
   /** How many times the mark key was pressed since the last step. Consumes the presses. */
@@ -87,6 +90,13 @@ export function createKeyboardInput(target: HTMLElement): KeyboardInput {
       state = result.state;
 
       return result.reload;
+    },
+
+    readDetonateKey() {
+      const result = readDetonateKey(state);
+      state = result.state;
+
+      return result.detonate;
     },
 
     running: () => isRunning(state),

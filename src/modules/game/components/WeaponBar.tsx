@@ -116,12 +116,13 @@ const Rounds: FC<RoundsProps> = ({ magazine: { rounds, of, loading } }) =>
 /**
  * Her weapons, each on its key, the one she picked marked (faintly, with how far the switch to it
  * has gone, until it is up), how far a launcher has reloaded, a magazine's rounds left (and its
- * spares, after a plus, where it has some), and how hot her laser is. It reads the reports itself, so switching, firing, reloading or heating draws this
- * alone. With one weapon there is nothing to switch to, and nothing is shown.
+ * spares, after a plus, where it has some), how many charges she has planted of her cap, and how
+ * hot her laser is. It reads the reports itself, so switching, firing, reloading or heating draws
+ * this alone. With one weapon there is nothing to switch to, and nothing is shown.
  */
 export const WeaponBar: FC<WeaponBarProps> = ({ slots, weapon, className }) => {
   const { t } = useTranslation();
-  const { armed, switching, ready, magazines, heats } = useLatest(weapon);
+  const { armed, switching, ready, magazines, heats, planted } = useLatest(weapon);
 
   if (slots.length < 2) {
     return null;
@@ -135,6 +136,7 @@ export const WeaponBar: FC<WeaponBarProps> = ({ slots, weapon, className }) => {
       {slots.map(({ key, label, reloads }) => {
         const magazine = magazines[key];
         const heat = heats[key];
+        const charges = planted[key];
         const picked = key === armed;
         const coming = picked && switching !== null;
 
@@ -171,6 +173,12 @@ export const WeaponBar: FC<WeaponBarProps> = ({ slots, weapon, className }) => {
                 <span className="ml-auto text-xs text-destructive">{t('game.hud.overheated')}</span>
               )}
             </span>
+            {/* A line of its own: beside the name and the rounds, it is too long in Russian. */}
+            {charges && (
+              <span className="text-xs tabular-nums">
+                {t('game.hud.planted', { planted: charges.count, of: charges.of })}
+              </span>
+            )}
             {coming && <SwitchBar value={switching} />}
             {reloads && <ReloadBar value={ready} />}
             {magazine && <Rounds magazine={magazine} />}

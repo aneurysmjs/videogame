@@ -6,8 +6,8 @@ import type { WeaponSlot } from '@/modules/game/lib/hud';
 interface ControlsListProps {
   /**
    * Her weapons on their keys, as the game plays them (`weaponSlots`): the keys listed are hers,
-   * Q only with two or more, and the salvo, the throw, the charged shot, the scope and the beam only on the
-   * keys of weapons she carries.
+   * Q only with two or more, and the salvo, the throw, the plant (and F, which sets it off), the
+   * charged shot, the scope and the beam only on the keys of weapons she carries.
    */
   slots: readonly WeaponSlot[];
   className?: string;
@@ -45,6 +45,7 @@ export const ControlsList: FC<ControlsListProps> = ({ slots, className }) => {
   const { t } = useTranslation();
   const salvo = slots.find((slot) => slot.salvo);
   const thrown = slots.find((slot) => slot.throws);
+  const planted = slots.find((slot) => slot.fires === 'planted');
   const beam = slots.find((slot) => slot.fires === 'beam');
   const charged = slots.find((slot) => slot.charges);
   const scoped = slots.filter((slot) => slot.scoped);
@@ -107,6 +108,21 @@ export const ControlsList: FC<ControlsListProps> = ({ slots, className }) => {
           >
             {t('game.controls.throw')}
           </Row>
+        )}
+        {planted && (
+          <>
+            <Row
+              keys={
+                <>
+                  <Key>{String(planted.key)}</Key>
+                  <Key>{t('game.controls.key_click')}</Key>
+                </>
+              }
+            >
+              {t('game.controls.plant')}
+            </Row>
+            <Row keys={<Key>F</Key>}>{t('game.controls.detonate')}</Row>
+          </>
         )}
         {charged && (
           <Row

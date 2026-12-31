@@ -17,7 +17,8 @@ Moved word for word from [CLAUDE.md](../CLAUDE.md), which keeps the rules most t
     sphere as three circles), a ring at its inner radius if it has one (orange: all of its damage
     within it), rings where its damage is down to ¾, ½ and ¼ (`radiusAtShare`),
     and the lines it saw everyone in reach along, green clear and red blocked (`sightLinesOf`
-    over `Explosion.among`). Two draw calls (`LineSegments`, colours by vertex).
+    over `Explosion.among`); and round each charge planted, the rings its blast would have
+    (`plantedSegments`), faint until it is armed. Two draw calls (`LineSegments`, colours by vertex).
   - **How it reaches the game without the game knowing it**: `Game.setOverlay(make)` takes a
     `MakeOverlay` (`engine/frame.ts`), given the scene, the setup and the world as they are when
     asked, and syncs what it makes after the game's views each frame (it is given the frame the
@@ -225,8 +226,10 @@ Moved word for word from [CLAUDE.md](../CLAUDE.md), which keeps the rules most t
     1 to 20 /s, how fast she takes it up and puts it away), Rockets (a launcher), Salvo and
     Grenades (a grenade launcher; the frag grenade its Grenades alone), Blast (a blast with a shape
     of its own, the frag grenade's: Inner radius, 0 to 10 m, and Falloff, picked, evenly or
-    slowly then fast: `FalloffPicker`), Shrapnel (Pieces, 1 to 96, Damage, Range, 1 to 30 m) and
-    Throw (Loft, 0 to 60°; whether it cooks is its file's alone), put back by the
+    slowly then fast: `FalloffPicker`), Shrapnel (Pieces, 1 to 96, Damage, Range, 1 to 30 m),
+    Throw (Loft, 0 to 60°; whether it cooks is its file's alone) and Plant (the C4: Reach, Placing
+    time, Arming time, and its blast's rows, with its Inner radius and Falloff under Blast; when it expires is
+    its file's alone, and as it fires no shots it has no Speed nor Damage), put back by the
     same resets. "Carried by" counts her launcher, grenade launcher and laser as hers (`carriersOf`),
     and names a type of drone that carries the weapon by its file's label, as it does a type of
     enemy: the Drone gun is "Carried by Sentinel." (its sliders Shot speed, Damage and, under

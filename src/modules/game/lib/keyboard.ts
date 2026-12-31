@@ -25,6 +25,8 @@ export const KEY_BINDINGS = {
   run: ['ShiftLeft', 'ShiftRight'],
   /** Reloads the weapon in her hand, if it has a magazine that is not full. */
   reload: ['KeyR'],
+  /** Sets off every armed charge she has planted, whatever she holds (`lib/planted.ts`). */
+  detonate: ['KeyF'],
   /**
    * Online only: marks a glitch the player saw, for the game server's log (the page's report). A
    * game on its own reads nothing from it.
@@ -49,6 +51,7 @@ export const KEY_BINDINGS = {
 const BOUND_CODES: ReadonlySet<string> = new Set(Object.values(KEY_BINDINGS).flat());
 const JUMP_CODES: ReadonlySet<string> = new Set(KEY_BINDINGS.jump);
 const RELOAD_CODES: ReadonlySet<string> = new Set(KEY_BINDINGS.reload);
+const DETONATE_CODES: ReadonlySet<string> = new Set(KEY_BINDINGS.detonate);
 const RUN_CODES: readonly string[] = KEY_BINDINGS.run;
 const MARK_CODES: ReadonlySet<string> = new Set(KEY_BINDINGS.mark);
 const SWAP_CODES: ReadonlySet<string> = new Set(KEY_BINDINGS.swap);
@@ -77,6 +80,8 @@ export interface KeyboardState {
   swapQueued: boolean;
   /** Whether the reload key has been pressed since a step last read it: two presses are one. */
   reloadQueued: boolean;
+  /** Whether F has been pressed since a step last read it: two presses are one. */
+  detonateQueued: boolean;
   /** The mark key's presses since a step last read them: each press is a mark. */
   marksQueued: number;
 }
@@ -96,6 +101,7 @@ export const INITIAL_KEYBOARD: KeyboardState = {
   pickQueued: null,
   swapQueued: false,
   reloadQueued: false,
+  detonateQueued: false,
   marksQueued: 0,
 };
 
@@ -126,6 +132,8 @@ export function keyDown(state: KeyboardState, press: KeyPress): KeyboardState {
     swapQueued: picked === undefined ? state.swapQueued || swapped : false,
     // A held reload key is not pressed again and again.
     reloadQueued: state.reloadQueued || (RELOAD_CODES.has(press.code) && !press.repeat),
+    // Nor is a held F: once a press.
+    detonateQueued: state.detonateQueued || (DETONATE_CODES.has(press.code) && !press.repeat),
     // Nor is a held mark key.
     marksQueued: state.marksQueued + Number(MARK_CODES.has(press.code) && !press.repeat),
   };
@@ -210,6 +218,22 @@ export function readReloadKey(state: KeyboardState): ReloadKeyRead {
   return {
     reload: state.reloadQueued,
     state: state.reloadQueued ? { ...state, reloadQueued: false } : state,
+  };
+}
+
+export interface DetonateKeyRead {
+  detonate: boolean;
+  state: KeyboardState;
+}
+
+/**
+ * Whether F was pressed since the last step, and the state after it (the press is consumed). What
+ * goes off, if anything, is the step's (`stepHerCharges`).
+ */
+export function readDetonateKey(state: KeyboardState): DetonateKeyRead {
+  return {
+    detonate: state.detonateQueued,
+    state: state.detonateQueued ? { ...state, detonateQueued: false } : state,
   };
 }
 

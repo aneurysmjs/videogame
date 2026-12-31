@@ -46,7 +46,9 @@ import {
   TEST_SWITCHING_CONTENT,
   TEST_TUNING,
   TEST_FRAG,
+  TEST_C4,
   TEST_FRAG_GRENADE,
+  TEST_PLANT,
   TEST_SHRAPNEL,
   TEST_THROW,
 } from '@/modules/game/lib/fixtures';
@@ -55,6 +57,7 @@ import { grenadeSettingsOf } from '@/modules/game/lib/grenades';
 import { onKey } from '@/modules/game/lib/inventory';
 import { at } from '@/modules/game/lib/level';
 import { defaultLoadout } from '@/modules/game/lib/loadout';
+import { plantSettingsOf } from '@/modules/game/lib/planted';
 import type { GameInput } from '@/modules/game/lib/step/input';
 import { gameSetup } from '@/modules/game/lib/step/setup';
 import { createGameState } from '@/modules/game/lib/step/state';
@@ -74,6 +77,8 @@ import {
   tunedParts,
   tunedWeapon,
   tunedWeapons,
+  readsShots,
+  weaponBlast,
   weaponCategory,
   weaponModelProblems,
   weaponOf,
@@ -100,6 +105,7 @@ const UNTUNED: WeaponTuningGroups = {
   grenades: {},
   salvos: {},
   throws: {},
+  plants: {},
   blasts: {},
   shrapnels: {},
 };
@@ -130,6 +136,7 @@ describe('weaponCategory', () => {
     expect(weaponCategory(TEST_LAUNCHER)).toBe('rockets');
     expect(weaponCategory(TEST_GRENADE_LAUNCHER)).toBe('grenades');
     expect(weaponCategory(TEST_SALVO_LAUNCHER)).toBe('grenades');
+    expect(weaponCategory(TEST_C4)).toBe('planted');
     expect(weaponCategory(TEST_HITSCAN_GUN)).toBe('hitscan');
     expect(weaponCategory(TEST_GUN)).toBe('shots');
     expect(weaponCategory(TEST_CANNON)).toBe('shots');
@@ -165,6 +172,7 @@ describe('tunedWeapon', () => {
       shrapnel: null,
       salvo: TEST_SALVO,
       throw: null,
+      plant: null,
       charge: null,
       scope: null,
     });
@@ -311,6 +319,34 @@ describe('tunedWeapon', () => {
         shrapnels: { [TEST_GRENADE_LAUNCHER.id]: TEST_SHRAPNEL },
       }),
     ).toEqual(TEST_GRENADE_LAUNCHER);
+  });
+
+  it('takes a plant as tuned, its blast’s shape too, its expiry its file’s', () => {
+    const { id } = TEST_C4;
+    const tuned: WeaponTuningGroups = {
+      ...UNTUNED,
+      plants: { [id]: { ...plantSettingsOf(TEST_PLANT), arm: 2, blastDamage: 7 } },
+      blasts: { [id]: { innerRadius: 3, falloff: 'linear' } },
+    };
+    const plant = { ...TEST_PLANT, arm: 2, blastDamage: 7, innerRadius: 3, falloff: 'linear' };
+
+    expect(tunedWeapon(TEST_C4, UNTUNED).plant).toEqual(TEST_PLANT);
+    expect(tunedWeapon(TEST_C4, tuned).plant).toEqual(plant);
+    expect(tunedDefinition(TEST_C4, tuned)).toEqual({ ...TEST_C4, plant });
+    // Its blast is the plant's: what every reader of a blast asks.
+    expect(weaponBlast(tunedWeapon(TEST_C4, tuned))).toEqual(plant);
+    expect(
+      tunedDefinition(TEST_GUN, { ...UNTUNED, plants: { [TEST_GUN.id]: TEST_PLANT } }),
+    ).toEqual(TEST_GUN);
+  });
+
+  it('has no shots to tune: nothing reads the speed and damage of a charge or a beam', () => {
+    expect([TEST_C4, TEST_LASER, TEST_GUN, TEST_LAUNCHER].map(readsShots)).toEqual([
+      false,
+      false,
+      true,
+      true,
+    ]);
   });
 
   it('takes a heat the editor tuned, or its own', () => {

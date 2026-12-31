@@ -26,7 +26,7 @@ import { findWeapon, tunedDefinition } from '@/modules/game/lib/weaponRegistry';
  * squad's, an enemy's and its sounds; a weapon's
  * every part as the game plays it, `tunedDefinition`: its shots, fire rate, hitscan, magazine,
  * heat, recoil, handling, aim and switch, a launcher's rockets, a grenade's own part, its blast's
- * shape, its shrapnel, its salvo and its throw).
+ * shape, its shrapnel, its salvo, its throw and its plant).
  */
 export function tunedContent(content: Content, tuning: Tuning): Content {
   return {

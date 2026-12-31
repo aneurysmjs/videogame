@@ -169,6 +169,11 @@ export interface WeaponContext {
    * or going away; `null` with none, or none of its own.
    */
   switching: SwitchPhase | null;
+  /**
+   * It fills by itself, in her hand or not (`recharge`): a charge she plants. Putting it away does
+   * not call that off. No, unless given.
+   */
+  recharges?: boolean;
 }
 
 /** Where `weapon` is in its lifecycle now. */
@@ -333,13 +338,27 @@ export function reload(weapon: WeaponState, context: WeaponContext): WeaponState
 }
 
 /**
+ * It begins to fill again once it is empty, in her hand or not: the cooldown of a charge she plants
+ * (`TunedWeapon.plant`), which the step starts as she has room for another. The same record while
+ * it has a round, is filling already, or has nothing left to fill from.
+ */
+export function recharge(weapon: WeaponState, magazine: MagazineTuning | null): WeaponState {
+  const now = magazine && magazineOf(weapon.magazine, magazine);
+
+  return now && now.rounds === 0 && now.loading === null && canRefill(now)
+    ? { ...weapon, magazine: { ...now, loading: 0 } }
+    : weapon;
+}
+
+/**
  * `weapon` let go of: a reload it was in called off (its rounds stay as they were), the shots
  * asked of it dropped (a press kept, the rest of a burst), so it does not fire as it comes back,
- * and a charge it was in called off, nothing fired. Its cooldown runs on.
+ * and a charge it was in called off, nothing fired. Its cooldown runs on, and so does the reload of
+ * one that `recharges`.
  */
-function letGo(weapon: WeaponState): WeaponState {
+function letGo(weapon: WeaponState, recharges = false): WeaponState {
   const { magazine, pending, charge } = weapon;
-  const reloading = magazine !== null && magazine.loading !== null;
+  const reloading = !recharges && magazine !== null && magazine.loading !== null;
 
   if (!reloading && pending === 0 && charge === null) {
     return weapon;
@@ -358,7 +377,7 @@ function letGo(weapon: WeaponState): WeaponState {
  * Refused (the same record) when it is not in her hand.
  */
 export function unequip(weapon: WeaponState, context: WeaponContext): WeaponState {
-  return weaponPhase(weapon, context) === 'unequipped' ? weapon : letGo(weapon);
+  return weaponPhase(weapon, context) === 'unequipped' ? weapon : letGo(weapon, context.recharges);
 }
 
 /** She went down: every weapon let go of (`letGo`), so none reloads, nor fires, while she is. */
@@ -415,7 +434,7 @@ export interface Updated {
 /**
  * Her weapons `dt` seconds on, once a step before any fires: every cooldown counted down, in her
  * hand or not, by one rule (`countDown`), every reload under way carried on, full once its time
- * has run (`loadMagazine`: only the weapon in her hand ever reloads), and every weapon with a heat
+ * has run (`loadMagazine`: the weapon in her hand reloads, and a charge she plants wherever it is), and every weapon with a heat
  * heated by the beam it had on through the last step, or cooled (`warm`): one that overheats
  * fires nothing from this step on, so its beam goes off in it. A beam's last step is counted in
  * the next one's `update`, so a beam of `beam` seconds is on for exactly as many steps. And every

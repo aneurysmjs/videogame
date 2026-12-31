@@ -16,7 +16,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     mouse aims with it), its `switch` (`equip`, `unequip`: how fast she takes it up and puts it
     away, see "Switching her weapons") and its `scope` (`zoom`, `time`: what she sees through it,
     only seen, see "Looking through a scope"). A grenade she throws by hand has a `throw` and may
-    have `shrapnel` (see [grenades-and-explosions.md](grenades-and-explosions.md)). A character's definition says
+    have `shrapnel`, and a charge she plants has a `plant` (see
+    [grenades-and-explosions.md](grenades-and-explosions.md)). A character's definition says
     `"weapon": "compact-gun"`, so **changing a character's weapon is one line**
     (`weapons.test.ts` shows it with the runner carrying a weapon that is not its own).
     `carriedBy(character, weapons)` (the
@@ -94,8 +95,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     weapon spec). **Its configuration** is the same for whoever holds it and however many do,
     and nothing in a game changes it: its definition with the editor's tuning over it,
     `tunedWeapon(definition, tuning)` (`lib/weaponRegistry.ts`), a `TunedWeapon` (what its shots do,
-    how it fires, its magazine, heat, recoil, handling, aim, rockets, grenades, salvo, throw and
-    shrapnel, each
+    how it fires, its magazine, heat, recoil, handling, aim, rockets, grenades, salvo, throw,
+    shrapnel and plant, each
     `null` that it lacks; the magazine is its file's with the editor's rounds and reload over
     it, so a `reserve` stays).
     It is the one place a file and the tuning are put together: the step reads it
@@ -181,7 +182,7 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     `GameSetup.laser`; since phase 1 of the loadout, on the key her `loadout` puts it on: see
     "Her loadout"): 4 takes it up as 1 to 3 take up the others (`pick`), and the left
     button fires it, its beam on while held (`firesBeam` says a weapon fires one). F and the
-    right button no longer do anything: the beam no longer stays on by itself (the old toggle,
+    right button no longer have to do with it (F sets off her C4 since 2026-12-31): the beam no longer stays on by itself (the old toggle,
     `switchLaser` and its `latched`, are gone), and it is never on with another weapon in her
     hand. It joined the lifecycle: its beam coming on is it firing (its interval waited, as a
     shot's), its phase is `firing` while the beam is on, putting it away or going down turns
@@ -209,7 +210,7 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     (`loadMagazine`), and called off it takes none. With none left, R does nothing, an empty
     magazine does not reload by itself (`canReload`, `canRefill`), and a press clicks dry; coming
     back after going down fills them. Her frag grenade alone keeps one (3), as there is nothing to
-    pick rounds up from (`TEST_RESERVE` in the tests); the HUD shows what is left beside its
+    pick rounds up from (her C4 fills by itself instead, after a cooldown: `recharge`) (`TEST_RESERVE` in the tests); the HUD shows what is left beside its
     rounds, "1/1 +3" (`MagazineHud.spare`), and nothing for a weapon without. **Heat**: a weapon
     whose file has a `heat` (`beam`: seconds of beam from cold to full; `cool`: seconds from
     full to cold) heats while its beam was on through the step before, and cools otherwise, in
@@ -261,7 +262,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     launcher instead (`tubeWeapon`): a low-poly tube from behind the shoulder to the muzzle,
     flared behind, a grip under it, a sight on its left side with a glowing lens, the left hand
     under the tube. `"form": "ball"` is a grenade held in both hands (`ballWeapon`: a body, a band
-    in its accent, a fuse head and a lever), and nothing is drawn while it is `gone` from them.
+    in its accent, a fuse head and a lever), and `"form": "slab"` a charge held in both
+    (`slabWeapon`: a slab with a lamp, the C4); nothing is drawn while either is `gone` from them.
     **It is drawn as one mesh** (`WeaponView.drawn`, `Armament.drawn`): its
     body's parts in one slot, its glow's in another, two draw calls where a mesh a part was
     eight. The laser still cuts the parts one at a time, hidden (`WeaponView.meshes`): merged,
@@ -678,7 +680,7 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     phase 1 of the loadout it held `HER_SLOTS`, `slotsOf` and `herWeapons` (see "Her loadout").
     `WeaponDefinition` stays in `lib/content.ts` with the other definitions.
   - **What a weapon fires is worked out, never written** (`weaponCategory`): `beam` (it fires
-    `continuous`), `rockets` (a `launcher`), `grenades` (a `grenade`, thrown by hand too), `hitscan` (a `hitscan`),
+    `continuous`), `rockets` (a `launcher`), `grenades` (a `grenade`, thrown by hand too), `planted` (a `plant`), `hitscan` (a `hitscan`),
     else `shots`. A file cannot say one thing and have the parts of another. The step reads it
     (what part 4 fires), so do the HUD (a key shows a launcher's reload) and the editor (a hitscan's
     shots have no speed). The checks read the parts themselves, so a file with two is refused for
@@ -844,7 +846,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   - **Her file says who she is and what she may carry**: `"id": "player"` (a name, as a weapon's
     id is: what a pick is kept under and checked against; her file is named for it,
     `content/characters/player.json`, as a weapon's is) and
-    `"carries": { "weapons": 2 }` (`CarryCaps`: 1 to 4, her keys, says the schema). Characters
+    `"carries": { "weapons": 2 }` (`CarryCaps`: 1 to 4, her keys, says the schema; since then her
+    `drones` too, and `charges`, how many she may have planted at once, which no pick reads). Characters
     were one then; since phase 2 of the character system they are a list (`Content.characters`,
     see Content), which `findCharacter`, `characterOf` (it throws, naming those there are) and
     `defaultCharacter` (the first by order) search.

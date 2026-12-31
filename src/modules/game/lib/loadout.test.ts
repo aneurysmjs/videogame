@@ -87,7 +87,7 @@ describe('loadoutRulesOf', () => {
       distinct: true,
       ordered: true,
     });
-    expect(loadoutRulesOf({ carries: { weapons: 3, drones: 2 } }).weapons.max).toBe(3);
+    expect(loadoutRulesOf({ carries: { weapons: 3, drones: 2, charges: 0 } }).weapons.max).toBe(3);
   });
 
   it('lets her fly as many drones as her slots, no fewer, a type in any of them, in no order', () => {
@@ -98,16 +98,18 @@ describe('loadoutRulesOf', () => {
       distinct: false,
       ordered: false,
     });
-    expect(loadoutRulesOf({ carries: { weapons: 2, drones: 2 } }).drones).toEqual({
+    expect(loadoutRulesOf({ carries: { weapons: 2, drones: 2, charges: 0 } }).drones).toEqual({
       min: 2,
       max: 2,
       distinct: false,
       ordered: false,
     });
-    expect(loadoutRulesOf({ carries: { weapons: 2, drones: 0 } }).drones).toMatchObject({
-      min: 0,
-      max: 0,
-    });
+    expect(loadoutRulesOf({ carries: { weapons: 2, drones: 0, charges: 0 } }).drones).toMatchObject(
+      {
+        min: 0,
+        max: 0,
+      },
+    );
   });
 });
 

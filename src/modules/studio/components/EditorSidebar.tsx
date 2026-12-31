@@ -802,6 +802,7 @@ const PARTS: readonly WeaponPartRow[] = [
   { group: 'blasts', title: 'editor.weapons.blast' },
   { group: 'shrapnels', title: 'editor.weapons.shrapnel' },
   { group: 'throws', title: 'editor.weapons.throw' },
+  { group: 'plants', title: 'editor.weapons.plant' },
 ];
 
 interface WeaponPartProps {

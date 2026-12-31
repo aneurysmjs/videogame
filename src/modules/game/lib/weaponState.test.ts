@@ -13,6 +13,7 @@ import {
   READY_WEAPONS,
   recoil,
   refill,
+  recharge,
   reload,
   setWeapon,
   unequip,
@@ -840,5 +841,29 @@ describe('a record', () => {
 
     expect(fired.b).toBe(shared);
     expect(two.a).toEqual(READY_WEAPON);
+  });
+});
+
+describe('recharge', () => {
+  const tuning = { rounds: 1, reload: 5 };
+  const empty = weapon({ magazine: { rounds: 0, loading: null } });
+
+  it('begins to fill an empty weapon, and leaves every other as it was', () => {
+    const filling = recharge(empty, tuning);
+
+    expect(filling.magazine).toEqual({ rounds: 0, loading: 0 });
+    expect(recharge(filling, tuning)).toBe(filling);
+    expect(recharge(READY_WEAPON, tuning)).toBe(READY_WEAPON);
+    expect(recharge(empty, null)).toBe(empty);
+    const dry = weapon({ magazine: { rounds: 0, loading: null, spare: 0 } });
+    expect(recharge(dry, { ...tuning, reserve: 2 })).toBe(dry);
+  });
+
+  it('is not called off as the weapon is put away, where a reload is', () => {
+    const filling = weapon({ magazine: { rounds: 0, loading: 2 } });
+    const context = inHand({ magazine: tuning });
+
+    expect(unequip(filling, { ...context, recharges: true })).toBe(filling);
+    expect(unequip(filling, context).magazine).toEqual({ rounds: 0, loading: null });
   });
 });

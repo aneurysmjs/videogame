@@ -72,6 +72,7 @@ export function createBenchControls({ plan, seat }: BenchControlsParams): MakeCo
         readWeaponKey: () => ask().turn.decision.pick,
         readSwapKey: () => false,
         readReloadKey: () => false,
+        readDetonateKey: () => false,
         running: () => ask().turn.decision.run,
         readMarkKey: () => 0,
         dispose: () => undefined,

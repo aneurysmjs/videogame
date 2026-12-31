@@ -16,7 +16,7 @@ import {
   type TuningGroup,
   type Unit,
 } from '@/modules/game/lib/tuning';
-import { firesBeam } from '@/modules/game/lib/weaponRegistry';
+import { readsShots } from '@/modules/game/lib/weaponRegistry';
 
 /** The shipped types of enemy: the tests read their ids rather than repeat them. */
 const [FIRST, SECOND] = CONTENT.enemies;
@@ -42,8 +42,8 @@ const TYPES = CONTENT.enemies.map(({ id }) => id);
 /** Every weapon the content has. */
 const WEAPONS = CONTENT.weapons.map(({ id }) => id);
 
-/** The weapons that fire shots: all but those firing a beam, whose damage is the cut. */
-const SHOOTING = CONTENT.weapons.filter((weapon) => !firesBeam(weapon)).map(({ id }) => id);
+/** The weapons that fire shots: not those firing a beam, whose damage is the cut, nor planted. */
+const SHOOTING = CONTENT.weapons.filter(readsShots).map(({ id }) => id);
 
 describe('tuningSchema', () => {
   it('accepts the defaults', () => {
@@ -104,7 +104,7 @@ describe('tuningSchema', () => {
         DEFAULT_TUNING.fires[weapon],
       ]),
       // And every weapon with a part (rockets, a magazine, a recoil, a handling, an aim, a switch,
-      // grenades, a salvo, a scope) has all of it.
+      // grenades, a salvo, a scope, a plant) has all of it.
       ...(
         [
           'launchers',
@@ -116,6 +116,7 @@ describe('tuningSchema', () => {
           'grenades',
           'salvos',
           'scopes',
+          'plants',
         ] as const
       ).flatMap((group) =>
         Object.entries(DEFAULT_TUNING[group]).map(
@@ -291,6 +292,12 @@ describe('parseSavedTuning', () => {
       ),
       throws: Object.fromEntries(
         Object.keys(DEFAULT_TUNING.throws).map((id) => [id, { loft: 25 }]),
+      ),
+      plants: Object.fromEntries(
+        Object.entries(DEFAULT_TUNING.plants).map(([id, plant]) => [
+          id,
+          { ...plant, reach: 4, arm: 2 },
+        ]),
       ),
       salvos: Object.fromEntries(
         Object.entries(DEFAULT_TUNING.salvos).map(([id, salvo]) => [

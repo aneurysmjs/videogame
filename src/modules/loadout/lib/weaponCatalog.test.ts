@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { Content } from '@/modules/game/lib/content';
 import {
+  TEST_C4,
   TEST_CANNON,
   TEST_CONTENT,
   TEST_GRENADE_LAUNCHER,
   TEST_GUN,
   TEST_LASER,
   TEST_LAUNCHER,
+  TEST_SAPPER,
+  TEST_SAPPER_CONTENT,
   TEST_TUNING,
   TEST_FRAG_GRENADE,
 } from '@/modules/game/lib/fixtures';
@@ -58,8 +61,24 @@ describe('her weapons as a catalog', () => {
       shots: 'rifles',
       rockets: 'launchers',
       grenades: 'launchers',
+      planted: 'explosives',
       beam: 'energy',
     });
+  });
+
+  it('show what she plants among the explosives', () => {
+    const groups = groupsOf(
+      weaponCatalog({
+        content: TEST_SAPPER_CONTENT,
+        character: TEST_SAPPER,
+        tuning: TEST_TUNING,
+      }),
+    );
+
+    expect(groups.map(({ category, items }) => [category, items.map(({ id }) => id)])).toEqual([
+      ['rifles', [TEST_GUN.id]],
+      ['explosives', [TEST_C4.id]],
+    ]);
   });
 
   it('show what she throws by hand among the explosives, not the launchers', () => {

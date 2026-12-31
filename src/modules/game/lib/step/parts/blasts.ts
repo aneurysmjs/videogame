@@ -262,8 +262,11 @@ export interface StepBlastsParams {
   /** The backblasts of the rockets fired in this step: the enemies', then hers. */
   enemyBackblasts: readonly FiredBackblast[];
   herBackblast: FiredBackblast | null;
-  /** What burst in her hand in this step, never flown (a grenade cooked too long). */
-  herBurst: Burst | null;
+  /**
+   * What burst in this step without flying there: a grenade cooked too long in her hand, and the
+   * charges she set off.
+   */
+  herBursts: readonly Burst[];
 }
 
 /** `hits` as damage: each takes its weapon's off the enemy it hit, who comes looking at `from`. */
@@ -283,7 +286,8 @@ function shotDamages(damages: Damage[], hits: readonly GunHit[], from: Vec3): Da
  * 7. What the launchers fired flies in the physics engine's world (`lib/projectiles.ts`), stepped
  *    here, once a step: the rockets pushed by their motors and the air, bursting on what their
  *    noses meet once their fuzes have armed, or at their range; the grenades bursting as they are
- *    set to, and one cooked too long in her hand (`herBurst`). The knocks of those that bounce, the duds' too, are heard. Every burst is an
+ *    set to, and what never flew (`herBursts`): one cooked too long in her hand, her charges set
+ *    off. The knocks of those that bounce, the duds' too, are heard. Every burst is an
  *    explosion (`explode`): it hurts everyone it sees in it, the one who set it off too, her as
  *    the enemies, and throws them; it pushes the pieces and the grenades, the lighter the further.
  *    Every backblast of the step hurts and throws whoever is behind the tube but the one who fired
@@ -291,7 +295,7 @@ function shotDamages(damages: Damage[], hits: readonly GunHit[], from: Vec3): Da
  */
 export function stepBlasts(
   field: Battlefield,
-  { scene, gunHits, droneHits, enemyBackblasts, herBackblast, herBurst }: StepBlastsParams,
+  { scene, gunHits, droneHits, enemyBackblasts, herBackblast, herBursts }: StepBlastsParams,
 ): Battlefield {
   const { setup, dt, alive, armoury, bodies, log } = scene;
   const { level, untouchable } = setup;
@@ -342,8 +346,8 @@ export function stepBlasts(
     explosions: ageExplosions(field.explosions, dt),
     fragments: field.fragments,
   };
-  // What burst in her hand is one more, after what flew.
-  for (const burst of herBurst ? [...bursts, herBurst] : bursts) {
+  // What burst without flying comes after what flew.
+  for (const burst of herBursts.length > 0 ? [...bursts, ...herBursts] : bursts) {
     aftermath = explode(aftermath, { scene, burst, player, flying: { rockets, grenades } });
   }
   const { explosions, fragments } = aftermath;

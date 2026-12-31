@@ -19,6 +19,7 @@ import type { WeaponKey, WeaponSwitch } from '@/modules/game/lib/inventory';
 import { LASER_OFF, type LaserWeapon, type ShownBeam } from '@/modules/game/lib/laser';
 import type { Vec3 } from '@/modules/game/lib/level';
 import { createPlayerState, type PlayerState, risingOnAirJump } from '@/modules/game/lib/physics';
+import { leftPlanted, NO_PLANTED, type PlantedCharges } from '@/modules/game/lib/planted';
 import { NO_ROCKETS, type Rockets } from '@/modules/game/lib/rockets';
 import { NO_SALVO, type Salvo, type Targeting } from '@/modules/game/lib/salvo';
 import { EMPTY_FLIGHT, EMPTY_SHOTS, type Flight, type Shots } from '@/modules/game/lib/shooting';
@@ -44,6 +45,7 @@ export interface GameBefore {
   fragments: Fragments;
   rockets: Rockets;
   grenades: Grenades;
+  planted: PlantedCharges;
   targeting: Targeting | null;
 }
 
@@ -134,6 +136,11 @@ export interface GameState {
   rockets: Rockets;
   /** Everyone's grenades, as the physics engine's world left them. */
   grenades: Grenades;
+  /**
+   * The charges planted (`lib/planted.ts`), each on the level or on an enemy: placing, attached or
+   * armed. Each is made with an id and ends once.
+   */
+  planted: PlantedCharges;
   /** The blasts going off, a rocket's or a grenade's, kept a moment to be drawn. */
   explosions: Explosions;
   /** The backblasts of the rockets fired, kept a moment to be drawn. */
@@ -189,6 +196,7 @@ export function createGameState(setup: GameSetup): GameState {
     bolts: Object.fromEntries(content.enemies.map(({ id }) => [id, EMPTY_FLIGHT])),
     rockets: NO_ROCKETS,
     grenades: NO_GRENADES,
+    planted: NO_PLANTED,
     explosions: NO_EXPLOSIONS,
     backblasts: NO_BACKBLASTS,
     enemySounds: [],
@@ -210,6 +218,7 @@ export function createGameState(setup: GameSetup): GameState {
       fragments: NO_FRAGMENTS,
       rockets: NO_ROCKETS,
       grenades: NO_GRENADES,
+      planted: NO_PLANTED,
       targeting: null,
     },
   };
@@ -264,12 +273,21 @@ export function retuneGame(state: GameState, { from, to, character }: RetuneGame
 
 /**
  * Every enemy back now at the start of its patrol, as the game started them. A respawn is not a
- * step: nobody started walking, so nothing is heard of it.
+ * step: nobody started walking, so nothing is heard of it. The charges stuck to them are gone, with
+ * no burst: nobody they were put on is there any more.
  */
 export function respawnEnemies(state: GameState, world: EnemyWorld): GameState {
   const enemies = createEnemies(world);
 
-  return { ...state, enemies, enemySounds: [], before: { ...state.before, enemies } };
+  const planted = leftPlanted(state.planted, []);
+
+  return {
+    ...state,
+    enemies,
+    planted,
+    enemySounds: [],
+    before: { ...state.before, enemies, planted },
+  };
 }
 
 /**

@@ -706,6 +706,7 @@ export function createGame(
         pick: input.readWeaponKey(),
         swap: input.readSwapKey(),
         reload: input.readReloadKey(),
+        detonate: input.readDetonateKey(),
         run: input.running(),
       },
       dt: STEP,

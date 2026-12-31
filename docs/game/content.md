@@ -331,7 +331,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     - **What is a copy**: a drone's shell, eye and band (`drone-shells`, `drone-eyes`,
       `drone-bands`, 32 each: `DRONE_COPIES`), every shot in flight and every tracer's streak
       whatever its weapon (`bars`, 160: one box a metre a side, sized and coloured a copy), and
-      every impact's flash (`impacts`, 64: one ball, sized, coloured and faded a copy). One
+      every impact's flash (`impacts`, 64: one ball, sized, coloured and faded a copy), and a planted charge's slab
+      and lamp (`charges`, `charge-lamps`, 32 each: `CHARGE_COPIES`). One
       mesh serves every look, since a look is a size and a colour. A mesh a look would be as
       many draws as there are looks in flight, for nothing in return.
     - **What is not**: a drone fading between the camera and her, which is drawn by three
@@ -654,8 +655,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
 - **A new character is a new file** (`content/characters/<id>.json`, `CharacterDefinition` in
   `lib/content.ts`, `characterDefinitionSchema`): her `id` (what a loadout and the editor's
   draft name her by), `label`, `order`, model folder and clips, `tuning`, `hold` and `holds`,
-  `arsenal`, `carries` (`{ weapons, drones }`: how many weapons a pick of hers carries, 1 to her
-  keys, and how many drones fly with her, 0 to 12: her drones' slots, always all filled), her own
+  `arsenal`, `carries` (`{ weapons, drones, charges }`: how many weapons a pick of hers carries, 1 to her
+  keys, how many drones fly with her, 0 to 12: her drones' slots, always all filled, and how many
+  charges she may have planted at once), her own
   `loadout` (`{ weapons, drones }`: her weapons in key order, and her drones by their types' ids,
   one more than once, 12 at most; `readContent` refuses a type of drone there is not, naming her
   file, and `contentProblems` holds them to her slots as a pick), and `specials` (none yet: the
@@ -893,7 +895,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   speed; her weapons), a `switch` (`tuning.switches.<id>`: equip, unequip, in times a second;
   her weapons), a `scope` (`tuning.scopes.<id>`: zoom, time; the PTR41 and her assault rifle),
   a `salvo` (`tuning.salvos.<id>`: nearest, furthest, charge time, radius, count,
-  interval), a `throw` (`tuning.throws.<id>`: loft), `shrapnel` (`tuning.shrapnels.<id>`: count,
+  interval), a `throw` (`tuning.throws.<id>`: loft), a `plant`
+  (`tuning.plants.<id>`, `PLANT_SETTINGS`: reach, place, arm, and the blast's rows; `expires` is its
+  file's alone), `shrapnel` (`tuning.shrapnels.<id>`: count,
   damage, range), a blast with a shape of its own (`tuning.blasts.<id>`: its inner radius, and
   its `falloff`, a word, which is picked and has no row; only a file with both) and a `grenade`
   (`tuning.grenades.<id>`, `GRENADE_SETTINGS`: fuse,

@@ -8,6 +8,7 @@ import type { HeatTuning } from '@/modules/game/lib/heat';
 import type { SwitchTunings } from '@/modules/game/lib/inventory';
 import { keptForEach } from '@/modules/game/lib/kept';
 import type { MagazineTuning } from '@/modules/game/lib/magazine';
+import type { PlantTuning } from '@/modules/game/lib/planted';
 import { type ProjectileDefinitions, projectileDefinitions } from '@/modules/game/lib/projectiles';
 import type { GameSetup } from '@/modules/game/lib/step/setup';
 import type { WeaponTuning } from '@/modules/game/lib/weapon';
@@ -42,6 +43,8 @@ export interface WeaponTables {
   projectiles: ProjectileDefinitions;
   /** What each weapon's blast does, by its id: those that have one, whatever of theirs bursts. */
   blasts: Readonly<Record<string, BlastTuning>>;
+  /** What each weapon she plants plants, by its id. */
+  plants: Record<string, PlantTuning>;
   /** Each weapon's switch, by its id: those that have one. */
   switches: SwitchTunings;
   /** Each weapon's magazine, by its id: those that have one. */
@@ -91,6 +94,7 @@ function weaponTables(setup: GameSetup): WeaponTables {
     weapons,
     projectiles: projectilesIn(setup, weapons),
     blasts: blastsIn(weapons),
+    plants: tunedParts(weapons, 'plant'),
     switches: tunedParts(weapons, 'switch'),
     magazines: tunedParts(weapons, 'magazine'),
     heats: tunedParts(weapons, 'heat'),

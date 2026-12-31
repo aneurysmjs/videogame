@@ -8,6 +8,7 @@ import {
 } from '@/modules/game/lib/explosions';
 import { arcAhead, type Grenade } from '@/modules/game/lib/grenades';
 import type { Box, Vec3 } from '@/modules/game/lib/level';
+import { PLANT, type PlantedCharge } from '@/modules/game/lib/planted';
 import { add, cross, length, lerp, scale, sub, unit } from '@/modules/game/lib/vec3';
 
 /**
@@ -38,6 +39,8 @@ export const PHYSICS_DEBUG = {
   falloff: [0.75, 0.5, 0.25],
   /** Metres a blast's centre cross reaches each way. */
   cross: 0.3,
+  /** How strongly a planted charge's rings are drawn: once it is armed, and before. */
+  planted: { armed: 0.8, waiting: 0.3 },
 } as const;
 
 /** What a segment shows: each is drawn in its own colour (`DEBUG_INKS` in the engine). */
@@ -259,6 +262,59 @@ export function radiusAtShare(share: number, blast: BlastTuning): number | null 
   return innerRadius + (blastRadius - innerRadius) * out;
 }
 
+interface BlastRingsParams {
+  at: Vec3;
+  radius: number;
+  /** What its weapon's blast does; `null` draws only its centre and reach. */
+  blast: BlastTuning | null;
+  strength: number;
+}
+
+/**
+ * A blast's rings round `at`: its centre; its reach, a sphere drawn as three circles; its inner
+ * radius, where it has one; and its damage falling off (`PHYSICS_DEBUG.falloff`).
+ */
+function blastRings({ at, radius, blast, strength }: BlastRingsParams): DebugSegment[] {
+  const falloff = blast
+    ? PHYSICS_DEBUG.falloff.flatMap((share) => {
+        const ring = radiusAtShare(share, blast);
+
+        return ring === null ? [] : circle(at, ring, [X, Z]);
+      })
+    : [];
+
+  const inner = blast?.innerRadius ? circle(at, blast.innerRadius, [X, Z]) : [];
+
+  return [
+    ...inked(crossAt(at, PHYSICS_DEBUG.cross), 'centre', strength),
+    ...inked(
+      [circle(at, radius, [X, Z]), circle(at, radius, [X, Y]), circle(at, radius, [Z, Y])].flat(),
+      'reach',
+      strength,
+    ),
+    ...inked(inner, 'inner', strength),
+    ...inked(falloff, 'falloff', strength),
+  ];
+}
+
+export interface PlantedSegmentsParams {
+  /** The charge where the frame draws it (`plantedBetween`). */
+  charge: PlantedCharge;
+  blast: BlastTuning | null;
+}
+
+/** The rings a planted charge's blast would have from where it is: faint until it is armed. */
+export function plantedSegments({ charge, blast }: PlantedSegmentsParams): DebugSegment[] {
+  return blast
+    ? blastRings({
+        at: add(charge.position, charge.normal, PLANT.proud),
+        radius: blast.blastRadius,
+        blast,
+        strength: PHYSICS_DEBUG.planted[charge.phase === 'armed' ? 'armed' : 'waiting'],
+      })
+    : [];
+}
+
 export interface BlastSegmentsParams {
   explosion: Explosion;
   /** What its weapon's blast does; `null` draws only its centre and reach. */
@@ -276,16 +332,6 @@ export function blastSegments({ explosion, blast, blocks }: BlastSegmentsParams)
   const { at, radius, age, among } = explosion;
   const strength = Math.max(0, 1 - age / EXPLOSION.shown);
 
-  const falloff = blast
-    ? PHYSICS_DEBUG.falloff.flatMap((share) => {
-        const ring = radiusAtShare(share, blast);
-
-        return ring === null ? [] : circle(at, ring, [X, Z]);
-      })
-    : [];
-
-  const inner = blast?.innerRadius ? circle(at, blast.innerRadius, [X, Z]) : [];
-
   const sight = among
     .filter((box) => length(sub(nearestIn(box, at), at)) <= radius)
     .flatMap((box) =>
@@ -297,17 +343,7 @@ export function blastSegments({ explosion, blast, blocks }: BlastSegmentsParams)
       })),
     );
 
-  return [
-    ...inked(crossAt(at, PHYSICS_DEBUG.cross), 'centre', strength),
-    ...inked(
-      [circle(at, radius, [X, Z]), circle(at, radius, [X, Y]), circle(at, radius, [Z, Y])].flat(),
-      'reach',
-      strength,
-    ),
-    ...inked(inner, 'inner', strength),
-    ...inked(falloff, 'falloff', strength),
-    ...sight,
-  ];
+  return [...blastRings({ at, radius, blast, strength }), ...sight];
 }
 
 export interface DebugSegmentsParams {
@@ -315,6 +351,8 @@ export interface DebugSegmentsParams {
   /** The grenades where the frame draws them (`grenadesAt`). */
   grenades: readonly Grenade[];
   explosions: readonly Explosion[];
+  /** The charges planted, where the frame draws them (`plantedBetween`): none, unless given. */
+  planted?: readonly PlantedCharge[];
   /** The level's blocks: what the arcs ahead and the sight lines meet. */
   blocks: readonly Box[];
   /** What pulls a weapon's grenades down, metres a second². */
@@ -328,6 +366,7 @@ export function debugSegments({
   debug,
   grenades,
   explosions,
+  planted = [],
   blocks,
   gravityOf,
   blastOf,
@@ -376,5 +415,9 @@ export function debugSegments({
     blastSegments({ explosion, blast: blastOf(explosion.weapon), blocks }),
   );
 
-  return [...paths, ...ahead, ...arrows, ...contacts, ...blasts];
+  const charges = planted.flatMap((charge) =>
+    plantedSegments({ charge, blast: blastOf(charge.weapon) }),
+  );
+
+  return [...paths, ...ahead, ...arrows, ...contacts, ...blasts, ...charges];
 }

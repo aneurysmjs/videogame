@@ -16,6 +16,7 @@ import type { HitscanTuning } from '@/modules/game/lib/hitscan';
 import { type Carried, type SwitchTuning, WEAPON_KEYS } from '@/modules/game/lib/inventory';
 import type { MagazineTuning } from '@/modules/game/lib/magazine';
 import type { AimTuning } from '@/modules/game/lib/mouse';
+import type { PlantTuning } from '@/modules/game/lib/planted';
 import type { RecoilTuning } from '@/modules/game/lib/recoil';
 import type { LauncherTuning } from '@/modules/game/lib/rockets';
 import type { SalvoTuning } from '@/modules/game/lib/salvo';
@@ -70,22 +71,35 @@ export function weaponOf(weapons: readonly WeaponDefinition[], id: string): Weap
   return weapon;
 }
 
-/**
- * Whether `weapon` fires a beam (the `continuous` mode): it fires no shots, so what its shots do
- * (`tuning`: speed, damage) is not read, and not in the editor (`Tuning.weapons` leaves it out).
- */
+/** Whether `weapon` fires a beam (the `continuous` mode): it fires no shots (`readsShots`). */
 export function firesBeam(weapon: Pick<CategoryParts, 'fire'>): boolean {
   return weapon.fire.mode === 'continuous';
 }
 
+/**
+ * Whether what `weapon`'s shots do (`tuning`: speed, damage) is read at all: not of one that fires a
+ * beam, nor of one she plants. The editor has no row for it then (`Tuning.weapons` leaves it out).
+ */
+export function readsShots(weapon: Pick<CategoryParts, 'fire' | 'plant'>): boolean {
+  return !firesBeam(weapon) && !weapon.plant;
+}
+
 /** What a weapon fires, and so which of the engines fires it. */
-export const WEAPON_CATEGORIES = ['beam', 'rockets', 'grenades', 'hitscan', 'shots'] as const;
+export const WEAPON_CATEGORIES = [
+  'beam',
+  'rockets',
+  'grenades',
+  'planted',
+  'hitscan',
+  'shots',
+] as const;
 
 /**
  * - `beam`: its beam, on while the trigger is held (`lib/laser.ts`): it fires `continuous`.
  * - `rockets`: rockets that fly straight and burst (`lib/rockets.ts`): it has a `launcher`.
  * - `grenades`: grenades the physics engine moves (`lib/grenades.ts`): it has a `grenade` (and a
  *   `salvo`, if it charges one, or a `throw`, if she throws it by hand).
+ * - `planted`: charges she plants by hand and sets off (`lib/planted.ts`): it has a `plant`.
  * - `hitscan`: shots that hit at once (`lib/hitscan.ts`): it has a `hitscan`.
  * - `shots`: shots that fly (`lib/shooting.ts`, the enemies' bolts): it has none of those.
  */
@@ -99,6 +113,7 @@ export interface CategoryParts {
   fire: Pick<FireTuning, 'mode'>;
   launcher?: LauncherTuning | null;
   grenade?: GrenadeTuning | null;
+  plant?: PlantTuning | null;
   salvo?: SalvoTuning | null;
   hitscan?: HitscanTuning | null;
 }
@@ -106,8 +121,8 @@ export interface CategoryParts {
 /**
  * What `weapon` fires (`WeaponCategory`), from what its file has: never stored beside it, so the
  * two cannot disagree. A file whose parts say two things (a launcher and a grenade, a beam with a
- * hitscan…) is refused by `weaponProblems`; for one, the first of beam, rockets, grenades and
- * hitscan it has is what it is taken for.
+ * hitscan…) is refused by `weaponProblems`; for one, the first of beam, rockets, grenades,
+ * plant and hitscan it has is what it is taken for.
  */
 export function weaponCategory(weapon: CategoryParts): WeaponCategory {
   if (firesBeam(weapon)) {
@@ -118,6 +133,9 @@ export function weaponCategory(weapon: CategoryParts): WeaponCategory {
   }
   if (weapon.grenade) {
     return 'grenades';
+  }
+  if (weapon.plant) {
+    return 'planted';
   }
 
   return weapon.hitscan ? 'hitscan' : 'shots';
@@ -146,6 +164,7 @@ export type WeaponTuningGroups = Pick<
   | 'shrapnels'
   | 'salvos'
   | 'throws'
+  | 'plants'
   | 'charges'
   | 'scopes'
 >;
@@ -193,6 +212,11 @@ export interface TunedWeapon {
    */
   throw: ThrowTuning | null;
   /**
+   * The charge she plants (its file's expiry, at the tuning's reach, times and blast:
+   * `Tuning.plants`); `null`: she plants none of it.
+   */
+  plant: PlantTuning | null;
+  /**
    * The charge it fires on (its file's laser, at the tuning's duration: `Tuning.charges`); `null`:
    * it fires as the trigger says.
    */
@@ -236,6 +260,10 @@ export function tunedWeapon(definition: WeaponDefinition, tuning: WeaponTuningGr
     salvo: definition.salvo ? (tuning.salvos[id] ?? definition.salvo) : null,
     // The editor changes a throw's loft: whether it cooks stays as the file has it.
     throw: definition.throw ? { ...definition.throw, ...tuning.throws[id] } : null,
+    // The editor changes a plant's reach, times and blast: when it expires stays as the file has it.
+    plant: definition.plant
+      ? { ...definition.plant, ...tuning.plants[id], ...tuning.blasts[id] }
+      : null,
     // The editor changes how long a charge takes: its laser stays as the file has it.
     charge: definition.charge ? { ...definition.charge, ...tuning.charges[id] } : null,
     scope: definition.scope ? (tuning.scopes[id] ?? definition.scope) : null,
@@ -243,14 +271,16 @@ export function tunedWeapon(definition: WeaponDefinition, tuning: WeaponTuningGr
 }
 
 /**
- * What the blast of `weapon` does: its rockets' or its grenades'. `null`: nothing of it bursts. A
- * new part that bursts is added here, and every reader of a blast has it (`WeaponTables.blasts`).
+ * What the blast of `weapon` does: its rockets', its grenades' or its planted charges'. `null`:
+ * nothing of it bursts. A new part that bursts is added here, and every reader of a blast has it
+ * (`WeaponTables.blasts`).
  */
 export function weaponBlast({
   launcher,
   grenade,
-}: Pick<TunedWeapon, 'launcher' | 'grenade'>): BlastTuning | null {
-  return launcher ?? grenade;
+  plant,
+}: Pick<TunedWeapon, 'launcher' | 'grenade' | 'plant'>): BlastTuning | null {
+  return launcher ?? grenade ?? plant;
 }
 
 /** Every weapon as tuned now, by its id, in the order of the definitions it was made from. */
@@ -435,18 +465,19 @@ export function carriersOf(
 /**
  * What is wrong with how a weapon fires: what is charged is a salvo or a charge of its own, or a
  * grenade held to be thrown, so a weapon fires on a charge exactly when it has one of them, never
- * two; only a grenade is thrown; shrapnel comes out of a blast; a burst says how many shots
- * a press asks for, and only a burst does; a beam (`continuous`) fires no rockets, grenades or
- * salvo, and has no magazine to empty; only a beam heats; and only shots hit at once, handle
- * (recoil and spread) and are charged, not rockets, grenades nor a beam.
+ * two; only a grenade is thrown; a charge she plants is all its weapon has, a press each
+ * (`single`), and is armed before it expires; shrapnel comes out of a blast; a burst says how many
+ * shots a press asks for, and only a burst does; a beam (`continuous`) fires no rockets, grenades
+ * or salvo, and has no magazine to empty; only a beam heats; and only shots hit at once, handle
+ * (recoil and spread) and are charged, not rockets, grenades, planted charges nor a beam.
  */
 function fireProblems(weapon: WeaponDefinition): string[] {
   const { id, fire, salvo, launcher, grenade, magazine, heat, hitscan, handling, charge } = weapon;
-  const { throw: thrown, shrapnel } = weapon;
+  const { throw: thrown, shrapnel, plant } = weapon;
   const beam = firesBeam(weapon);
   const problems: string[] = [];
   /** Whether it has what fires something other than shots (a salvo too, refused without grenades). */
-  const firesNoShots = Boolean(launcher || grenade || salvo) || beam;
+  const firesNoShots = Boolean(launcher || grenade || salvo || plant) || beam;
   /** What makes it fire something other than shots, as a message says it. */
   const notShots = launcher
     ? 'a launcher'
@@ -454,7 +485,9 @@ function fireProblems(weapon: WeaponDefinition): string[] {
       ? 'a grenade'
       : salvo
         ? 'a salvo'
-        : 'fires a beam ("continuous")';
+        : plant
+          ? 'a plant'
+          : 'fires a beam ("continuous")';
 
   if (fire.mode === 'charge' && !salvo && !charge && !thrown) {
     problems.push(
@@ -489,9 +522,24 @@ function fireProblems(weapon: WeaponDefinition): string[] {
       `The weapon ${id} has both a throw and a ${salvo ? 'salvo' : 'charge'}: what its trigger holds is one or the other.`,
     );
   }
-  if (shrapnel && !launcher && !grenade) {
+  if (plant && fire.mode !== 'single') {
     problems.push(
-      `The weapon ${id} has shrapnel and no blast: shrapnel comes out of a burst, a rocket's or a grenade's.`,
+      `The weapon ${id} has a plant and fires "${fire.mode}": a press plants one charge, so its fire's mode is "single".`,
+    );
+  }
+  if (plant && (launcher || grenade || salvo)) {
+    problems.push(
+      `The weapon ${id} has both a plant and a ${launcher ? 'launcher' : grenade ? 'grenade' : 'salvo'}: she plants what it is, or fires it.`,
+    );
+  }
+  if (plant && plant.expires !== null && plant.expires <= plant.place + plant.arm) {
+    problems.push(
+      `The weapon ${id} has a charge that expires after ${plant.expires} s and is armed after ${plant.place + plant.arm} s: it would never go off.`,
+    );
+  }
+  if (shrapnel && !launcher && !grenade && !plant) {
+    problems.push(
+      `The weapon ${id} has shrapnel and no blast: shrapnel comes out of a burst, a rocket's, a grenade's or a planted charge's.`,
     );
   }
   if (fire.mode === 'burst' && fire.burst === undefined) {
@@ -516,17 +564,17 @@ function fireProblems(weapon: WeaponDefinition): string[] {
   }
   if (hitscan && firesNoShots) {
     problems.push(
-      `The weapon ${id} has a hitscan and ${notShots}: only shots hit at once, not rockets, grenades nor a beam.`,
+      `The weapon ${id} has a hitscan and ${notShots}: only shots hit at once, not rockets, grenades, planted charges nor a beam.`,
     );
   }
   if (handling && firesNoShots) {
     problems.push(
-      `The weapon ${id} has a handling and ${notShots}: only shots spread and kick her aim, not rockets, grenades nor a beam.`,
+      `The weapon ${id} has a handling and ${notShots}: only shots spread and kick her aim, not rockets, grenades, planted charges nor a beam.`,
     );
   }
   if (charge && firesNoShots && !salvo) {
     problems.push(
-      `The weapon ${id} has a charge and ${notShots}: only shots are charged, not rockets, grenades nor a beam.`,
+      `The weapon ${id} has a charge and ${notShots}: only shots are charged, not rockets, grenades, planted charges nor a beam.`,
     );
   }
 
@@ -571,11 +619,11 @@ function salvoProblems({ id, salvo, grenade, magazine, tuning }: WeaponDefinitio
 }
 
 /**
- * What is wrong with a weapon's blast, its rockets' or its grenades': an inner radius is from its
- * centre out to its radius at most.
+ * What is wrong with a weapon's blast, its rockets', its grenades' or its planted charges': an
+ * inner radius is from its centre out to its radius at most.
  */
-function blastProblems({ id, launcher, grenade }: WeaponDefinition): string[] {
-  return [launcher, grenade].flatMap((blast) => {
+function blastProblems({ id, launcher, grenade, plant }: WeaponDefinition): string[] {
+  return [launcher, grenade, plant].flatMap((blast) => {
     if (!blast) {
       return [];
     }
@@ -598,12 +646,13 @@ function repeatedIn(values: readonly string[]): string[] {
  * What is wrong with what each character may carry: her arsenal names weapons there are, each
  * once, and a hold of her own is for a weapon of her arsenal. What she carries (her loadout) is
  * held to her rules by `loadoutProblems` (`lib/loadout.ts`, from `contentProblems`), as a pick is.
+ * One whose arsenal has a weapon she plants may have a charge planted (`carries.charges`).
  */
 function characterWeaponProblems({
   characters,
   weapons,
 }: Pick<Content, 'characters' | 'weapons'>): string[] {
-  return characters.flatMap(({ label, arsenal, holds = {} }) => [
+  return characters.flatMap(({ label, arsenal, carries, holds = {} }) => [
     ...arsenal
       .filter((each) => !findWeapon(weapons, each))
       .map((id) => `${label}'s arsenal has "${id}", which is no weapon in content/weapons/.`),
@@ -613,6 +662,12 @@ function characterWeaponProblems({
     ...Object.keys(holds)
       .filter((each) => !arsenal.includes(each))
       .map((id) => `${label} has a hold of its own for "${id}", which is not in the arsenal.`),
+    ...arsenal
+      .filter((id) => carries.charges === 0 && findWeapon(weapons, id)?.plant)
+      .map(
+        (id) =>
+          `${label}'s arsenal has "${id}", which is planted, and ${label} may have no charge planted: give "carries" at least 1 of "charges".`,
+      ),
   ]);
 }
 
@@ -633,6 +688,9 @@ function enemyWeaponProblems({ enemies, weapons }: Pick<Content, 'enemies' | 'we
     return [
       ...(weapon.grenade
         ? [`${id} carries "${named}", a grenade launcher: only a character fires grenades.`]
+        : []),
+      ...(weapon.plant
+        ? [`${id} carries "${named}", which is planted: only a character plants charges.`]
         : []),
       ...(weapon.shrapnel
         ? [`${id} carries "${named}", which throws shrapnel: only a character's weapon does.`]
@@ -659,6 +717,7 @@ const NOT_A_DRONES: Record<Exclude<WeaponCategory, 'shots'>, string> = {
   beam: 'which fires a beam',
   rockets: 'a launcher',
   grenades: 'a grenade launcher',
+  planted: 'which is planted',
   hitscan: 'which hits at once (a hitscan)',
 };
 

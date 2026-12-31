@@ -1,4 +1,4 @@
-# Explosions, the grenade launcher and the frag grenade
+# Explosions, the grenade launcher, the frag grenade and the C4
 
 Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules most tasks need.
 
@@ -18,8 +18,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     (`WeaponTables.blasts`, `lib/step/tables.ts`, read with `blastOf`; the physics debug view
     reads the same), not among the projectiles: what bursts need not have flown. A new part of a
     weapon's file that bursts is added to `weaponBlast` (`lib/weaponRegistry.ts`), and the table
-    has it. What burst without flying is given to `stepBlasts` (`herBurst`: a grenade cooked too
-    long in her hand) and goes through the same door, after what flew. Each `Burst` has the `id`
+    has it. What burst without flying is given to `stepBlasts` (`herBursts`: the charges
+    she set off, then a grenade cooked too long in her hand) and goes through the same door, after
+    what flew. Each `Burst` has the `id`
     of what burst, which its shrapnel is turned by.
   - **Damage falls off from the centre** (`blastShare`): all of `blastDamage` there, down to
     `edgeDamage` of it at `blastRadius`, measured to the nearest point of someone's box, and
@@ -397,3 +398,88 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     followed her as she strafed and turned; let go, it passed 3.4 cm from where the arc ended (on a
     block's side), bounced twice and burst 149 steps later (its fuse is 150, the throw's own step
     counted), its streaks out every way; the slot read 1/1 +3, then 0/1 +3 filling, then 1/1 +2.
+
+- **The C4: planted by hand, set off with F** (`lib/planted.ts`, `lib/step/parts/planted.ts`,
+  `engine/planted.ts`, `content/weapons/c4.json`; milestone 3 of the explosive system,
+  2026-12-31): a weapon with a `plant` (a `PlantTuning`: a blast, with `reach`, `place`, `arm` and
+  `expires`, seconds or `null`). It has no grenade, so nothing of it flies and Rapier is never
+  asked about it: planting is `castRay` on boxes.
+  - **Hold to see the spot, let go to plant** (`stepPlanting`, pure), as the frag grenade is held
+    and thrown: the seconds held are her weapon's record's (`WeaponState.charge`), it begins on a
+    press only, let go of (`Trigger.released`) it is planted in that step and spends a round, and
+    the button taken away calls it off and spends nothing. Its fire's mode is `single`: `charge`,
+    the mode and the part, are the PTR41's.
+  - **Where** (`plantSpot`): the first block face, floor or enemy the crosshair's ray meets past
+    her, however far. She may plant there when it is within `reach` of her eyes (`PLANT.eyes`,
+    1.62 m up) and no block stands between them and a point 6 cm off its surface (`PLANT.proud`).
+    So a spot at the very edge of a face, just out of her eyes' line, may count as seen. On the
+    sky there is no spot.
+  - **Refused, with a click and nothing spent**: out of reach, out of sight or on the sky, as she
+    lets go; at her cap, in its cooldown or in a switch, at the press.
+  - **Green or red** (`Targeting.spot`; `createPlantSpotView`): a ring lying on the surface, filled
+    green where letting go would plant, red and struck through where it would not, so it is not
+    told by its colour alone. It is interface (`asInterface`), so the passes leave it as it is.
+  - **What it sticks to** (`PlantedOn`): on the level it keeps a point and its face's normal; on an
+    enemy, the enemy's id and a place and a normal in the enemy's own frame, turned with it every
+    step (`followed`).
+  - **Her cap is hers** (`carries.charges`, 1 for Alice and for Moltar): it counts what is planted,
+    apart from her rounds.
+  - **Its life** (`GameState.planted`; `plantPhase`): `placing` for its `place` seconds, `attached`
+    for its `arm`, then `armed` for good. Each is made with an id and ends once, by the projectile
+    engine's own `launchProjectile` and `endFlight`. It is gone with no burst when the enemy it is
+    on goes down or is respawned, and when it `expires`, which comes before F in one step.
+  - **She goes down, and all of hers burst** (the owner's call, 2026-12-31), armed or not
+    (`stepPlanted`'s `down`), in the step after the one that felled her: she may be felled once the
+    step's bursts are done (part 10). What they down counts for her.
+  - **It never runs out: it has a cooldown** (the owner's call, 2026-12-31). Its magazine is one
+    round with no `reserve`, and its `reload` (5 s) is the cooldown (`recharge`,
+    `lib/weaponState.ts`): it begins once her hand is empty and she has room for another under her
+    cap, so with a cap of 1 as the charge planted bursts or is gone. It runs whatever she holds,
+    putting the C4 away does not call it off (`WeaponContext.recharges`), and R does nothing.
+    `reloaded` is heard as it ends, and its slot fills meanwhile. Coming back from being down
+    gives her one at once.
+  - **F sets off every armed charge of hers in that step** (`GameInput.detonate`,
+    `KEY_BINDINGS.detonate`), whatever she holds, while she is up; one not armed yet stays. Once a
+    press, a held key's repeat ignored. Each is a `Burst` given to `stepBlasts` (`herBursts`), its
+    blast found by `weaponBlast` like any other's. A blast neither sets off nor pushes another
+    charge. With some planted and none armed, F clicks; with none planted, it does nothing.
+    The charges step before the weapon in her hand, so her cooldown begins in the step it is set
+    off.
+  - **It bursts 6 cm off its surface**, or the block it is stuck to would hide everyone from it.
+    One on an enemy that has turned it into a wall bursts at the enemy's middle, as high.
+  - **Its numbers**, and why: `reach` 3 m, an arm's length and a step (the floor out to some 2.5 m
+    ahead), so putting one on an enemy means getting close. `place` 0.5 s and `arm` 1 s: at a run
+    she is 9 m off by then, out of its blast; walking, 4.5 m, still in it. `expires` `null`: F
+    clears a badly placed one. Its blast is the strongest she carries: 150 out to 2 m, by the
+    quadratic curve to nothing at 6 m, the grenade launcher's radius. A soldier (75) in the open is
+    down within 4.8 m (the frag grenade's blast: 3.2 m), and so is she within 4.3 m. Its
+    cooldown is 5 s, longer than the rocket launcher's 3, as the wait is all that holds it back.
+  - **Drawn from its look** (`"form": "slab"`): a slab with a lamp, in both hands (empty while the
+    next is not in them) and planted, copies of two shapes of the game's (`charges`,
+    `charge-lamps`, `engine/crowd.ts`). The lamp blinks 4 times a second while placing, 8 while
+    attached, and is steady once armed. It throws no light, so it asks nothing of the light pool.
+    On an enemy it is drawn on its body, nearer its middle than the wider box the rules plant it on.
+    She has no clip for planting, and does not play the throw's.
+  - **Heard**: `plant`, `plantArmed`, `plantRefused` and `detonate` are stand-ins, sounds the game
+    already had. No enemy hears a charge planted; they hear its blast.
+  - **On the HUD** its slot shows its rounds, and on a line of its own how many are planted of her
+    cap (`herPlanted`, `lib/step/readouts.ts`).
+  - **Who carries one**: Alice and Moltar have it last in their `arsenal`, in no loadout of their
+    own. `contentProblems` refuses it to enemies and drones, to a character whose `charges` is 0,
+    beside a launcher, a grenade, a salvo or a charge, with a fire that is not `single`, and one
+    that expires before it is armed.
+  - **Tuned in the editor**: Plant (Reach, Placing time, Arming time and its blast's rows) and Blast (Inner
+    radius, Falloff). `expires` is its file's alone, and Export keeps it. The physics debug view
+    draws the rings the blast would have round each planted charge, faint until it is armed.
+  - **Online**: nothing yet. No charge can be put on a player.
+  - **Tested** (`planted.test.ts`, `step/parts/planted.test.ts`, `engine/planted.test.ts`, on
+    `TEST_SAPPER`, who may have two planted): on a wall, the floor, under a floating block and on an
+    enemy; every refusal and call-off; one on a walking, turning enemy staying where it was put;
+    F on armed ones only, on hers only, two at once, and pressed twice; its enemy down,
+    expired; every charge of hers bursting as she goes down; the cooldown, eight times over and with
+    her gun in her hands; an enemy downed by the charge on it down once; a game through JSON.
+  - **Seen in headless Chrome** (a scratch page mounting `EditableGame`): the ring red out of reach
+    and at her cap, green on the floor, a wall and an enemy; charges on all three, the last
+    following its enemy as it walked and turned; the lamp blinking slowly, quickly, then steady;
+    F bursting two at once (the cap raised to 2 for it), the enemy down once; the slot counting
+    0, 1, 2, 0.

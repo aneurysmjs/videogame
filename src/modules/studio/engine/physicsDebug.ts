@@ -4,6 +4,7 @@ import { asInterface } from '@/modules/game/engine/layers';
 import type { PhysicsWorld } from '@/modules/game/engine/physicsWorld';
 import type { Touch } from '@/modules/game/lib/bodies';
 import { PHYSICS } from '@/modules/game/lib/bodies';
+import { plantedBetween } from '@/modules/game/lib/planted';
 import { blastOf, tunedWeaponOf } from '@/modules/game/lib/step/tables';
 import {
   DEBUG_INKS,
@@ -113,7 +114,8 @@ function writeSegments(lines: Lines, segments: readonly DebugSegment[]) {
  * (`Game.setOverlay`): every collider as Rapier holds it (the level, the grenades, her and the
  * enemies as the boxes they are to it), hidden behind what is in front of them; and over
  * everything, each grenade's path flown, its arc ahead and its velocity, where bodies touched
- * and which way, and each blast's centre, reach, falloff and the lines it saw everyone along.
+ * and which way, and each blast's centre, reach, falloff and the lines it saw everyone along,
+ * and the same rings round each charge planted.
  * Two draw calls. Loaded only once switched on (`usePhysicsDebug`), never in a player's page.
  */
 export const createPhysicsDebug: MakeOverlay = ({ scene, setup, physics }) => {
@@ -183,6 +185,11 @@ export const createPhysicsDebug: MakeOverlay = ({ scene, setup, physics }) => {
           debug,
           grenades,
           explosions: state.explosions.going,
+          planted: plantedBetween({
+            now: state.planted.flying,
+            before: state.before.planted.flying,
+            alpha,
+          }),
           blocks: now.level.blocks,
           gravityOf: (weapon) =>
             PHYSICS.gravity * (tunedWeaponOf(now, weapon).grenade?.gravityScale ?? 1),

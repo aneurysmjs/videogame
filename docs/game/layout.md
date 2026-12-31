@@ -12,7 +12,7 @@ src/modules/game/
                 #   is picked), model folder, tuning defaults, hold, holds (a place of its own
                 #   by a weapon's id: the launcher's shoulder), arsenal (every weapon she may
                 #   carry), carries (a pick's caps: 2 weapons, and 2 drones, her drones'
-                #   slots), loadout (those she carries when none is picked, on keys 1 and 2 in
+                #   slots; and charges, how many she may have planted at once: 1), loadout (those she carries when none is picked, on keys 1 and 2 in
                 #   order: Alice's the assault rifle and the rocket launcher, Moltar's the
                 #   assault rifle and the grenade launcher, and the drones that fly with her:
                 #   two Sentinels each, held to her caps as any pick) and specials (none yet)
@@ -21,6 +21,7 @@ src/modules/game/
     weapons/    #   a weapon a file (compact-gun.json: her assault rifle, the soldiers' and
                 #   the runners' too; iron-reaper.json, rocket-launcher.json, grenade-launcher.json,
                 #   frag-grenade.json (thrown by hand: a `throw` and `shrapnel`),
+                #   c4.json (planted by hand: a `plant`),
                 #   laser.json, ptr41.json, drone-gun.json: what the Sentinel fires, held
                 #   by no hands), named for its id: its look (and model, if it has
                 #   one), its three points, its shots' look and what they do (a beam's look,
@@ -59,7 +60,7 @@ src/modules/game/
                 #   its weapons' part is weaponRegistry.ts's weaponProblems)
     weaponRegistry.ts # the one door to the weapons (phase 11): findWeapon / weaponOf (one by id),
                 #   weaponCategory (what one fires, from its parts: beam, rockets, grenades,
-                #   hitscan, shots; never stored), firesBeam, tunedWeapon (a weapon's
+                #   planted, hitscan, shots; never stored), firesBeam, tunedWeapon (a weapon's
                 #   configuration, TunedWeapon: its definition with the tuning over it, what the
                 #   step, rosterOf and the editor's export all read), tunedWeapons (all of them by
                 #   id, once a step) and tunedParts (one part of each that has it), weaponBlast (what
@@ -130,8 +131,8 @@ src/modules/game/
                 #   view, the crosshair and the mouse; scopeOf, the scope she may look
                 #   through, none in a switch or while down; crosshairPoint, what the
                 #   crosshair is on, for the view to keep under it; herMagazines,
-                #   reloadingInHand, thrownAway (the grenade out of her hand, the next
-                #   not in it yet), herHeats, launcherWait),
+                #   reloadingInHand, thrownAway (the grenade or the charge out of her hand,
+                #   the next not in it yet), herPlanted (how many she has planted, of her cap), herHeats, launcherWait),
                 #   parts/ (the parts of the step, each a pure function stepGame calls in
                 #   its order: scene.ts, what they share: StepScene, read by all and changed
                 #   by none, and StepLog, the step's events and noises in the order they
@@ -139,7 +140,9 @@ src/modules/game/
                 #   moversOf; weapon.ts, stepArming, part 1: the weapon picked and the
                 #   switch to it, and stepHerWeapon, part 4: her weapons' lifecycle and the
                 #   one in her hand fired; throw.ts, stepHerThrow, the grenade she throws by hand
-                #   and its arc, called by part 4; aim.ts, where her shot goes: aimShot,
+                #   and its arc, called by part 4; planted.ts, stepHerCharges, the charges
+                #   planted and F, and stepHerPlanting, the one in her hand, both in part 4;
+                #   aim.ts, where her shot goes: aimShot,
                 #   sightedShot, rocketShot, coneNow; enemies.ts, stepFoes, part 2;
                 #   drones.ts, stepSquad, part 5: her drones and what their interceptors
                 #   stop; blasts.ts, stepBlasts, parts 6 and 7: the hits, the rockets and
@@ -268,11 +271,18 @@ src/modules/game/
     salvo.ts    # a grenade launcher's salvo (SalvoTuning): stepSalvo (idle, charging, firing),
                 #   rangeAt (how far it has charged), targetAhead (the circle's middle),
                 #   impactPoints (a point in it for each grenade); Targeting, what is drawn of it
-                #   and of a throw (a radius of 0: the arc alone)
+                #   and of a throw (a radius of 0: the arc alone), or of a plant (spot: its
+                #   surface, and whether she may plant there)
     throw.ts    # a grenade thrown by hand (ThrowTuning: loft, cook): stepThrow (held, thrown,
                 #   called off, or burst in her hand), lofted, throwVelocity, throwFrom (her
                 #   hand, on her side of a wall), landingOf (the arc to its first touch),
                 #   cookedShare; THROW_SETTINGS (what the editor tunes: throwSettingsOf)
+    planted.ts  # charges planted by hand (PlantTuning): plantSpot (where one would go, and whether
+                #   she reaches and sees it), stepPlanting (held, let go of, called off),
+                #   PlantedCharge and what it is on, plantPhase (placing, attached, armed),
+                #   stepPlanted (each follows what it is on, and bursts or is gone once),
+                #   leftPlanted (an enemy down takes those on it along), plantedBy (what counts
+                #   against a cap), plantedBetween (for a frame); PLANT_SETTINGS
     shrapnel.ts # what a burst throws out besides its blast (ShrapnelTuning: count, damage,
                 #   range): sphereRays (even over a sphere, turned by a roll), castShrapnel
                 #   (each a castRay to the first thing it meets), shrapnelTracers (drawn)
@@ -727,6 +737,9 @@ src/modules/game/
                    #   instanced meshes, four draw calls however many fly
     targeting.ts   # createTargetingView: the salvo's circle, flat on the floor and on the tops of
                    #   the blocks it reaches, and the arc to it, as dots; a throw's arc alone
+    planted.ts     # createPlantedView: the charges planted, copies of a slab and a lamp that
+                   #   blinks until it is armed; createPlantSpotView: where one would go, a ring
+                   #   on the surface, green or red
     particles.ts   # createParticles: a layer of particles in one draw call (an instanced quad,
                    #   shaped in its shader), facing the camera or lying flat, added or mixed;
                    #   through the picture's tone curve when it has one, where what is added
@@ -943,7 +956,8 @@ src/modules/studio/             # the admin's tools, never in a player's page (s
                 #   camera, for the other players), benchSeats.ts (the eight players' places,
                 #   benchSeats; guestSetup, a game of her own for each of the others);
                 #   physicsDebug.ts (the physics debug view as segments: trackPaths,
-                #   markContacts, grenadesAt, blastSegments, debugSegments;
+                #   markContacts, grenadesAt, blastSegments, plantedSegments,
+                #   debugSegments;
                 #   DEBUG_INKS, COLLIDER_INKS); rendererText.ts (RENDERER_KEYS: each
                 #   renderer's name and what it is, the pickers' options); qualityText.ts
                 #   (QUALITY_KEYS: each tier's name and what it is, the same)

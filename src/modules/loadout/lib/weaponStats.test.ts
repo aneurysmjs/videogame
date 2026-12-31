@@ -3,6 +3,9 @@ import { getI18n } from '@/lib/i18n';
 import type { WeaponDefinition } from '@/modules/game/lib/content';
 import {
   TEST_ASSAULT_RIFLE,
+  TEST_C4,
+  TEST_C4_ROUNDS,
+  TEST_PLANT,
   TEST_BURST_RIFLE,
   TEST_CHARGE,
   TEST_CHARGED_RIFLE,
@@ -132,6 +135,20 @@ describe('a weapon’s numbers', () => {
     });
   });
 
+  it('are a planted charge’s blast, its reach and when it is armed, and no rate, direct hit or speed', () => {
+    const c4 = tuned(TEST_C4);
+
+    expect(weaponStats(c4)).toEqual({
+      blastDamage: TEST_PLANT.blastDamage,
+      blastRadius: TEST_PLANT.blastRadius,
+      armTime: TEST_PLANT.place + TEST_PLANT.arm,
+      range: TEST_PLANT.reach,
+      magazine: TEST_C4_ROUNDS.rounds,
+      reload: TEST_C4_ROUNDS.reload,
+    });
+    expect(sustainedDamage(c4)).toBeNull();
+  });
+
   it('give the seconds a weapon with a switch takes to come up', () => {
     const stats = weaponStats(tuned({ ...TEST_GUN, switch: TEST_SWITCH }));
 
@@ -199,6 +216,7 @@ describe('the weapons’ stat table', () => {
       TEST_CHARGED_RIFLE,
       { ...TEST_GUN, switch: TEST_SWITCH },
       TEST_FRAG_GRENADE,
+      TEST_C4,
     ].flatMap((weapon) => Object.keys(weaponStats(tuned(weapon))) as WeaponStat[]),
   );
 

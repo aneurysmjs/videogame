@@ -23,6 +23,7 @@ import { type Box, COVER, type Level } from '@/modules/game/lib/level';
 import { defaultLoadout, loadoutProblems } from '@/modules/game/lib/loadout';
 import { type MagazineTuning, magazineSettingsOf } from '@/modules/game/lib/magazine';
 import type { AimTuning } from '@/modules/game/lib/mouse';
+import { plantSettingsOf, type PlantTuning } from '@/modules/game/lib/planted';
 import type { PropFit } from '@/modules/game/lib/propFit';
 import type { RecoilTuning } from '@/modules/game/lib/recoil';
 import { type LauncherTuning, launcherSettingsOf } from '@/modules/game/lib/rockets';
@@ -41,7 +42,7 @@ import {
 } from '@/modules/game/lib/weapon';
 import {
   carriedBy,
-  firesBeam,
+  readsShots,
   tunedWeapon,
   weaponBlast,
   type WeaponTuningGroups,
@@ -162,7 +163,10 @@ export interface CharacterDefinition {
   specials: readonly string[];
 }
 
-/** How many of each kind of thing a character may carry into a game: her weapons and her drones. */
+/**
+ * How many of each kind of thing a character may carry into a game, her weapons and her drones, and
+ * how many charges she may have planted in it.
+ */
 export interface CarryCaps {
   /** Weapons at most, on her keys: 1 to as many as she has keys (`WEAPON_KEYS`). */
   weapons: number;
@@ -171,6 +175,11 @@ export interface CarryCaps {
    * every one (`loadoutRulesOf`, which alone reads it: where a rank will give more).
    */
   drones: number;
+  /**
+   * Charges she may have planted at once (`lib/planted.ts`), whichever weapons plant them, apart
+   * from those she has left: 0 for one whose arsenal has none to plant.
+   */
+  charges: number;
 }
 
 /**
@@ -314,10 +323,19 @@ export interface WeaponDefinition {
    */
   throw?: ThrowTuning;
   /**
+   * What makes it a charge she plants by hand (its reach, its times and its blast the defaults of
+   * `Tuning.plants[id]`): its fire's mode is `single`, the trigger held shows the spot it would go
+   * on, and let go of plants it there, on the level or on an enemy (`lib/planted.ts`); once armed,
+   * F sets it off. When it `expires` is its file's alone. Its `tuning` is then read by nothing: it
+   * flies nowhere and strikes nobody. Never with a `launcher`, a `grenade` or a `salvo`, and only
+   * hers. None: it is not planted.
+   */
+  plant?: PlantTuning;
+  /**
    * What its burst throws out besides its blast (the defaults of `Tuning.shrapnels[id]`): `count`
    * rays evenly every way, each taking `damage` off the first person it meets within `range`
-   * (`lib/shrapnel.ts`). Only with a blast (a `launcher`'s or a `grenade`'s), and only hers. None:
-   * its blast alone.
+   * (`lib/shrapnel.ts`). Only with a blast (a `launcher`'s, a `grenade`'s or a `plant`'s), and
+   * only hers. None: its blast alone.
    */
   shrapnel?: ShrapnelTuning;
   /**
@@ -560,9 +578,9 @@ export function defaultTuning({ enemies, characters, drones, squad, weapons }: C
     squad: squad.tuning,
     enemies: Object.fromEntries(enemies.map(({ id, tuning }) => [id, tuning])),
     enemySounds: Object.fromEntries(enemies.map(({ id, sounds }) => [id, sounds])),
-    // What a beam's shots do is nothing: it fires none.
+    // What a beam's shots do is nothing, and a planted charge's: they fire none.
     weapons: Object.fromEntries(
-      weapons.flatMap((weapon) => (firesBeam(weapon) ? [] : [[weapon.id, weapon.tuning]])),
+      weapons.flatMap((weapon) => (readsShots(weapon) ? [[weapon.id, weapon.tuning]] : [])),
     ),
     fires: Object.fromEntries(weapons.map(({ id, fire }) => [id, fireSettingsOf(fire)])),
     hitscans: Object.fromEntries(
@@ -594,6 +612,7 @@ export function defaultTuning({ enemies, characters, drones, squad, weapons }: C
         const blast = weaponBlast({
           launcher: weapon.launcher ?? null,
           grenade: weapon.grenade ?? null,
+          plant: weapon.plant ?? null,
         });
         const shape = blast && blastShapeOf(blast);
 
@@ -608,6 +627,9 @@ export function defaultTuning({ enemies, characters, drones, squad, weapons }: C
       weapons.flatMap((weapon) =>
         weapon.throw ? [[weapon.id, throwSettingsOf(weapon.throw)]] : [],
       ),
+    ),
+    plants: Object.fromEntries(
+      weapons.flatMap(({ id, plant }) => (plant ? [[id, plantSettingsOf(plant)]] : [])),
     ),
     charges: Object.fromEntries(
       weapons.flatMap(({ id, charge }) => (charge ? [[id, chargeSettingsOf(charge)]] : [])),

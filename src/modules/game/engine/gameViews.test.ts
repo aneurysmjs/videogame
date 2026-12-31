@@ -334,6 +334,8 @@ describe('createGameViews', () => {
       'rockets',
       'grenades',
       'targeting',
+      'planted',
+      'plantSpot',
       'explosions',
       'backblasts',
       'pieces',

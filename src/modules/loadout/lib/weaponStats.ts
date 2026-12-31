@@ -1,6 +1,11 @@
 import { intervalOf } from '@/modules/game/lib/fire';
 import { switchTimes } from '@/modules/game/lib/inventory';
-import { firesShots, type TunedWeapon, weaponCategory } from '@/modules/game/lib/weaponRegistry';
+import {
+  firesShots,
+  type TunedWeapon,
+  weaponBlast,
+  weaponCategory,
+} from '@/modules/game/lib/weaponRegistry';
 import type { StatFields } from '@/modules/loadout/lib/catalog';
 
 /**
@@ -12,9 +17,12 @@ import type { StatFields } from '@/modules/loadout/lib/catalog';
 export interface WeaponStats {
   /** What a shot takes off whoever it hits (hitscan and shots that fly). */
   damage: number;
-  /** What a blast takes off at its centre (rockets, grenades). */
+  /** What a blast takes off at its centre (rockets, grenades, planted charges). */
   blastDamage: number;
-  /** What a square hit adds to the blast (rockets, grenades): not one that only its fuse sets off. */
+  /**
+   * What a square hit adds to the blast (rockets, grenades): not one that only its fuse
+   * sets off, nor a planted charge.
+   */
   directHit: number;
   /** How far a blast reaches, in metres. */
   blastRadius: number;
@@ -23,9 +31,14 @@ export interface WeaponStats {
   shrapnelDamage: number;
   /** Seconds from its leaving her hand to its burst: one that only its fuse sets off. */
   fuse: number;
+  /** Seconds from planting a charge to its being armed: placed, then armed. */
+  armTime: number;
   /** Grenades a salvo sends. */
   salvo: number;
-  /** Shots a minute at most: for a weapon fired a press or a hold at a time (not a salvo, a beam). */
+  /**
+   * Shots a minute at most: for a weapon fired a press or a hold at a time (not a salvo, a beam,
+   * a planted charge).
+   */
   fireRate: number;
   /** Seconds its charge takes to fill, held, before it fires by itself (a weapon's own charge). */
   chargeTime: number;
@@ -36,7 +49,10 @@ export interface WeaponStats {
   sustainedDamage: number;
   /** How fast its shots fly, in m/s (shots that fly, not hitscan). */
   shotSpeed: number;
-  /** How far it reaches, in metres: a hitscan's range, a rocket's, a salvo's furthest. */
+  /**
+   * How far it reaches, in metres: a hitscan's range, a rocket's, a salvo's furthest,
+   * how far she plants.
+   */
   range: number;
   /** Rounds a magazine holds. */
   magazine: number;
@@ -66,6 +82,7 @@ export const WEAPON_STATS: StatFields<WeaponStats> = [
   { key: 'shrapnel', label: 'loadout.stat.shrapnel', unit: null, digits: 0 },
   { key: 'shrapnelDamage', label: 'loadout.stat.shrapnel_damage', unit: null, digits: 0 },
   { key: 'fuse', label: 'loadout.stat.fuse', unit: 'loadout.unit.s', digits: 1 },
+  { key: 'armTime', label: 'loadout.stat.arm_time', unit: 'loadout.unit.s', digits: 1 },
   { key: 'salvo', label: 'loadout.stat.salvo', unit: null, digits: 0 },
   { key: 'fireRate', label: 'loadout.stat.fire_rate', unit: 'loadout.unit.per_minute', digits: 0 },
   { key: 'chargeTime', label: 'loadout.stat.charge_time', unit: 'loadout.unit.s', digits: 1 },
@@ -123,24 +140,27 @@ function present(stats: MaybeStats): Partial<WeaponStats> {
 export function weaponStats(weapon: TunedWeapon): Partial<WeaponStats> {
   const category = weaponCategory(weapon);
   const shots = firesShots(category);
-  const blast = weapon.launcher ?? weapon.grenade;
+  const blast = weaponBlast(weapon);
+  const { plant } = weapon;
   // Only its fuse sets it off: it bounces off whoever it hits, so it never strikes square.
   const timed = weapon.grenade?.detonation === 'timed';
 
   return present({
     damage: shots ? weapon.tuning.damage : null,
     blastDamage: blast?.blastDamage,
-    directHit: blast && !timed ? weapon.tuning.damage : null,
+    directHit: blast && !timed && !plant ? weapon.tuning.damage : null,
     blastRadius: blast?.blastRadius,
     shrapnel: weapon.shrapnel?.count,
     shrapnelDamage: weapon.shrapnel?.damage,
     fuse: timed ? weapon.grenade?.fuse : null,
+    armTime: plant && plant.place + plant.arm,
     salvo: weapon.salvo?.count,
-    fireRate: SHOT_MODES.has(weapon.fire.mode) ? weapon.fire.rate : null,
+    fireRate: !plant && SHOT_MODES.has(weapon.fire.mode) ? weapon.fire.rate : null,
     chargeTime: weapon.charge?.duration,
     sustainedDamage: sustainedDamage(weapon),
     shotSpeed: category === 'shots' ? weapon.tuning.speed : null,
-    range: weapon.hitscan?.range ?? weapon.launcher?.range ?? weapon.salvo?.maxRange,
+    range:
+      weapon.hitscan?.range ?? weapon.launcher?.range ?? weapon.salvo?.maxRange ?? plant?.reach,
     magazine: weapon.magazine?.rounds,
     spare: weapon.magazine?.reserve,
     reload: weapon.magazine?.reload,

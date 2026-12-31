@@ -37,7 +37,8 @@ section listed below).
 - [docs/game/weapons.md](docs/game/weapons.md): Weapons, the projectile engine, the hitscan
   engine, the damage resolver, switching her weapons, the registry of weapons, Rocket launcher
 - [docs/game/grenades-and-explosions.md](docs/game/grenades-and-explosions.md): Explosions,
-  Grenade launcher, its salvo, the frag grenade (thrown by hand, its shrapnel)
+  Grenade launcher, its salvo, the frag grenade (thrown by hand, its shrapnel), the C4 (planted by
+  hand, set off with F)
 - [docs/game/content.md](docs/game/content.md): Content, the look of the picture (what a game
   holds on the graphics card with it), Levels, Props, Surfaces, Tuning
 
@@ -275,7 +276,7 @@ Every file of `src/modules/game/` and `src/modules/studio/`, and what it holds:
   go of it and of what three.js made for the bake. See
   [docs/game/content.md](docs/game/content.md)'s "Light that bounces".
 - **What there are many of is drawn in copies, and the copies are the game's.** A drone, a
-  shot in flight, a tracer and an impact are each a copy of one shape (`engine/copies.ts`: an
+  shot in flight, a tracer, an impact and a planted charge are each a copy of one shape (`engine/copies.ts`: an
   `InstancedMesh` of a fixed capacity, a place and a colour a copy), one draw call a shape for
   every player's. The shapes are made with the game beside the pool of lights
   (`engine/crowd.ts`) and given to every `createGameViews` of that game. A view adds what it
@@ -423,7 +424,7 @@ There is no shadcn `form` component in this style. Use the **`field`** primitive
   `TEST_BRUTE`, a third type made only of fixture data, to show a new type needs no table, and
   carrying `TEST_CANNON`, a weapon made only of fixture data; its `characters` are one, the
   test player: her `id` is `test-player`, her
-  `arsenal` is her four weapons, she `carries` 2 weapons and 4 drones, and her own `loadout` is
+  `arsenal` is her four weapons, she `carries` 2 weapons, 4 drones and 1 charge planted, and her own `loadout` is
   her first two, `TEST_GUN` on 1 and `TEST_LAUNCHER` on 2, held to her cap as the shipped one is,
   and four `TEST_DRONE`, the squad the tests played on before drones were a loadout's;
   `TEST_HER_FOUR` is a loadout of all four on keys 1 to 4 and the same four drones, for the tests
@@ -463,6 +464,11 @@ There is no shadcn `form` component in this style. Use the **`field`** primitive
   `TEST_FRAG_GRENADE`, a grenade she throws by hand (`TEST_THROW`: 20° up, not cooking;
   `TEST_FRAG`: timed, a 2 s fuse, all of its blast within 1 m of 5, then by the quadratic curve;
   `TEST_SHRAPNEL`: 40 pieces of 10 out to 10 m; `TEST_FRAG_ROUNDS`: one in hand, 3 spare),
+  `TEST_C4`, a charge she plants by hand (`TEST_PLANT`: within 3 m, placed in 0.2 s and armed 0.3 s
+  later, never expiring, 100 at its full within 1 m of 4, then by the quadratic curve;
+  `TEST_C4_ROUNDS`: one in hand, a cooldown of half a second), with `TEST_SAPPER`, a
+  character who may have two planted (it on key 1, her gun on 2, no drones), and
+  `TEST_SAPPER_CONTENT`, the content that has both,
   `TEST_CHARGED_RIFLE`, her gun fired on a charge as the PTR41 is (`TEST_CHARGE_FIRE`; its
   charge `TEST_CHARGE`: half a second, no aim area, a red laser; hitscan as `TEST_HITSCAN`; a magazine of one,
   `TEST_ONE_ROUND`, reloaded in a second; 100 damage), `TEST_SCOPED_GUN`, her gun with a scope

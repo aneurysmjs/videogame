@@ -62,8 +62,8 @@ function box(size: [number, number, number], at: [number, number, number], tilt 
 
 /**
  * Draw a weapon `length` long, from the end it is held by to its muzzle: its model (`shape`), or
- * without one its look's `form`, a rifle unless it says a tube (`tubeWeapon`) or a ball
- * (`ballWeapon`). Every part is a closed mesh of its own.
+ * without one its look's `form`, a rifle unless it says a tube (`tubeWeapon`), a ball
+ * (`ballWeapon`) or a slab (`slabWeapon`). Every part is a closed mesh of its own.
  */
 export function createWeapon(
   design: WeaponDesign,
@@ -253,6 +253,31 @@ function ballWeapon(design: WeaponDesign, length: number): WeaponView {
 }
 
 /**
+ * A charge held in both hands, low-poly: a slab lying across them at the end of the hold, a band
+ * round its middle, and a lamp on its top that glows in its accent.
+ */
+function slabWeapon(design: WeaponDesign, length: number): WeaponView {
+  const [wide, tall, deep] = [0.18 * design.bulk, 0.05 * design.bulk, 0.12 * design.bulk];
+
+  return drawnWeapon({
+    materials: drawnMaterials(design),
+    solid: [
+      box([wide, tall, deep], [0, 0, length]),
+      box([wide * 0.16, tall * 1.15, deep * 1.06], [0, 0, length]),
+    ],
+    glowing: [box([wide * 0.14, tall * 0.3, wide * 0.14], [wide * 0.3, tall * 0.62, length])],
+    hands: {
+      grip: { x: 0, y: 0, z: design.grip },
+      support: { x: 0, y: 0, z: design.support },
+      gripWidth: wide / 2,
+      gripDepth: 0.02,
+      supportWidth: wide / 2,
+      supportHeight: tall / 2,
+    },
+  });
+}
+
+/**
  * A rifle: a stock, a receiver with a sight that glows in the colour of its shots, a grip and a
  * magazine under it, a handguard and a barrel.
  */
@@ -358,6 +383,7 @@ const FORMS: Record<WeaponForm, (design: WeaponDesign, length: number) => Weapon
   rifle: rifleWeapon,
   tube: tubeWeapon,
   ball: ballWeapon,
+  slab: slabWeapon,
 };
 
 export interface CreateWeaponShapesParams {
