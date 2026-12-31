@@ -94,9 +94,12 @@ src/modules/game/
                 #   single steps (stepOnce); STEP, MAX_FRAME_TIME, TIME_SCALE; beatScale: the
                 #   beat of slow motion after a kill, on real time
     game.ts     # the step (see "The step"): stepGame(state, { input, dt, setup, ports }) →
-                #   { state, events, cameraYaw }, GamePorts and GameStep. The order of its
+                #   { state, events, cameraYaw }, GamePorts and GameStep: a game as the match
+                #   of one it is, stepped, and what it caused heard for her
+    match.ts    # a match's step: stepMatch(match, { inputs, dt, setup, ports }) → { match,
+                #   events, cameraYaws }, StepMatchParams and MatchStep. The order of its
                 #   eleven parts and nothing else: what it steps, reads and causes, and each
-                #   part's rules, are in step/
+                #   part's rules, are in step/. One seat, until several players
     step/       # what the step is made of, a file each, and its parts (parts/):
                 #   state.ts (GameState, the whole game as plain data, and createGameState;
                 #   HerShots, the shots of each gun she carries, by its id; Charging,
@@ -104,6 +107,12 @@ src/modules/game/
                 #   her; retuneGame, her health and the enemies' under new tuning;
                 #   respawnEnemies; resquadGame, her squad changed in a game going on: the
                 #   arena's switch),
+                #   matchState.ts (MatchState: each seat's own, SeatState, and what they
+                #   share, SharedState, with SeatBefore and SharedBefore; matchOfGame and
+                #   gameOfMatch, a game as the match of one it is and back),
+                #   matchSetup.ts (MatchSetup: SharedSetup and each seat's SeatSetup;
+                #   seatSetupOf, a seat's GameSetup, made once; matchSetupOf, the match a
+                #   game of a setup is, its seat playing that setup itself),
                 #   setup.ts (GameSetup, what a game is played on, the character played
                 #   included, and gameSetup; retuneSetup; squadOf, her loadout's drones in
                 #   lane order, by their types' order; resquadSetup; gunsOf, the guns she
@@ -137,7 +146,7 @@ src/modules/game/
                 #   crosshair is on, for the view to keep under it; herMagazines,
                 #   reloadingInHand, thrownAway (the grenade or the charge out of her hand,
                 #   the next not in it yet), herPlanted (how many she has planted, of her cap), herHeats, launcherWait),
-                #   parts/ (the parts of the step, each a pure function stepGame calls in
+                #   parts/ (the parts of the step, each a pure function stepMatch calls in
                 #   its order: scene.ts, what they share: StepScene, read by all and changed
                 #   by none, and StepLog, the step's events and noises in the order they
                 #   happened, each with whose it is and where: sounded, knocked; GunHit,
