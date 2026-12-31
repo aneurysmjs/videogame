@@ -60,6 +60,7 @@ import {
   TEST_RESERVE,
   TEST_ROCKET_FIRE,
   TEST_ROCKETS,
+  TEST_ROSTER,
   TEST_SALVO,
   TEST_SALVO_LAUNCHER,
   TEST_SCOPE,
@@ -2201,6 +2202,98 @@ describe('her grenade launcher, and its grenades', () => {
     expect(lying(states[blast.step + 1]).velocity.x).toBeGreaterThan(5);
     expect(across(after.position, blast.at)).toBeGreaterThan(across(before.position, blast.at) + 1);
     expect(after.fuse).toBeGreaterThan(0);
+  });
+
+  it('takes both of two blasts in one step off someone in both, one after the other, down once', () => {
+    /**
+     * Two grenades of `blastDamage`, all of it within 3 m, lying 1.5 m either side of the soldier
+     * and going off on the same fuse: the soldier after them, and what the step they went off in
+     * caused.
+     */
+    function between(blastDamage: number) {
+      const mine: WeaponDefinition = {
+        ...TEST_GRENADE_LAUNCHER,
+        id: 'test-mine',
+        grenade: {
+          ...TEST_GRENADES,
+          detonation: 'timed',
+          fuse: 0.5,
+          blastDamage,
+          innerRadius: 3,
+          falloff: 'quadratic',
+        },
+      };
+      const setup = openGame({
+        patrol: [at(0, 0), at(0, -4)],
+        mode: 'frozen',
+        content: { ...TEST_CONTENT, weapons: [...TEST_CONTENT.weapons, mine] },
+      });
+      const grenades = [-1.5, 1.5].reduce(
+        (state, x) =>
+          launchGrenade(state, {
+            from: { x, y: TEST_GRENADES.radius, z: 0 },
+            velocity: ZERO,
+            grenade: projectilesOf(setup).grenades[mine.id],
+            by: ROCKET.player,
+          }),
+        NO_GRENADES,
+      );
+      const world = worldFor(setup);
+      let state: GameState = { ...createGameState(setup), grenades };
+      let events: GameEvent[] = [];
+      while (state.grenades.flying.length > 0) {
+        ({ state, events } = playOut({
+          setup,
+          from: state,
+          input: () => IDLE,
+          steps: 1,
+          bodies: world,
+        }));
+      }
+
+      return { state, events, soldier: state.enemies[0] };
+    }
+    const { health } = TEST_ROSTER[0].tuning;
+    /** What the blasts caused, in order, by name. */
+    const caused = (events: readonly GameEvent[]) =>
+      events.flatMap((event) => {
+        if (event.kind === 'sound') {
+          return [event.cue.name];
+        }
+
+        return event.kind === 'exploded' || event.kind === 'enemiesDown' ? [event.kind] : [];
+      });
+
+    const wounded = between(health / 3);
+    expect(wounded.state.explosions.going.map(({ age }) => age)).toEqual([0, 0]);
+    expect(wounded.soldier.downFor).toBeNull();
+    expect(wounded.soldier.health).toBeCloseTo(health / 3, 9);
+    expect(caused(wounded.events)).toEqual(['explosion', 'exploded', 'explosion', 'exploded']);
+
+    // Neither would fell the soldier alone, and the two do: the second one, once.
+    const felled = between(health * 0.6);
+    expect(felled.soldier.downFor).not.toBeNull();
+    expect(caused(felled.events)).toEqual([
+      'explosion',
+      'exploded',
+      'explosion',
+      'exploded',
+      'enemyDown',
+      'enemiesDown',
+    ]);
+    expect(felled.events).toContainEqual({ kind: 'enemiesDown', total: 1 });
+
+    // Either would: the first one does, and the second finds nobody up to fell again.
+    const twice = between(health * 2);
+    expect(caused(twice.events)).toEqual([
+      'explosion',
+      'exploded',
+      'enemyDown',
+      'enemiesDown',
+      'explosion',
+      'exploded',
+    ]);
+    expect(twice.events).toContainEqual({ kind: 'enemiesDown', total: 1 });
   });
 
   it('pushes the pieces lying in it, a light one further than a heavy one', () => {

@@ -379,7 +379,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   - **One call in the step** (part 7, `stepProjectiles`): the rockets sent, then the grenades,
     the world stepped once, then what each touched read (without a world nothing moves: they
     wait), every burst of the step returned, the rockets' first, and the hits of a dud rocket
-    (see Rocket launcher). The step makes each burst an explosion, as before (`blastIn`).
+    (see Rocket launcher). The step makes each burst an explosion, as before (`explode`, its blast
+    found with `blastOf`).
   - **What ends one**: a rocket at the first thing it touches once its fuze has armed, or at
     its `range` (100 m at most in the editor), or lost under `ROCKET.lost`; a grenade as its
     `detonation` and its fuse say, or lost under `GRENADE.lost`. The map's edge (the world's

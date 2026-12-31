@@ -162,6 +162,24 @@ describe('radiusAtShare', () => {
   });
 });
 
+describe('radiusAtShare with an inner radius and a curve', () => {
+  it('is still where the blast takes that share', () => {
+    for (const falloff of ['linear', 'quadratic'] as const) {
+      const blast = { ...TEST_GRENADES, innerRadius: 2, falloff };
+
+      for (const share of PHYSICS_DEBUG.falloff) {
+        expect(blastShare(radiusAtShare(share, blast)!, blast)).toBeCloseTo(share, 9);
+      }
+    }
+  });
+
+  it('is nowhere when its inner radius goes out to its radius: it never falls', () => {
+    const blast = { ...TEST_GRENADES, innerRadius: TEST_GRENADES.blastRadius };
+
+    expect(radiusAtShare(0.5, blast)).toBeNull();
+  });
+});
+
 describe('blastSegments', () => {
   it('draws the lines the blast saw someone along: blocked by a barricade, clear over it', () => {
     const segments = blastSegments({

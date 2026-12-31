@@ -61,7 +61,8 @@ src/modules/game/
                 #   hitscan, shots; never stored), firesBeam, tunedWeapon (a weapon's
                 #   configuration, TunedWeapon: its definition with the tuning over it, what the
                 #   step, rosterOf and the editor's export all read), tunedWeapons (all of them by
-                #   id, once a step) and tunedParts (one part of each that has it), tunedDefinition
+                #   id, once a step) and tunedParts (one part of each that has it), weaponBlast (what
+                #   of a weapon bursts: its rockets' or its grenades' blast), tunedDefinition
                 #   (a weapon's file with the tuning written in: the editor's export), carriedBy (a
                 #   character's weapon as it carries it), heldAt (where she holds a weapon),
                 #   carriedOf (the weapons of a loadout, on her keys), laserOf and
@@ -117,7 +118,8 @@ src/modules/game/
                 #   step". weaponTablesOf: every weapon as tuned, what each launcher fires,
                 #   and the switches, magazines, heats and handlings of those that have one;
                 #   tunedWeaponOf, tunedWeaponsOf, projectilesOf, what each launcher fires as
-                #   tuned now; blastOf; switchesOf, her weapons' switches as tuned now;
+                #   tuned now; blasts, the blast of every weapon that has one, by its id, and blastOf,
+                #   which reads it; switchesOf, her weapons' switches as tuned now;
                 #   fighterTablesOf: each type of drone as the rules take it, and what each
                 #   type of enemy fires, an EnemyFire, its bolts' speed, lifetime and
                 #   damage; enemyFireOf),
@@ -138,7 +140,8 @@ src/modules/game/
                 #   sightedShot, rocketShot, coneNow; enemies.ts, stepFoes, part 2;
                 #   drones.ts, stepSquad, part 5: her drones and what their interceptors
                 #   stop; blasts.ts, stepBlasts, parts 6 and 7: the hits, the rockets and
-                #   grenades, their bursts, the backblasts; laser.ts, stepLaser, part 9,
+                #   grenades, their bursts (explode: everything one burst does, whatever
+                #   burst), the backblasts; laser.ts, stepLaser, part 9,
                 #   and aimLaser; vitals.ts, stepSurvival, part 10: the bolts, her drones'
                 #   repair, her health and respawn)
     inventory.ts # her weapons on their keys and the switch between them (phase 10): Carried
@@ -226,7 +229,7 @@ src/modules/game/
                 #   endFlight (each ends once: its bursts, and the ids that ended)
     projectiles.ts # the projectile engine: what each launcher fires, as tuned
                 #   (rocketDefinition, grenadeDefinition, projectileDefinitions →
-                #   ProjectileDefinitions; blastIn), and stepProjectiles (the rockets and the
+                #   ProjectileDefinitions), and stepProjectiles (the rockets and the
                 #   grenades sent into the physics engine's world, one step of it, then what
                 #   each touched read: every burst for the step, and a dud's hits)
     rockets.ts  # a launcher's rockets (LauncherTuning, LAUNCHER_SETTINGS; RocketDefinition,
@@ -244,7 +247,8 @@ src/modules/game/
     backblastLook.ts # how a backblast looks, from its id and age (backblastLook: a flash and
                 #   puffs of fire, smoke and dust along its cone; BACKBLAST_LOOK)
     explosions.ts # what a blast does, whatever burst (see Explosions): BlastTuning, Burst,
-                #   blastShare (linear falloff), exposureOf (how much of someone it sees),
+                #   BlastFalloff (linear, quadratic), blastShare (all of it within the inner
+                #   radius, then along the curve), exposureOf (how much of someone it sees),
                 #   blastWounds (hurt and thrown), blastShoves (an impulse over each thing's
                 #   mass), blastSafe; the explosions drawn (addExplosion, ageExplosions)
     damage.ts   # the damage resolver (see Weapons): Damage (to whom, how many points, what

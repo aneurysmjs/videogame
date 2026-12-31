@@ -18,6 +18,14 @@ import { length, scale, sub, unit } from '@/modules/game/lib/vec3';
  */
 
 /**
+ * How a blast's damage falls from its inner radius to its edge: `linear`, evenly; `quadratic`,
+ * slowly at first and fast near the edge, so more of it is left on the way.
+ */
+export type BlastFalloff = 'linear' | 'quadratic';
+
+export const BLAST_FALLOFFS: readonly BlastFalloff[] = ['linear', 'quadratic'];
+
+/**
  * What a blast does: how far it reaches, what it takes off those in it, and how hard it pushes
  * what moves freely and throws the people.
  */
@@ -25,11 +33,22 @@ export interface BlastTuning {
   /** Metres from the burst the blast reaches. */
   blastRadius: number;
   /**
+   * Metres from the burst within which the blast is at its full, 0 when it has none. At the
+   * blast's radius or past it, all of the blast is, out to that radius. Its weapon's file's alone:
+   * the editor has no row for it.
+   */
+  innerRadius?: number;
+  /**
+   * How it falls from there to its edge: `linear` when it has none. Its weapon's file's alone, as
+   * `innerRadius` is.
+   */
+  falloff?: BlastFalloff;
+  /**
    * Points of health the blast takes at its centre, off her (of her 100) and an enemy alike
    * (`lib/damage.ts`).
    */
   blastDamage: number;
-  /** The share of it left at the blast's edge: it falls off evenly from the centre to there. */
+  /** The share of it left at the blast's edge: it falls to that from `innerRadius`, by `falloff`. */
   edgeDamage: number;
   /**
    * The impulse it gives what moves freely at its centre, newton-seconds, falling off as its
@@ -135,17 +154,24 @@ export function ageExplosions(state: Explosions, dt: number): Explosions {
 }
 
 /**
- * How much of a blast reaches `distance` from its centre: all of it there, falling evenly to
- * `edgeDamage` of it at its radius, and nothing past it.
+ * How much of a blast reaches `distance` from its centre: all of it within its inner radius,
+ * falling along its curve (`falloff`) to `edgeDamage` of it at its radius, and nothing past it. An
+ * inner radius at the radius or past it is all of it out to the radius, and a radius of 0 reaches
+ * only its centre.
  */
 export function blastShare(distance: number, blast: BlastTuning): number {
-  const { blastRadius, edgeDamage } = blast;
+  const { blastRadius, innerRadius = 0, falloff = 'linear', edgeDamage } = blast;
 
   if (distance > blastRadius) {
     return 0;
   }
+  if (distance <= innerRadius) {
+    return 1;
+  }
+  // Past the inner radius and within the radius: the one is under the other, so never over 0.
+  const out = (distance - innerRadius) / (blastRadius - innerRadius);
 
-  return 1 - (1 - edgeDamage) * (blastRadius > 0 ? distance / blastRadius : 0);
+  return 1 - (1 - edgeDamage) * (falloff === 'quadratic' ? out * out : out);
 }
 
 /** The point of `box` nearest `point`. */
@@ -231,9 +257,9 @@ export interface BlastWoundsParams {
 
 /**
  * What a blast at `at` does to each target within its radius: takes `blastDamage` at the centre,
- * less evenly to `edgeDamage` of it at the edge, measured to the nearest of their box, and throws
- * them as hard as it hurts them (`knockback` at the centre). Both are as much as it sees of them
- * (`exposureOf`): a block that hides them all shields them from both.
+ * less further out (`blastShare`) to `edgeDamage` of it at the edge, measured to the nearest of
+ * their box, and throws them as hard as it hurts them (`knockback` at the centre). Both are as much
+ * as it sees of them (`exposureOf`): a block that hides them all shields them from both.
  */
 export function blastWounds({ at, blast, targets, blocks }: BlastWoundsParams): Wound[] {
   const { blastDamage, knockback } = blast;

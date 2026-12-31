@@ -282,6 +282,26 @@ describe('contentProblems', () => {
     ]);
   });
 
+  it('wants a blast’s inner radius from 0 to its radius, and says whose it is', () => {
+    const rockets = (innerRadius: number) =>
+      withWeapon(TEST_LAUNCHER.id, { launcher: { ...TEST_ROCKETS, innerRadius } });
+    const grenades = (innerRadius: number) =>
+      withWeapon(TEST_GRENADE_LAUNCHER.id, { grenade: { ...TEST_GRENADES, innerRadius } });
+    const { blastRadius } = TEST_ROCKETS;
+
+    for (const fine of [0, blastRadius / 2, blastRadius]) {
+      expect(contentProblems(rockets(fine), LIBRARY)).toEqual([]);
+    }
+    expect(contentProblems(rockets(blastRadius + 1), LIBRARY)).toEqual([
+      `The weapon ${TEST_LAUNCHER.id} has a blast with an inner radius of ${blastRadius + 1} m: it goes from 0 to the blast's radius (${blastRadius} m) at most.`,
+    ]);
+    expect(contentProblems(grenades(-1), LIBRARY)).toEqual([
+      expect.stringContaining(
+        `The weapon ${TEST_GRENADE_LAUNCHER.id} has a blast with an inner radius of -1 m`,
+      ),
+    ]);
+  });
+
   it('wants a weapon gripped before it is steadied, both short of the muzzle', () => {
     const backwards = withWeapon(TEST_RIFLE.id, {
       points: { ...TEST_RIFLE.points, grip: 0.4, support: 0.2 },

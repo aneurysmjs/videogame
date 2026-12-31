@@ -79,6 +79,71 @@ describe('blastShare', () => {
     // The spec's falloff: from its maximum to nothing.
     expect(blastShare(TEST_GRENADES.blastRadius / 4, TEST_GRENADES)).toBeCloseTo(0.75, 9);
   });
+
+  it('is all of it within an inner radius, and falls evenly from there to its edge’s share', () => {
+    const { blastRadius: radius, edgeDamage } = TEST_ROCKETS;
+    const inner = radius / 2;
+    const blast = { ...TEST_ROCKETS, innerRadius: inner };
+
+    expect(blastShare(0, blast)).toBe(1);
+    expect(blastShare(inner / 2, blast)).toBe(1);
+    expect(blastShare(inner, blast)).toBe(1);
+    // Half way from the inner radius to the edge: half way down to the edge's share.
+    expect(blastShare((inner + radius) / 2, blast)).toBeCloseTo((1 + edgeDamage) / 2, 9);
+    expect(blastShare(radius, blast)).toBeCloseTo(edgeDamage, 9);
+    expect(blastShare(radius + 0.01, blast)).toBe(0);
+  });
+
+  it('keeps more of it on the way along a quadratic curve, and the same at both ends', () => {
+    const { blastRadius: radius } = TEST_GRENADES;
+    const blast = { ...TEST_GRENADES, falloff: 'quadratic' } as const;
+    const inner = { ...blast, innerRadius: radius / 3 };
+
+    expect(blastShare(0, blast)).toBe(1);
+    // Nothing left at its edge: three quarters half way out.
+    expect(blastShare(radius / 2, blast)).toBeCloseTo(0.75, 9);
+    expect(blastShare(radius, blast)).toBeCloseTo(0, 9);
+    expect(blastShare(radius, { ...blast, edgeDamage: 0.25 })).toBeCloseTo(0.25, 9);
+    expect(blastShare(radius + 0.01, blast)).toBe(0);
+    // From an inner radius, the same curve over what is left of the way.
+    expect(blastShare(radius / 3, inner)).toBe(1);
+    expect(blastShare((radius * 2) / 3, inner)).toBeCloseTo(0.75, 9);
+  });
+
+  it('is what it always was, to the bit, with neither, or with both as they are when absent', () => {
+    const plain = { ...TEST_ROCKETS, innerRadius: 0, falloff: 'linear' } as const;
+
+    for (let n = 0; n <= 100; n++) {
+      const distance = (TEST_ROCKETS.blastRadius * n) / 100;
+      const before = 1 - (1 - TEST_ROCKETS.edgeDamage) * (distance / TEST_ROCKETS.blastRadius);
+
+      expect(blastShare(distance, TEST_ROCKETS)).toBe(before);
+      expect(blastShare(distance, plain)).toBe(before);
+    }
+  });
+
+  it('is all of it out to the radius with an inner radius at it or past it', () => {
+    const { blastRadius: radius } = TEST_ROCKETS;
+
+    for (const innerRadius of [radius, radius + 1]) {
+      for (const falloff of ['linear', 'quadratic'] as const) {
+        const blast = { ...TEST_ROCKETS, innerRadius, falloff };
+
+        expect(blastShare(radius / 2, blast)).toBe(1);
+        expect(blastShare(radius, blast)).toBe(1);
+        expect(blastShare(radius + 0.01, blast)).toBe(0);
+      }
+    }
+  });
+
+  it('reaches only its centre with a radius of 0', () => {
+    for (const falloff of ['linear', 'quadratic'] as const) {
+      const blast = { ...TEST_ROCKETS, blastRadius: 0, falloff };
+
+      expect(blastShare(0, blast)).toBe(1);
+      expect(blastShare(0.01, blast)).toBe(0);
+    }
+  });
 });
 
 describe('exposureOf', () => {

@@ -13,6 +13,8 @@ import { CONTENT, DEFAULT_TUNING } from '@/modules/game/infra/content';
 import {
   type ContentFiles,
   droneDefinitionSchema,
+  grenadeSchema,
+  launcherSchema,
   readContent,
 } from '@/modules/game/infra/content.schema';
 import { SOUND_FILES } from '@/modules/game/infra/soundFiles';
@@ -22,10 +24,12 @@ import { contentProblems, defaultTuning, type WeaponDefinition } from '@/modules
 import {
   TEST_ASSAULT_RIFLE,
   TEST_DRONE,
+  TEST_GRENADES,
   TEST_HOT_LASER,
   TEST_LAUNCHER,
   TEST_INTERCEPTOR,
   TEST_MEDIC,
+  TEST_ROCKETS,
   TEST_SWITCH,
 } from '@/modules/game/lib/fixtures';
 import { TUNING_FIELDS } from '@/modules/game/lib/tuning';
@@ -620,6 +624,22 @@ describe('holds and weapons', () => {
     expect(() => readContent(grenade({ radius: 0 }))).toThrow(/radius/);
     expect(() => readContent(grenade({ wobble: 1 }))).toThrow(/wobble/);
   });
+
+  it.each([
+    ['launcher', launcherSchema, TEST_ROCKETS],
+    ['grenade', grenadeSchema, TEST_GRENADES],
+  ] as const)(
+    'reads a %s’s inner radius and curve from its file, or neither',
+    (_, schema, part) => {
+      const both = { ...part, innerRadius: 1.5, falloff: 'quadratic' };
+
+      // Nothing is filled in: a file with neither reads as it is.
+      expect(schema.parse(part)).toEqual(part);
+      expect(schema.parse(both)).toEqual(both);
+      expect(schema.safeParse({ ...part, innerRadius: -1 }).success).toBe(false);
+      expect(schema.safeParse({ ...part, falloff: 'cubic' }).success).toBe(false);
+    },
+  );
 
   /** The shipped files with the grenade launcher's `part` changed. */
   const lobberWith = (

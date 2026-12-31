@@ -8,9 +8,28 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   `BlastTuning` (a launcher's `launcher`, a grenade launcher's `grenade`) says how hard; the
   step makes each an explosion in part 7 and applies it. Neither knows the other: the next
   thing that bursts needs only a `Burst` and a `BlastTuning`.
-  - **Damage falls off evenly** (`blastShare`): all of `blastDamage` at the centre, down to
+  - **One door for bursts** (milestone 1 of the explosive system, 2026-12-31; `explode`,
+    `lib/step/parts/blasts.ts`): everything one burst does, whatever burst. Its sound; then,
+    for a weapon with a blast, the explosion kept to be drawn and the `exploded` event; its
+    blast and square hit in one `resolveDamage` call, with the throws; the shoves of the pieces
+    and of the bodies in the physics engine's world. Part 7 calls it for each burst of the step
+    in turn, each on what the one before it left (someone the first fells is not in the
+    second's). Its blast is found by its weapon in one table of every weapon that has one
+    (`WeaponTables.blasts`, `lib/step/tables.ts`, read with `blastOf`; the physics debug view
+    reads the same), not among the projectiles: what bursts need not have flown. A new part of a
+    weapon's file that bursts is added to `weaponBlast` (`lib/weaponRegistry.ts`), and the table
+    has it. Nothing but the projectiles calls it yet.
+  - **Damage falls off from the centre** (`blastShare`): all of `blastDamage` there, down to
     `edgeDamage` of it at `blastRadius`, measured to the nearest point of someone's box, and
-    nothing past it, in points of health for everyone: off her 100, and off an enemy's own
+    nothing past it. The throws and the pushes fall off with it. Evenly, unless the weapon's file
+    says otherwise with either of two optional fields (none shipped has them): `innerRadius`,
+    metres of all of it before it starts to fall (0 when absent), and `falloff`, the curve from
+    there, `linear` (when absent) or `quadratic` (one minus the square of the way out: three
+    quarters left half way, with an edge of 0). An inner radius at the radius or past it is all
+    of it out to the radius, and a radius of 0 reaches only its centre. With neither, the
+    numbers are to the bit what they were. The editor has no rows for them, so they are not in
+    `Tuning`; `contentProblems` (`blastProblems`) refuses an inner radius below 0 or past the
+    radius. It is in points of health for everyone: off her 100, and off an enemy's own
     `health` (a soldier's 75), through the damage resolver (`resolveDamage`, see Weapons: one
     call a burst, its square hit with it). Before phase 8 of the weapon spec an enemy took it
     in hits, one for every 25.
@@ -120,11 +139,12 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     and its sparks still fall. Before, every blast opened up, so one on a wall lost half its
     fire and smoke inside it (a rocket's, since they burst at the nose). On the floor it is
     the blast it always was (a test holds it).
-  - **Tested** (`explosions.test.ts`): the falloff, the sight lines through a wall and over a
+  - **Tested** (`explosions.test.ts`): the falloff, with an inner radius, along both curves and
+    at their limits, the sight lines through a wall and over a
     barricade, wounds and throws as much as is seen, impulses over the mass, the cap, up at the
     centre, nothing behind a block. In the step (`game.test.ts`): a grenade lying in a blast is
-    pushed away in a real Rapier world and does not burst, and a light piece flies faster than a
-    heavy one.
+    pushed away in a real Rapier world and does not burst, a light piece flies faster than a
+    heavy one, and someone in two blasts of one step takes both and goes down once.
 
 - **Grenade launcher** (`lib/grenades.ts`, `engine/grenades.ts`,
   `content/weapons/grenade-launcher.json`; built in phases from the owner's spec, all six): a

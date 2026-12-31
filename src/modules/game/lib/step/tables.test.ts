@@ -6,9 +6,12 @@ import {
   TEST_BRUTE,
   TEST_CANNON,
   TEST_CONTENT,
+  TEST_GRENADE_LAUNCHER,
+  TEST_GRENADES,
   TEST_GUN,
   TEST_HEAVY_SWITCH,
   TEST_LAUNCHER,
+  TEST_ROCKETS,
   TEST_SWITCH,
   TEST_SWITCHING_CONTENT,
 } from '@/modules/game/lib/fixtures';
@@ -79,6 +82,26 @@ describe('a setup’s weapon tables', () => {
 
     expect(switchesOf(setup)[TEST_GUN.id]).toEqual(TEST_SWITCH);
     expect(switchesOf(setup)[TEST_LAUNCHER.id]).toEqual(TEST_HEAVY_SWITCH);
+  });
+
+  it('hold the blast of every weapon that has one, by its id, and of no other', () => {
+    const inner = { ...TEST_GRENADES, innerRadius: 2, falloff: 'quadratic' } as const;
+    const content = {
+      ...TEST_CONTENT,
+      weapons: TEST_CONTENT.weapons.map((weapon) =>
+        weapon.id === TEST_GRENADE_LAUNCHER.id ? { ...weapon, grenade: inner } : weapon,
+      ),
+    };
+    const setup = gameSetup({ content, level: 'test-level', tuning: TUNING, seed: 1 });
+
+    // An inner radius and a curve are its file's: the tuning, which has neither, keeps them.
+    expect(weaponTablesOf(setup).blasts).toEqual({
+      [TEST_LAUNCHER.id]: TEST_ROCKETS,
+      [TEST_GRENADE_LAUNCHER.id]: inner,
+    });
+    expect(blastOf(setup, TEST_GRENADE_LAUNCHER.id)).toBe(
+      weaponTablesOf(setup).blasts[TEST_GRENADE_LAUNCHER.id],
+    );
   });
 
   it('give a launcher its rockets’ blast as tuned, and a gun none', () => {
