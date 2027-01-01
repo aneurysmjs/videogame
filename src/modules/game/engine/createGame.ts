@@ -1,32 +1,20 @@
-import * as THREE from 'three';
 import { census } from '@/modules/game/engine/census';
 import { createControls, type MakeControls } from '@/modules/game/engine/controls';
-import { createCrowd } from '@/modules/game/engine/crowd';
 import type { MakeDrawer } from '@/modules/game/engine/drawer';
 import { createDrawnCamera } from '@/modules/game/engine/drawnCamera';
-import { createFollowCamera, type Sight } from '@/modules/game/engine/followCamera';
-import type { Sliceable, SolidPiece } from '@/modules/game/engine/fragments';
 import type { FrameView, MakeOverlay } from '@/modules/game/engine/frame';
 import { createFrameStats } from '@/modules/game/engine/frameStats';
 import { createGameViews } from '@/modules/game/engine/gameViews';
 import { createHudReports, type HudEvents } from '@/modules/game/engine/hudReports';
 import { createLaserPort } from '@/modules/game/engine/laserPort';
-import { seesInterface } from '@/modules/game/engine/layers';
 import { createLightPool } from '@/modules/game/engine/lightPool';
-import {
-  createPhysicsWorld,
-  loadPhysics,
-  type PhysicsWorld,
-} from '@/modules/game/engine/physicsWorld';
-import { createScopeView, type ScopeColours } from '@/modules/game/engine/scope';
+import { createLocalSource } from '@/modules/game/engine/localSource';
+import { createMatchEngine } from '@/modules/game/engine/matchEngine';
+import { createScopeView } from '@/modules/game/engine/scope';
+import { createScopeControl } from '@/modules/game/engine/scopeControl';
 import { createSoundPlayer } from '@/modules/game/engine/sound';
-import { createStage } from '@/modules/game/engine/stage';
 import { createViewMeter } from '@/modules/game/engine/viewMeter';
-import {
-  type AssetProgress,
-  type AssetStore,
-  createAssetStore,
-} from '@/modules/game/infra/assetStore';
+import type { AssetProgress, AssetStore } from '@/modules/game/infra/assetStore';
 import {
   type CharacterModel,
   characterModel,
@@ -36,7 +24,6 @@ import {
 import { CONTENT } from '@/modules/game/infra/content';
 import { DEFAULT_LOOK } from '@/modules/game/infra/look';
 import {
-  modelFileSize,
   type PropModels,
   propModelsOf,
   type WeaponModels,
@@ -46,52 +33,17 @@ import { storedQuality } from '@/modules/game/infra/quality.storage';
 import { SOUND_FILES } from '@/modules/game/infra/soundFiles';
 import { DRESSING, type SurfaceModels, surfaceModelsOf } from '@/modules/game/infra/surfaces';
 import type { CameraSettings, CameraView } from '@/modules/game/lib/camera';
-import { characterTuningOf } from '@/modules/game/lib/character';
-import {
-  beatScale,
-  clampScale,
-  type Clock,
-  START_CLOCK,
-  STEP,
-  stepOnce as askForStep,
-  tick,
-} from '@/modules/game/lib/clock';
+import { STEP } from '@/modules/game/lib/clock';
 import { type Content, defaultTuning, type Loadout } from '@/modules/game/lib/content';
 import { type EnemyMode, spawningTypes } from '@/modules/game/lib/enemies';
-import { type GamePorts, stepGame } from '@/modules/game/lib/game';
-import { inHand } from '@/modules/game/lib/inventory';
 import type { Look } from '@/modules/game/lib/look';
-import { frameOfGame } from '@/modules/game/lib/matchFrame';
-import { tiltWithin } from '@/modules/game/lib/mouse';
-import { wrapAngle } from '@/modules/game/lib/orbit';
 import type { ProbesDrawn } from '@/modules/game/lib/probes';
 import type { Lighting, Quality } from '@/modules/game/lib/quality';
 import type { DrawnBy } from '@/modules/game/lib/renderer';
-import { NO_TALLY, type PlayedGame, tallyAfter } from '@/modules/game/lib/run';
-import {
-  lensAt,
-  moveProgress,
-  type OrbitTurn,
-  raisedAt,
-  type ScopeTuning,
-  scopedAimSpeed,
-  scopeShare,
-  sightPivot,
-  turnToward,
-  zoomAt,
-  zoomedFieldOfView,
-} from '@/modules/game/lib/scope';
+import type { PlayedGame } from '@/modules/game/lib/run';
 import { type GameStats, type MeasuredFrame, shotsInFlight } from '@/modules/game/lib/stats';
 import type { GameEvent } from '@/modules/game/lib/step/events';
-import { aimSpeedOf, aimTurnOf, crosshairPoint, scopeOf } from '@/modules/game/lib/step/readouts';
-import { gameSetup, resquadSetup, retuneSetup } from '@/modules/game/lib/step/setup';
-import {
-  createGameState,
-  type GameState,
-  respawnEnemies,
-  resquadGame,
-  retuneGame,
-} from '@/modules/game/lib/step/state';
+import { aimSpeedOf } from '@/modules/game/lib/step/readouts';
 import { type Dressing, dressOf } from '@/modules/game/lib/surface';
 import type { Tuning } from '@/modules/game/lib/tuning';
 import type { Held } from '@/modules/game/lib/videoMemory';
@@ -334,30 +286,6 @@ export interface CreateGameParams {
   timeViews?: boolean;
 }
 
-/** The scope she looks through, or last looked through while it goes back down. */
-interface Sighted {
-  /** Its tuning: each weapon's is an object of its own, so a new one means a new weapon or retune. */
-  scope: ScopeTuning;
-  /** Metres to her right that weapon is held: her eye at the scope is over it. */
-  side: number;
-  /** Its colours: its rear, under the eyepiece, is drawn in them. */
-  colours: ScopeColours;
-}
-
-/**
- * The turn that keeps what the crosshair was on under it while the scope moves: all of it, where
- * the scope was raised as it began to move and where it is going, and how much of it is done.
- */
-interface ScopeTurn {
-  turn: OrbitTurn;
-  from: number;
-  to: number;
-  done: number;
-}
-
-/** What the scope is drawn in before she has looked through one: nothing is, then. */
-const NO_COLOURS: ScopeColours = { body: '#000000', accent: '#000000' };
-
 /**
  * Start the game inside `container`: the canvas is appended to it, and keyboard and mouse input
  * are read from it. `level` is the id of what is played, one of `content.levels`; `content`
@@ -371,8 +299,10 @@ const NO_COLOURS: ScopeColours = { body: '#000000', accent: '#000000' };
  * tells `events.onFailure` if it cannot. Everything it creates is released by `dispose()`, which
  * the React side must call on unmount.
  *
- * The rules are `stepGame` (`lib/game.ts`): this reads the input, calls it once a fixed step,
- * plays what it caused (`GameEvent`s) and draws the state it leaves.
+ * It is a match of one in the engine every match is played in (`engine/matchEngine.ts`), stepped
+ * by the rules on this page (`engine/localSource.ts`). What is here is what only single-player
+ * has: the sounds and what the HUD is told, the scope, the camera's shake and kick, what a page
+ * measures, and the handle.
  */
 export function createGame(
   container: HTMLElement,
@@ -401,8 +331,8 @@ export function createGame(
     timeViews = false,
   }: CreateGameParams,
 ): Game {
-  /** What the game is played on and with: changed only by the handle (tuning, mode…). */
-  let setup = gameSetup({
+  /** The game and its rules, stepped on this page. */
+  const source = createLocalSource({
     content,
     loadout,
     level: levelId,
@@ -411,75 +341,54 @@ export function createGame(
     mode: enemyMode,
     untouchable,
   });
-  /** The whole game, as the last step left it. */
-  let state: GameState = createGameState(setup);
-  const { level } = setup;
-  // The page's store, shared with the editor's preview; without one, a store of its own.
-  const store = assets ?? createAssetStore({ sizeOf: modelFileSize });
-  const stopLoading = store.subscribe(() => events.onLoading?.(store.progress()));
-  let paused = false;
-  /** How fast the game runs (`lib/clock.ts`). */
-  let timeScale = 1;
-  /** Real seconds into a beat of slow motion (R7): none going until a kill sets it to 0. */
-  let beat = Infinity;
-  // The renderer, its canvas in the container, and the scene with the level in it.
-  const stage = createStage(container, {
-    level,
-    props: content.props,
-    models: propModels,
-    store,
-    worn: {
-      dress: dressOf(dressing, level.id),
-      surfaces: dressing.surfaces,
-      models: surfaceModels,
+  const { level, character } = source.setup();
+  const engine = createMatchEngine(container, {
+    stage: {
+      level,
+      props: content.props,
+      models: propModels,
+      worn: {
+        dress: dressOf(dressing, level.id),
+        surfaces: dressing.surfaces,
+        models: surfaceModels,
+      },
+      quality,
+      look,
+      drawer,
+      // Only the admin's readout and a benchmark time the GPU.
+      timed: Boolean(events.onStats || events.onFrame),
+      // The shade lit by what the level reflects, where the tier has a grid of light probes.
+      probes: true,
+      onFailure: (error) => events.onFailure?.(error),
     },
-    quality,
-    look,
-    drawer,
-    // Only the admin's readout and a benchmark time the GPU.
-    timed: Boolean(events.onStats || events.onFrame),
-    // The shade lit by what the level reflects, where the tier has a grid of light probes.
-    probes: true,
-    onFailure: (error) => events.onFailure?.(error),
-  });
-  const { renderer, scene } = stage;
-
-  /** Her keys and her mouse: a person's, unless the page gave a script's. */
-  const { keyboard: input, mouse } = controls(container, {
-    camera: content.camera.settings,
-    onLockChange: (locked) => events.onPointerLock?.(locked),
-    setup: () => setup,
-    state: () => state,
-  });
-  /** The camera behind her: the content's lens, until the handle gives another (`setCamera`). */
-  const follow = createFollowCamera({
     lens: content.camera.settings,
-    mouse,
-    blocks: level.blocks,
+    // A person's keys and mouse, unless the page gave a script's.
+    controls: (target) =>
+      controls(target, {
+        camera: content.camera.settings,
+        onLockChange: (locked) => events.onPointerLock?.(locked),
+        setup: source.setup,
+        state: source.state,
+      }),
+    // The page's store, shared with the editor's preview; without one, a store of its own.
+    assets,
+    onLoading: (progress) => events.onLoading?.(progress),
+    frameTime: fixedFrameTime,
   });
+  const { stage, store, follow, crowd, mouse } = engine;
+  const { renderer, scene } = stage;
   const { camera } = follow;
-  // The interface is drawn with the world, or after it where a pipeline draws the frame.
-  seesInterface(camera);
   /**
    * What the frame is drawn from: the camera, turned by a blast's shake, her shot's kick and her
    * weapon's recoil. The aim and the views read `camera`, never this: all three are only seen.
    */
   const drawn = createDrawnCamera();
-  /** The scope, drawn over the frame while one is up (`engine/scope.ts`): nothing while down. */
+  /** Her scope as she raises it, and what draws it over the frame while it is up. */
+  const scope = createScopeControl({ mouse, follow });
   const scopeView = createScopeView();
   // With a scope up a frame is drawn in passes: what it costs is counted for the whole frame
   // (reset as each frame begins), not for its last pass alone.
   renderer.info.autoReset = false;
-  /**
-   * How far up her scope is (`lib/scope.ts`: on real time, as the camera answers), the one she
-   * looks through (kept while it goes back down), and where the camera is told it is.
-   */
-  let scopeUp = 0;
-  let sighted: Sighted | null = null;
-  const sight: Sight = { share: 0, side: 0 };
-  /** Whether she looked through it at the last frame, and the turn of the move since. */
-  let scopeWanted = false;
-  let scopeTurn: ScopeTurn | null = null;
   // The library: any recording the editor gives an enemy can be played by its file name.
   const sound = createSoundPlayer(container, { sounds: content.sounds, library: SOUND_FILES });
   /**
@@ -488,21 +397,14 @@ export function createGame(
    */
   const { lighting } = stage;
   const lightPool = createLightPool(scene, lighting.lights);
-  /**
-   * What the game draws in copies (`engine/crowd.ts`): its drones, its shots and their impacts,
-   * the shapes made now and shared by every view of the game, its overlay's too.
-   */
-  const crowd = createCrowd(scene);
   /** What times each view apart, for a benchmark told to: none in any other game. */
   const meter = timeViews && events.onFrame ? createViewMeter() : null;
-  /** Where the frame is seen from: the lights are given out by what shows from there. */
-  const eye = new THREE.Vector3();
   /** Everything drawn from the state: the player first, who places the camera. */
   const views = createGameViews(scene, {
-    setup,
-    state,
+    setup: source.setup(),
+    state: source.state(),
     // Unless given, the model of the character the loadout names.
-    playerModel: playerModel === undefined ? characterModel(setup.character.model) : playerModel,
+    playerModel: playerModel === undefined ? characterModel(character.model) : playerModel,
     enemyModels,
     weaponModels,
     store,
@@ -527,55 +429,18 @@ export function createGame(
           lighting,
           scene,
           pieces: () => ({
-            pieces: state.fragments.bodies.length,
+            pieces: source.state().fragments.bodies.length,
             pieceTriangles: views.fragments.triangles(),
           }),
-          shots: () => shotsInFlight(state),
+          shots: () => shotsInFlight(source.state()),
           copies: crowd.count,
           viewTimes: meter?.take,
           report: events.onStats && ((measured) => events.onStats?.(measured)),
           frame: events.onFrame && ((measured) => events.onFrame?.(measured)),
         })
       : null;
-
-  /** The laser's work on the meshes on screen, over the views that draw what it cuts. */
-  const laser = createLaserPort(views);
-  /** What the step asks of the engine: the laser's port, timed only when the page wants stats. */
-  const ports: GamePorts<Sliceable, SolidPiece> = { laser: stats?.metered(laser) ?? laser };
-
-  /**
-   * The physics engine's world for this level: Rapier is WebAssembly, fetched apart, so the game
-   * starts without it and the step is given it once it is in. A game disposed meanwhile never
-   * builds one; one that fails to load is reported, and the game plays on without it.
-   */
-  let physics: PhysicsWorld | null = null;
-  let disposed = false;
   /** Drawn over the game from outside (`setOverlay`): none but the admin's debug view. */
   let overlay: FrameView | null = null;
-  loadPhysics().then(
-    (rapier) => {
-      if (!disposed) {
-        physics = createPhysicsWorld(rapier, { level });
-        ports.bodies = physics;
-      }
-    },
-    (error: unknown) => {
-      console.warn('The physics engine did not load: the game plays on without it.', error);
-    },
-  );
-
-  stage.fit(camera);
-
-  const timer = new THREE.Timer();
-  // Page Visibility: a hidden tab resumes with a zero delta instead of one huge frame.
-  timer.connect(document);
-  /** How much game time is owed to the rules, and the single steps asked for while paused. */
-  let clock: Clock = START_CLOCK;
-  /** Set on the step the player comes back, so the camera cuts to the spawn instead of gliding. */
-  let respawned = false;
-  /** What the game has come to (`Game.played`): its steps are its game time. */
-  let tally = NO_TALLY;
-  let stepsRun = 0;
 
   /** Play what a step caused outside itself: sounds, muzzle flashes, the score, health. */
   function play(happened: readonly GameEvent[]) {
@@ -605,265 +470,125 @@ export function createGame(
         case 'health':
           events.onPlayerHealth?.(event.health);
           break;
-        case 'respawned':
-          respawned = true;
-          break;
-        // A pick ('armed') is drawn from the switch it begins (the player's view), not here.
+        // A pick ('armed') is drawn from the switch it begins (the player's view), not here; the
+        // respawn and the beat of slow motion a kill starts are the source's.
         case 'reloading':
           hud.reloading(event.seconds);
           break;
-        case 'cutDown':
-          // Another kill starts the beat again; beats never stack.
-          beat = 0;
-          break;
         case 'exploded':
-          drawn.jolt({ at: event.at, radius: event.radius, from: state.player.position });
+          drawn.jolt({
+            at: event.at,
+            radius: event.radius,
+            from: source.state().player.position,
+          });
           break;
       }
     }
   }
 
-  /**
-   * Bring her scope up a frame, or put it down: up while the right button is held with a weapon
-   * she can look through in her hands (`scopeOf`), down otherwise. Only seen: the camera comes to
-   * her eye, the mouse slows with the zoom, and nothing of the rules hears of it.
-   */
-  function raiseScope(real: number) {
-    const scope = scopeOf(setup, state);
-    const wanted = scope !== null && mouse.scoping();
-
-    if (wanted && sighted?.scope !== scope) {
-      const { hold, weapon } = inHand(setup.carried, state.armed);
-      sighted = {
-        scope,
-        side: hold.side,
-        colours: { body: weapon.look.body, accent: weapon.look.accent },
-      };
-    }
-    if (wanted !== scopeWanted) {
-      scopeWanted = wanted;
-      scopeTurn = sighted ? turnOfMove(sighted, wanted) : null;
-    }
-    scopeUp = sighted ? scopeShare(scopeUp, { wanted, real, time: sighted.scope.time }) : 0;
-    if (scopeTurn) {
-      scopeTurn = turnOn(scopeTurn);
-    }
-    sight.share = scopeUp;
-    sight.side = sighted?.side ?? 0;
-    follow.setSight(sight);
-  }
-
-  /**
-   * The turn of the scope's move that has just begun (up to her eye with `up`, else down): what
-   * the crosshair is on now, under it again from where the move ends.
-   */
-  function turnOfMove({ side }: Sighted, up: boolean): ScopeTurn {
-    const orbit = mouse.orbit();
-    const point = crosshairPoint(setup, state, follow.aimRay());
-    const pivot = sightPivot({
-      feet: state.player.position,
-      yaw: orbit.yaw,
-      lens: follow.lens(),
-      side,
-      share: up ? 1 : 0,
-    });
-
-    return {
-      turn: turnToward({ point, pivot, orbit }),
-      from: raisedAt(scopeUp),
-      to: up ? 1 : 0,
-      done: 0,
-    };
-  }
-
-  /** Turn the camera as far as the scope has moved this frame: `null` once the move is over. */
-  function turnOn(move: ScopeTurn): ScopeTurn | null {
-    const progress = moveProgress(move.from, move.to, raisedAt(scopeUp));
-    const part = progress - move.done;
-
-    if (part > 0) {
-      const orbit = mouse.orbit();
-      mouse.setOrbit({
-        ...orbit,
-        yaw: wrapAngle(orbit.yaw + move.turn.yaw * part),
-        pitch: tiltWithin(orbit.pitch + move.turn.pitch * part, follow.lens()),
-      });
-    }
-
-    return progress >= 1 ? null : { ...move, done: progress };
-  }
-
-  /** One step of the rules: the input read, `stepGame` called, and what it caused played. */
-  function step() {
-    const orbit = mouse.orbit();
-    stats?.stepBegins();
-    const turned = aimTurnOf(setup, state);
-    const stepped = stepGame(state, {
-      input: {
-        intent: input.read(),
-        cameraYaw: orbit.yaw,
-        trigger: mouse.readTrigger(),
-        aim: follow.aimRay(),
-        pick: input.readWeaponKey(),
-        swap: input.readSwapKey(),
-        reload: input.readReloadKey(),
-        detonate: input.readDetonateKey(),
-        run: input.running(),
-      },
-      dt: STEP,
-      setup,
-      ports,
-    });
-    // The arrow keys turn the camera as the mouse does.
-    mouse.setOrbit({ ...orbit, yaw: stepped.cameraYaw });
-    state = stepped.state;
-    drawn.aimed(turned, aimTurnOf(setup, state));
-    stats?.stepEnded();
-    play(stepped.events);
-    tally = tallyAfter(tally, stepped.events);
-    stepsRun += 1;
-  }
-
-  stage.loop((timestamp) => {
-    const started = performance.now();
-    renderer.info.reset();
-    timer.update(timestamp);
-    // Paused, no time passes: nothing steps but what was asked for one at a time, and nothing is
-    // saved up to step on resuming. Slowed, the steps come less often, and so does the animation:
-    // by the speed it is set to, and the beat of slow motion after a kill, on real time.
-    const ticked = tick(clock, {
-      frameTime: fixedFrameTime ?? timer.getDelta(),
-      scale: timeScale * beatScale(beat, characterTuningOf(setup)),
-      paused,
-    });
-    clock = ticked.clock;
-    const { elapsed, real, alpha } = ticked;
-    beat += real;
-
-    for (let count = 0; count < ticked.steps; count++) {
-      step();
-    }
-    raiseScope(real);
-    // The mouse aims at the speed of the weapon in her hand, slower as a scope zooms in.
-    const slowed = sighted ? scopedAimSpeed(sighted.scope.zoom, scopeUp) : 1;
-    mouse.setAimSpeed(aimSpeedOf(setup, state.armed) * slowed);
-    hud.report({
-      setup,
-      state,
-      // Through a scope, the lens's angles: the circle round the crosshair marks the same enemies.
-      fieldOfView: zoomedFieldOfView(camera.fov, sighted ? zoomAt(sighted.scope.zoom, scopeUp) : 1),
-      height: stage.height(),
-      scoped: lensAt(scopeUp) >= 0.5,
-    });
-
-    // What answers the player (the camera) goes by real time; what the game does (the bodies,
-    // the beam, the pieces) by game time, so it slows and stops with the game.
-    const frame = frameOfGame({
-      state,
-      setup,
-      respawned,
-      alpha,
-      elapsed,
-      real,
-      owed: clock.owed,
-      step: stepsRun,
-    });
-    stats?.syncBegins();
-    views.sync(frame, camera);
-    overlay?.sync({ ...frame.seats[frame.you], camera });
-    // Every view has said what would throw light: the pool lights what its rule picks.
-    meter?.begin();
-    lightPool.light(camera.getWorldPosition(eye));
-    meter?.end('lights');
-    // And has added what it draws in copies: they are handed over, all at once.
-    meter?.begin();
-    crowd.show(camera);
-    meter?.end('copies');
-    stats?.syncEnded();
-    respawned = false;
-    // The camera itself stays still, so nothing that turns what is drawn moves the aim ray; the
-    // scope's lens is drawn from the camera as turned, so it shows what the crosshair is on.
-    stats?.drawBegins();
-    scopeView.draw({
-      drawer: stage.drawer,
-      scene,
-      camera: drawn.turn({ camera, real, alpha, strength: follow.lens().shake }),
-      share: scopeUp,
-      zoom: sighted?.scope.zoom ?? 1,
-      colours: sighted?.colours ?? NO_COLOURS,
-      width: stage.width(),
-      height: stage.height(),
-      real,
-    });
-    stats?.drawEnded();
-    stats?.drawn({ timestamp, started, steps: ticked.steps, step: stepsRun });
+  /** The laser's work on the meshes on screen, over the views that draw what it cuts. */
+  const laser = createLaserPort(views);
+  source.start({
+    keyboard: engine.keyboard,
+    mouse,
+    follow,
+    // Timed only when the page wants stats.
+    laser: stats?.metered(laser) ?? laser,
+    stats,
+    aimed: drawn.aimed,
+    happened: play,
   });
+
+  engine.run({
+    views,
+    overlay: () => overlay,
+    lights: lightPool,
+    meter,
+    stats,
+    source: {
+      ...source,
+
+      frame(times) {
+        const setup = source.setup();
+        const state = source.state();
+        scope.raise({ setup, state, real: times.real });
+        // The mouse aims at the speed of the weapon in her hand, slower as a scope zooms in.
+        mouse.setAimSpeed(aimSpeedOf(setup, state.armed) * scope.aimSpeed());
+        hud.report({
+          setup,
+          state,
+          // Through a scope, the lens's angles: the circle round the crosshair marks the same
+          // enemies.
+          fieldOfView: scope.fieldOfView(camera.fov),
+          height: stage.height(),
+          scoped: scope.through(),
+        });
+
+        return source.frame(times);
+      },
+
+      // The camera itself stays still, so nothing that turns what is drawn moves the aim ray; the
+      // scope's lens is drawn from the camera as turned, so it shows what the crosshair is on.
+      draw({ real, alpha }) {
+        scopeView.draw({
+          drawer: stage.drawer,
+          scene,
+          camera: drawn.turn({ camera, real, alpha, strength: follow.lens().shake }),
+          ...scope.drawn(),
+          width: stage.width(),
+          height: stage.height(),
+          real,
+        });
+      },
+    },
+  });
+
+  /** Her health as the HUD shows it, in whole points: as the step reports it. */
+  const healthShown = () => Math.ceil(source.state().vitals.health);
 
   return {
     setTuning(next) {
-      // In whole points, as the step reports it.
-      const shown = Math.ceil(state.vitals.health);
-      state = retuneGame(state, { from: setup.tuning, to: next, character: setup.character });
-      if (Math.ceil(state.vitals.health) !== shown) {
-        events.onHealthRetuned?.(Math.ceil(state.vitals.health));
+      const shown = healthShown();
+      source.setTuning(next);
+      if (healthShown() !== shown) {
+        events.onHealthRetuned?.(healthShown());
       }
-      setup = retuneSetup(setup, next);
       // A type given a share loads now, before the first of it spawns.
-      views.enemies.want(spawningTypes(setup.world.roster));
+      views.enemies.want(spawningTypes(source.setup().world.roster));
     },
 
     setLook: stage.setLook,
+    setDrones: source.setDrones,
 
-    setDrones(drones) {
-      setup = resquadSetup(setup, drones);
-      state = resquadGame(state, setup);
-    },
-
-    setPaused(next) {
-      paused = next;
+    setPaused(paused) {
+      source.setPaused(paused);
       // Nothing steps while paused, so nothing would stop the hum: the next step starts it again.
       if (paused) {
         sound.hush();
       }
     },
 
-    setTimeScale(scale) {
-      timeScale = clampScale(scale);
-    },
+    setTimeScale: source.setTimeScale,
 
     stepOnce() {
-      if (paused) {
-        clock = askForStep(clock);
+      if (source.paused()) {
+        engine.stepOnce();
       }
     },
 
-    setEnemyMode(mode) {
-      setup = { ...setup, mode };
-    },
-
-    setUntouchable(next) {
-      setup = { ...setup, untouchable: next };
-    },
-
-    respawnEnemies() {
-      state = respawnEnemies(state, setup.world);
-    },
-
-    setCamera(next) {
-      follow.setLens(next);
-    },
-
-    lookFrom(view) {
-      mouse.lookFrom(view);
-    },
+    setEnemyMode: source.setEnemyMode,
+    setUntouchable: source.setUntouchable,
+    respawnEnemies: source.respawnEnemies,
+    setCamera: follow.setLens,
+    lookFrom: mouse.lookFrom,
 
     setOverlay(make) {
       overlay?.dispose();
       overlay = make
         ? make({
             scene,
-            setup: () => setup,
-            physics: () => physics,
+            setup: source.setup,
+            physics: source.physics,
             fogInLight: stage.drawer.nodes,
             glows: stage.drawer.glows,
             lights: lightPool,
@@ -873,13 +598,8 @@ export function createGame(
         : null;
     },
 
-    play() {
-      mouse.lock();
-    },
-
-    played() {
-      return { ...tally, gameSeconds: stepsRun * STEP };
-    },
+    play: mouse.lock,
+    played: () => ({ ...source.tally(), gameSeconds: engine.steps() * STEP }),
 
     drawnBy: stage.drawnBy,
     passes: stage.drawer.passes,
@@ -895,29 +615,17 @@ export function createGame(
       stage.probes && { counts: { ...stage.probes.counts }, baked: stage.probes.baked() },
 
     dispose() {
-      disposed = true;
-      stage.loop(null);
-      stopLoading();
+      engine.stop();
       views.dispose();
       scopeView.dispose();
       overlay?.dispose();
       overlay = null;
       lightPool.dispose();
-      crowd.dispose();
-      input.dispose();
-      mouse.dispose();
       sound.dispose();
-      timer.dispose();
-      ports.bodies = undefined;
-      physics?.dispose();
-      physics = null;
+      source.dispose();
       // What the GPU's timer still waits on, while its context is there.
       stats?.dispose();
-      // The props' models, the scene's meshes, the renderer, its GL context and the canvas.
-      stage.dispose();
-      if (!assets) {
-        store.dispose();
-      }
+      engine.dispose();
     },
   };
 }

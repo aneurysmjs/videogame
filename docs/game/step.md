@@ -288,22 +288,37 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
       nothing to be seen without one (73.1, 73.4 and 73.1 µs a step before, 72.9, 73.4 and 73.3
       after). On the arena's walking enemies, 29.6 µs a step with none, 30.6 with one and 30.8
       with eight planted (one left by the end: her drones felled the enemy the others were on).
-  - **The engine around it** (`createGame.ts`): each step, read the input, call `stepGame`,
-    give the mouse its yaw, play the events. Each frame, one `GameFrame` (the state, the setup
-    it is played on now, its tuning, `alpha`, `elapsed`, `real`, `owed`, whether she respawned,
-    the camera, `step`: the steps run since the game began; `engine/frame.ts`) to every view
-    (`createGameViews`, `engine/gameViews.ts`),
-    each a `FrameView` (`sync(frame)`, `dispose()`) adapting a `createXView` whose own `sync`
-    keeps its parameters. The player comes first (`createPlayerView`: she places the camera),
-    the laser last (it is drawn from her muzzle as drawn). A new thing to draw is a view in
-    that list.
-    - **`createGame` puts a game together and holds none of its parts.** It makes the stage,
-      the input, the camera, the views, the sound and the physics, runs the loop and gives the
-      handle. Each part is a `createX()` beside it: the views (`gameViews.ts`), her own
-      (`playerView.ts`), the laser's port over them (`laserPort.ts`), the camera a frame is
+  - **The engine around it draws a match** (`createMatchEngine`, `engine/matchEngine.ts`): the
+    stage, the keys and the mouse, the camera, and the loop. It does not know who steps the match:
+    it asks a `MatchSource`. Each step is the source's; each frame it asks the source for the
+    match as it is now, a `MatchFrame`, brings every view up to date with it, and draws.
+    - **Single-player's source steps the rules on the page** (`createLocalSource`,
+      `engine/localSource.ts`): each step, read the input, call `stepGame`, give the mouse its yaw,
+      tell what it caused. It holds the game, what it is played on, the pause and the slow motion.
+      It needs no WebGL, so tests run it.
+    - **A match's frame is plain data** (`MatchFrame`, `lib/matchFrame.ts`): a `SeatFrame` for
+      each seat, which is a game as a game of one is drawn (the state, the setup it is played on
+      now, its tuning, `alpha`, `elapsed`, `real`, `owed`, `step`: the steps run since the game
+      began, whether it is her page, whether she respawned), and once what the seats share. Of the
+      rockets, grenades and charges a seat's game has her own; the shared lists have everyone's, by
+      seat. Each seat counts her ids from 1, so a thing is told from another by seat and id.
+    - **Each seat's views draw from her own game, and the match's once from what is shared**
+      (`createMatchViews`, `engine/matchViews.ts`). Hers (`seatViews.ts`) are her character, her
+      drones, her guns' shots, her laser's beam, her weapon's heat and its warning laser: each a
+      `FrameView` (`sync(frame)`, `dispose()`, a `GameFrame`: her `SeatFrame` and the camera)
+      adapting a `createXView` whose own `sync` keeps its parameters. The match's are the rockets,
+      grenades, charges and blasts. What she aims is drawn for the player whose page it is, and
+      only her view places the camera. The players come first, what leaves a muzzle last. A new
+      thing to draw is a turn in that list.
+    - **What only single-player has is given to those views, not known by them**
+      (`createGameViews`, `engine/gameViews.ts`, through `more`): the enemies, their bolts and
+      the pieces of a cut.
+    - **`createGame` puts a game together and holds none of its parts.** It makes the source, the
+      engine and the views, and round them the sound, the scope (`scopeControl.ts`, `scope.ts`),
+      the lights thrown, the laser's port over the views (`laserPort.ts`), the camera a frame is
       drawn from (`drawnCamera.ts`: the shake, the kick, her aim's turn), what the HUD is told
       (`hudReports.ts`) and what frames cost (`frameStats.ts`, made only when the page asks
-      for stats). The loop tells each what happened; none of them reads another.
+      for stats), and gives the handle. None of them reads another.
     - **A view keeps no setup of its own.** The handle's setters replace the setup
       (`setTuning`, `setDrones`, `setEnemyMode`), so a view reads `frame.setup`, and what it
       works out from it (her weapons' switches, the types of drone) it keeps with `keptFor`
