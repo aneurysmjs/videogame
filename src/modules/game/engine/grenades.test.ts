@@ -424,6 +424,23 @@ describe('createGrenadeView', () => {
     grenades.dispose();
   });
 
+  it('draws a seat’s grenades while nobody in a seat before hers has fired one', () => {
+    const { scene, grenades } = view();
+    const [none] = flying();
+    const show = (shown: BySeat<Grenades>) =>
+      grenades.sync({ grenades: shown, before: shown, alpha: 1, elapsed: 0.01, camera: CAMERA });
+
+    show([none, flying(grenade(1, 50))[0]]);
+    expect(grenades.at(1, 1)?.position.x).toBe(50);
+    expect(grenades.drawn()).toBe(1);
+
+    show([none, none]);
+    expect(grenades.drawn()).toBe(0);
+
+    grenades.dispose();
+    expect(scene.children).toEqual([]);
+  });
+
   it('leaves nothing in the scene once disposed', () => {
     const { scene, grenades } = view();
     grenades.sync({

@@ -335,7 +335,8 @@ export function createGrenadeView(scene: THREE.Scene, { weapons }: GrenadeViewPa
 
   /** Let go of the grenades drawn that are not in `live`. */
   function removeGone(live: ReadonlySet<Drawn>) {
-    for (const grenades of bySeat) {
+    // `forEach`, as it passes over a seat that has fired none yet.
+    bySeat.forEach((grenades) => {
       for (const [id, drawn] of grenades) {
         if (live.has(drawn)) {
           continue;
@@ -348,7 +349,7 @@ export function createGrenadeView(scene: THREE.Scene, { weapons }: GrenadeViewPa
           }
         }
       }
-    }
+    });
   }
 
   /** Draw the trails' puffs, letting go of those faded out. */
