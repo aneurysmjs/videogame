@@ -339,8 +339,10 @@ Every file of `src/modules/game/` and `src/modules/studio/`, and what it holds:
 
 ## The game server (`server/`)
 
-A Node program built from this repo for online matches (`pnpm server:build`). It shares the rules
-(`lib/online/`) and the content, and nothing of the engine, React, three.js or the browser:
+A Node program built from this repo for online matches (`pnpm server:build`). It steps the same
+match single-player does (`lib/match.ts`), and shares the rules, `engine/physicsWorld.ts` and the
+content, and nothing else of the engine, nor React, three.js or the browser. So a change to most of
+`lib/`, a comment too, deploys it, which ends every match being played:
 `server/imports.test.ts` holds the line. See [docs/game-server.md](docs/game-server.md).
 
 ## Styling & UI

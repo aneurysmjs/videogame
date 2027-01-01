@@ -451,9 +451,11 @@ src/modules/game/infra/loadEngine.ts # loadEngine, preloadEngine: the engine fet
   `Tuning`). After Start, the
   game with the studio's tools, as before. The studio imports nothing of the loadout: Home hands it
   the screen.
-- **Online and the leaderboard don't change**: `/play` never reads the loadout (online plays
-  Alice, the first character; her drones online are phase 7 of the drone plan), and the
-  leaderboard keeps one board per level, no character nor drone recorded.
+- **Online plays the last pick**: the lobby says what it is, with "Change loadout" opening this
+  screen (its button says "Use this loadout"), and a room's link joins with it. Nothing changes it during a
+  match. The server checks it as the game does (`playedLoadout`), and plays the character's own in
+  place of one she may not have (see [online-matches.md](online-matches.md)).
+- **The leaderboard doesn't change**: one board per level, no character nor drone recorded.
 - **The engine is fetched while she picks** (`preloadEngine`): once the screen shows and the
   browser is idle, `createGame`'s chunks (three.js, Rapier) are fetched, so the game starts sooner
   after Start. They are not in the first page load. `loadEngine` is the one way to them, for

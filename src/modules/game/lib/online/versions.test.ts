@@ -8,30 +8,39 @@ import {
   isServerEntry,
   rulesFiles,
   rulesHash,
+  SERVER_ENGINE,
   valueImportsOf,
 } from '@/modules/game/lib/online/versions';
 
 /**
- * Every file of `lib/` but the tests, by its path under it, with its text: what a build reads
- * from disk to work out the rules hash.
+ * Every file of `lib/` but the tests, by its path under it, and the engine's physics world, with
+ * their text: what a build reads from disk to work out the rules hash.
  */
 const LIB: Record<string, string> = Object.fromEntries(
   Object.entries(
     import.meta.glob<string>(
-      ['/src/modules/game/lib/**/*.ts', '!/src/modules/game/lib/**/*.test.ts'],
+      [
+        '/src/modules/game/lib/**/*.ts',
+        '/src/modules/game/engine/physicsWorld.ts',
+        '!/src/modules/game/lib/**/*.test.ts',
+      ],
       {
         query: '?raw',
         import: 'default',
         eager: true,
       },
     ),
-  ).map(([path, text]) => [path.replace('/src/modules/game/lib/', ''), text]),
+  ).map(([path, text]) => [path.replace(/^\/src\/modules\/game\/(lib\/)?/, ''), text]),
 );
 
 /** `sources` with the file `path`'s text changed by `change`. */
 function edited(sources: Record<string, string>, path: string, change: (text: string) => string) {
   return { ...sources, [path]: change(sources[path]) };
 }
+
+/** The rules hash of `sources`, with the physics engine at `physics`. */
+const hashOf = (sources: Record<string, string>, physics = '0.21.0') =>
+  rulesHash({ sources, physics });
 
 describe('contentHash', () => {
   const hash = contentHash(CONTENT);
@@ -145,8 +154,15 @@ describe('valueImportsOf', () => {
 describe('rulesFiles', () => {
   const files = rulesFiles(LIB);
 
-  it('covers the movement the server runs, and every file of lib/online but the site’s', () => {
-    for (const path of ['controls.ts', 'physics.ts', 'orbit.ts', 'clock.ts', 'contentVersion.ts']) {
+  it('covers the match the server steps, and every file of lib/online but the site’s', () => {
+    for (const path of [
+      'match.ts',
+      'physics.ts',
+      'laser.ts',
+      'step/parts/weapon.ts',
+      'loadout.ts',
+      SERVER_ENGINE,
+    ]) {
       expect(files, path).toContain(path);
     }
     for (const path of Object.keys(LIB).filter(isServerEntry)) {
@@ -159,11 +175,11 @@ describe('rulesFiles', () => {
     for (const path of [
       ...CLIENT_ONLY,
       'game.ts',
-      'enemies.ts',
-      'laser.ts',
-      'sound.ts',
       'hud.ts',
-      'content.ts',
+      'matchFrame.ts',
+      'step/hearing.ts',
+      'backblastLook.ts',
+      'onlineClient/prediction.ts',
     ]) {
       expect(files, path).not.toContain(path);
     }
@@ -178,9 +194,9 @@ describe('rulesFiles', () => {
     }
   });
 
-  it('is a short list, sorted', () => {
+  it('is sorted, and far from every file there is', () => {
     expect(files).toEqual([...files].sort());
-    expect(files.length).toBeLessThan(Object.keys(LIB).length / 2);
+    expect(files.length).toBeLessThan(Object.keys(LIB).length * 0.75);
   });
 
   it('stops when a file the rules import is not among those given', () => {
@@ -192,29 +208,31 @@ describe('rulesFiles', () => {
 });
 
 describe('rulesHash', () => {
-  const hash = rulesHash(LIB);
+  const hash = hashOf(LIB);
 
   it('is 16 hex digits, whatever order the files come in', () => {
     const reversed = Object.fromEntries(Object.entries(LIB).reverse());
 
     expect(hash).toMatch(/^[0-9a-f]{16}$/);
-    expect(rulesHash(reversed)).toBe(hash);
+    expect(hashOf(reversed)).toBe(hash);
   });
 
   it('changes when a file the server runs changes', () => {
-    for (const path of ['physics.ts', 'controls.ts', 'online/room.ts', 'online/protocol.ts']) {
-      expect(rulesHash(edited(LIB, path, (text) => `${text}\n// changed`)), path).not.toBe(hash);
+    for (const path of ['physics.ts', 'match.ts', 'online/room.ts', SERVER_ENGINE]) {
+      expect(hashOf(edited(LIB, path, (text) => `${text}\n// changed`)), path).not.toBe(hash);
     }
     expect(
-      rulesHash(
-        edited(LIB, 'physics.ts', (text) => text.replace('jumpSpeed: 8.5', 'jumpSpeed: 9')),
-      ),
+      hashOf(edited(LIB, 'physics.ts', (text) => text.replace('jumpSpeed: 8.5', 'jumpSpeed: 9'))),
     ).not.toBe(hash);
   });
 
+  it('changes with the version of the physics engine', () => {
+    expect(hashOf(LIB, '0.22.0')).not.toBe(hash);
+  });
+
   it('stays when a file the server never runs changes', () => {
-    for (const path of ['enemies.ts', 'game.ts', 'online/interpolation.ts']) {
-      expect(rulesHash(edited(LIB, path, (text) => `${text}\n// changed`)), path).toBe(hash);
+    for (const path of ['hud.ts', 'game.ts', 'online/interpolation.ts']) {
+      expect(hashOf(edited(LIB, path, (text) => `${text}\n// changed`)), path).toBe(hash);
     }
   });
 
@@ -226,8 +244,8 @@ describe('rulesHash', () => {
     );
 
     expect(rulesFiles(importing)).toContain('game.ts');
-    expect(rulesHash(edited(importing, 'game.ts', (text) => `${text}\n// changed`))).not.toBe(
-      rulesHash(importing),
+    expect(hashOf(edited(importing, 'game.ts', (text) => `${text}\n// changed`))).not.toBe(
+      hashOf(importing),
     );
   });
 });

@@ -1,4 +1,6 @@
 import type { MakeDrawer } from '@/modules/game/engine/drawer';
+import { createDrawnCamera } from '@/modules/game/engine/drawnCamera';
+import { createHudReports, type HudEvents } from '@/modules/game/engine/hudReports';
 import { createKeyboardInput } from '@/modules/game/engine/input';
 import { createMatchEngine } from '@/modules/game/engine/matchEngine';
 import { createMatchViews } from '@/modules/game/engine/matchViews';
@@ -8,22 +10,30 @@ import {
   createRemoteSource,
   type RemoteSource,
   type RemoteSourceEvents,
+  type SeatShot,
 } from '@/modules/game/engine/remoteSource';
+import { createScopeView } from '@/modules/game/engine/scope';
+import { createScopeControl } from '@/modules/game/engine/scopeControl';
+import { createSoundPlayer } from '@/modules/game/engine/sound';
 import type { AssetProgress, AssetStore } from '@/modules/game/infra/assetStore';
 import { characterModel } from '@/modules/game/infra/characterModels';
 import { CONTENT } from '@/modules/game/infra/content';
 import { DEFAULT_LOOK } from '@/modules/game/infra/look';
 import { propModelsOf, weaponModelsOf } from '@/modules/game/infra/propModels';
 import { storedQuality } from '@/modules/game/infra/quality.storage';
+import { SOUND_FILES } from '@/modules/game/infra/soundFiles';
 import { characterTuningOf } from '@/modules/game/lib/character';
 import { type Content, levelOf } from '@/modules/game/lib/content';
 import type { Look } from '@/modules/game/lib/look';
+import type { SeatFrame } from '@/modules/game/lib/matchFrame';
 import type { Quality } from '@/modules/game/lib/quality';
+import type { GameEvent } from '@/modules/game/lib/step/events';
+import { aimSpeedOf } from '@/modules/game/lib/step/readouts';
 
 /** The match's handle: what the server says goes to its source (`engine/remoteSource.ts`). */
 export interface OnlineGame extends Pick<
   RemoteSource,
-  'welcome' | 'state' | 'bufferDepth' | 'predictionStats'
+  'welcome' | 'state' | 'roster' | 'bufferDepth' | 'predictionStats'
 > {
   /**
    * The name tag over each seat's character, by seat; `null` for none (her own, a free seat).
@@ -44,7 +54,14 @@ export interface OnlineGame extends Pick<
 }
 
 /** How the online game reports to the page. Called from the frame loop: keep them cheap. */
-export interface OnlineGameEvents extends RemoteSourceEvents {
+export interface OnlineGameEvents extends RemoteSourceEvents, HudEvents {
+  /**
+   * Her health changed (whole points, 0 = down; her character's `health` is full), as the server's
+   * newest state has it: a drop is a hit.
+   */
+  onPlayerHealth?(health: number): void;
+  /** Her health as she takes her seat, or returns to it: no hit, however little she has. */
+  onHealthRetuned?(health: number): void;
   /** The pointer was locked to the game, or let go (Escape, another window). */
   onPointerLock?(locked: boolean): void;
   /** How far along the models' files are. */
@@ -86,9 +103,10 @@ export interface CreateOnlineGameParams {
  *
  * Browser-only (WebGL, unless `drawer` gives three.js's new renderer, which starts after this
  * returns and tells `events.onFailure` if it cannot). Everything it creates is released by
- * `dispose()`. The server steps the match and has nothing but players in it yet, so what only a
- * single-player game runs is not loaded: the rules' step (`lib/match.ts`), the physics engine, and
- * what the engine has for the enemies, the laser's cuts, the sound, the scope and the lights thrown.
+ * `dispose()`. Her sounds, her scope, the camera's shake and kick and what the HUD is told are
+ * single-player's own. The server steps the match, so what only a single-player game runs is not
+ * loaded: the rules' step (`lib/match.ts`), the physics engine, and what the engine has for the
+ * enemies, the laser's cuts and the lights thrown.
  */
 export function createOnlineGame(
   container: HTMLElement,
@@ -128,7 +146,20 @@ export function createOnlineGame(
   const { stage, store, follow, crowd, keyboard, mouse } = engine;
   const { renderer, scene } = stage;
   const { camera } = follow;
-  source.start({ keyboard, mouse, follow });
+
+  /** What the frame is drawn from: the camera, turned by what only shows. The aim reads `camera`. */
+  const drawn = createDrawnCamera();
+  const scope = createScopeControl({ mouse, follow });
+  const scopeView = createScopeView();
+  // With a scope up a frame is drawn in passes: counted for the whole frame, not for its last.
+  renderer.info.autoReset = false;
+  const sound = createSoundPlayer(container, { sounds: content.sounds, library: SOUND_FILES });
+  const hud = createHudReports(events);
+  /** Her seat as last drawn, and her health as the page was last told it: `null` before either. */
+  let hers: SeatFrame | null = null;
+  let healthShown: number | null = null;
+  /** Whose page this is, as last drawn. */
+  let seatOfPage = 0;
 
   const views = createMatchViews(scene, {
     content,
@@ -142,6 +173,70 @@ export function createOnlineGame(
     lights: null,
     crowd,
   });
+  /** Play what the match caused, as she hears and sees it. */
+  function play(happened: readonly GameEvent[]) {
+    for (const event of happened) {
+      switch (event.kind) {
+        case 'sound':
+          sound.play(event.cue);
+          break;
+        case 'file':
+          sound.playFile(event.file, event.heard);
+          break;
+        case 'loop':
+          sound.loop(event.name, event.tone);
+          break;
+        case 'reloading':
+          hud.reloading(event.seconds);
+          break;
+        case 'exploded':
+          if (hers) {
+            drawn.jolt({
+              at: event.at,
+              radius: event.radius,
+              from: hers.state.player.position,
+            });
+          }
+          break;
+        // Her shots are everyone's shots' (`fire`); her health is read off her newest state; and a
+        // pick is drawn from the switch it begins. There are no enemies.
+      }
+    }
+  }
+
+  /** Flash the muzzle of each weapon that fired, and kick the view for her own. */
+  function fire(shots: readonly SeatShot[]) {
+    for (const { seat, recoil } of shots) {
+      views.seats[seat]?.player.fire(recoil);
+      if (recoil && hers && seat === seatOfPage) {
+        drawn.kick(recoil);
+      }
+    }
+  }
+
+  /** Tell the page her health when it changes, in whole points, as the HUD shows it. */
+  function reportHealth({ state }: SeatFrame) {
+    const health = Math.ceil(state.vitals.health);
+    if (health !== healthShown) {
+      if (healthShown === null) {
+        events.onHealthRetuned?.(health);
+      } else {
+        events.onPlayerHealth?.(health);
+      }
+      healthShown = health;
+    }
+  }
+
+  source.start({
+    keyboard,
+    mouse,
+    follow,
+    aimed: drawn.aimed,
+    happened: play,
+    fired: fire,
+    quiet: sound.hush,
+  });
+
   const tags = createNameTags(container, {
     camera,
     canvas: renderer.domElement,
@@ -151,7 +246,29 @@ export function createOnlineGame(
     views,
     source: {
       ...source,
-      draw({ seats }) {
+      frame(times) {
+        const frame = source.frame(times);
+        seatOfPage = frame.you;
+        hers = frame.seats[frame.you];
+        if (hers) {
+          const { setup, state } = hers;
+          scope.raise({ setup, state, real: times.real });
+          // The mouse aims at the speed of the weapon in her hand, slower as a scope zooms in.
+          mouse.setAimSpeed(aimSpeedOf(setup, state.armed) * scope.aimSpeed());
+          hud.report({
+            setup,
+            state,
+            fieldOfView: scope.fieldOfView(camera.fov),
+            height: stage.height(),
+            scoped: scope.through(),
+          });
+          reportHealth(hers);
+        }
+
+        return frame;
+      },
+
+      draw({ seats, real, alpha }) {
         // The camera is placed: the tags are put where it sees the heads, as turned this frame.
         camera.updateMatrixWorld();
         views.seats.forEach((seat, index) => {
@@ -166,14 +283,26 @@ export function createOnlineGame(
             });
           }
         });
-        stage.drawer.ahead(scene);
-        stage.drawer.draw(scene, camera);
+        scopeView.draw({
+          drawer: stage.drawer,
+          scene,
+          camera: drawn.turn({ camera, real, alpha, strength: follow.lens().shake }),
+          ...scope.drawn(),
+          width: stage.width(),
+          height: stage.height(),
+          real,
+        });
       },
     },
   });
 
   return {
-    welcome: source.welcome,
+    welcome(message) {
+      // Told again as she takes the seat: no hit, whatever it was before.
+      healthShown = null;
+      source.welcome(message);
+    },
+    roster: source.roster,
     state: source.state,
     setLabels: tags.setLabels,
     setActive: source.setActive,
@@ -185,6 +314,8 @@ export function createOnlineGame(
       engine.stop();
       source.dispose();
       views.dispose();
+      scopeView.dispose();
+      sound.dispose();
       tags.dispose();
       engine.dispose();
     },

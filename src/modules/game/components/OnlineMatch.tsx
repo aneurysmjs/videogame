@@ -5,6 +5,7 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -14,14 +15,19 @@ import { Button } from '@/components/ui/button';
 import { createLatest } from '@/lib/createLatest';
 import type { MessageKey } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
+import { AimAreaRing } from '@/modules/game/components/AimAreaRing';
+import { ChargeIndicator } from '@/modules/game/components/ChargeIndicator';
 import { Crosshair } from '@/modules/game/components/Crosshair';
+import { InterceptorAmmo } from '@/modules/game/components/InterceptorAmmo';
 import { LoadingBar } from '@/modules/game/components/LoadingBar';
 import { MouseHint } from '@/modules/game/components/MouseHint';
 import { NetReadout, type Readout } from '@/modules/game/components/NetReadout';
 import { OnlineMenu } from '@/modules/game/components/OnlineMenu';
+import { PlayerHud } from '@/modules/game/components/PlayerHud';
+import { WeaponBar } from '@/modules/game/components/WeaponBar';
 import type { OnlineGame } from '@/modules/game/engine/createOnlineGame';
 import { type AssetProgress, createAssetStore } from '@/modules/game/infra/assetStore';
-import { GAME_LEVEL } from '@/modules/game/infra/content';
+import { CONTENT, DEFAULT_TUNING, GAME_LEVEL } from '@/modules/game/infra/content';
 import { loadDrawer } from '@/modules/game/infra/loadDrawer';
 import {
   type ConnectionStatus,
@@ -31,6 +37,20 @@ import {
 import type { PlayDestination } from '@/modules/game/infra/playTickets';
 import { modelFileSize } from '@/modules/game/infra/propModels';
 import { readQualityTier } from '@/modules/game/infra/quality.storage';
+import { characterTuningOf } from '@/modules/game/lib/character';
+import type { Loadout } from '@/modules/game/lib/content';
+import {
+  type HudState,
+  initialHud,
+  INITIAL_WEAPON_HUD,
+  NO_SQUAD_AMMO,
+  reportHealth,
+  retuneHealth,
+  type SquadAmmo,
+  type WeaponHud,
+  weaponSlots,
+} from '@/modules/game/lib/hud';
+import { characterOf } from '@/modules/game/lib/loadout';
 import type { RosterSeat, WelcomeMessage } from '@/modules/game/lib/online/protocol';
 import { roomLink } from '@/modules/game/lib/onlineClient/roomLink';
 import {
@@ -47,6 +67,10 @@ import {
 } from '@/modules/game/lib/onlineClient/session';
 import { QUALITIES } from '@/modules/game/lib/quality';
 import { DEFAULT_RENDERER, type RendererChoice } from '@/modules/game/lib/renderer';
+
+/** All of the health of who `loadout` names, as the game ships her: online plays no other. */
+const maxHealthOf = ({ character }: Loadout): number =>
+  characterTuningOf({ tuning: DEFAULT_TUNING, character: characterOf(CONTENT, character) }).health;
 
 type EngineStatus = 'waiting' | 'loading' | 'running' | 'error';
 
@@ -98,6 +122,11 @@ interface OnlineMatchProps {
   uid: string;
   /** Make a room, or join one by its code. */
   destination: PlayDestination;
+  /**
+   * What she asks to play with, kept for the whole match: keep it the same from render to render.
+   * What she plays is the server's word (`welcome`), and the HUD lists that.
+   */
+  loadout: Loadout;
   /** The admin's readout: the buffer's depth, what comes in a second, and the prediction. */
   detailed: boolean;
   /** Seated in room `code`: the page's address names it from now on. */
@@ -123,6 +152,7 @@ interface OnlineMatchProps {
 export const OnlineMatch: FC<OnlineMatchProps> = ({
   uid,
   destination,
+  loadout,
   detailed,
   onRoom,
   onStart,
@@ -155,6 +185,17 @@ export const OnlineMatch: FC<OnlineMatchProps> = ({
   const [menuOpen, setMenuOpen] = useState(false);
   const [loading] = useState(() => createLatest<AssetProgress>({ loaded: 0, total: 0 }));
   const [assets] = useState(() => createAssetStore({ sizeOf: modelFileSize }));
+  /** What the HUD shows, kept out of this component's state: only what shows it reads it. */
+  const [hud] = useState(() => createLatest<HudState>(initialHud(maxHealthOf(loadout))));
+  const [weapon] = useState(() => createLatest<WeaponHud>(INITIAL_WEAPON_HUD));
+  const [spread] = useState(() => createLatest(0));
+  const [charge] = useState(() => createLatest(0));
+  const [aimArea] = useState(() => createLatest(0));
+  const [scoped] = useState(() => createLatest(false));
+  const [interceptors] = useState(() => createLatest<SquadAmmo>(NO_SQUAD_AMMO));
+  /** What she plays with: what she asked for until the server says. */
+  const playing = seats[you]?.loadout ?? loadout;
+  const slots = useMemo(() => weaponSlots(CONTENT, playing), [playing]);
   const ending = status.kind === 'ended' ? status.ending : null;
 
   const seated = useEffectEvent((welcome: WelcomeMessage) => {
@@ -164,6 +205,9 @@ export const OnlineMatch: FC<OnlineMatchProps> = ({
     setYou(welcome.you);
     setSeats(welcome.seats);
     onRoom(welcome.room);
+    if (welcome.loadoutRefused) {
+      toast.warning(t('online.loadout_refused'));
+    }
   });
 
   const showRoster = useEffectEvent((next: (RosterSeat | null)[]) => {
@@ -198,6 +242,7 @@ export const OnlineMatch: FC<OnlineMatchProps> = ({
     const connection = createPlayConnection({
       uid,
       destination,
+      loadout,
       events: {
         onStatus: setStatus,
         onWelcome: (message) => {
@@ -210,7 +255,14 @@ export const OnlineMatch: FC<OnlineMatchProps> = ({
           }
         },
         onState: (state) => engine?.state(state),
-        onRoster: showRoster,
+        onRoster: (next) => {
+          // The engine first: a tag is put over whoever is in the seat now.
+          engine?.roster(next);
+          if (welcome) {
+            welcome = { ...welcome, seats: next };
+          }
+          showRoster(next);
+        },
       },
     });
     connectionRef.current = connection;
@@ -248,6 +300,14 @@ export const OnlineMatch: FC<OnlineMatchProps> = ({
               onInput: (controls) => connection.send(controls),
               onPointerLock,
               onLoading: loading.set,
+              onPlayerHealth: (health) => hud.set(reportHealth(hud.get(), health)),
+              onHealthRetuned: (health) => hud.set(retuneHealth(hud.get(), health)),
+              onWeapon: weapon.set,
+              onSpread: spread.set,
+              onCharge: charge.set,
+              onAimArea: aimArea.set,
+              onScoped: scoped.set,
+              onInterceptors: interceptors.set,
               onFrame: (frame) => connection.noteFrame(frame),
               onCorrection: (correction) => connection.noteCorrection(correction),
               onMark: () => {
@@ -274,7 +334,22 @@ export const OnlineMatch: FC<OnlineMatchProps> = ({
       engine?.dispose();
       engineRef.current = null;
     };
-  }, [uid, destination, assets, loading, renderer, quality]);
+  }, [
+    uid,
+    destination,
+    loadout,
+    assets,
+    loading,
+    hud,
+    weapon,
+    spread,
+    charge,
+    aimArea,
+    scoped,
+    interceptors,
+    renderer,
+    quality,
+  ]);
 
   // The tags over the other players' heads: their handles, or "Player 2".
   useEffect(() => {
@@ -395,6 +470,52 @@ export const OnlineMatch: FC<OnlineMatchProps> = ({
                 ? t('online.status.waiting')
                 : null;
 
+  /** Who is in the room, in the corner her health is in. */
+  const roomPanel = room !== null && ending === null && (
+    <section
+      aria-label={t('online.room', { code: room })}
+      className="flex w-56 flex-col gap-2 rounded-lg bg-background/85 p-3 text-sm text-foreground shadow-md backdrop-blur"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="font-mono font-semibold">{t('online.room', { code: room })}</h2>
+        <Button size="sm" variant="outline" onClick={copyLink}>
+          <CopyIcon />
+          {t('online.copy_link')}
+        </Button>
+      </div>
+      <ul aria-label={t('online.seats')} className="flex flex-col gap-1 text-xs">
+        {seats.map((seat, index) => (
+          // Seats are a fixed list: a seat's place is what it is.
+          <li key={index} className="flex items-center gap-2">
+            <span
+              aria-hidden
+              className={cn(
+                'size-2 rounded-full',
+                seat === null
+                  ? 'bg-muted-foreground/30'
+                  : seat.connected
+                    ? 'bg-emerald-500'
+                    : 'bg-amber-500',
+              )}
+            />
+            {seat === null ? (
+              <span className="text-muted-foreground">{t('online.seat.free')}</span>
+            ) : (
+              <span>
+                {index === you
+                  ? t('online.seat.you', { name: nameOf(seat, index) })
+                  : nameOf(seat, index)}
+                {!seat.connected && (
+                  <span className="text-muted-foreground"> {t('online.seat.reconnecting')}</span>
+                )}
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+
   return (
     <div className="relative size-full overflow-hidden bg-[#9ccbea]">
       {/* `application` is the ARIA role for a surface that takes its own keyboard input, so it
@@ -416,52 +537,12 @@ export const OnlineMatch: FC<OnlineMatchProps> = ({
         </p>
       )}
 
-      {room !== null && ending === null && (
-        <section
-          aria-label={t('online.room', { code: room })}
-          className="absolute top-4 left-4 flex w-56 flex-col gap-2 rounded-lg bg-background/85 p-3 text-sm text-foreground shadow-md backdrop-blur"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="font-mono font-semibold">{t('online.room', { code: room })}</h2>
-            <Button size="sm" variant="outline" onClick={copyLink}>
-              <CopyIcon />
-              {t('online.copy_link')}
-            </Button>
-          </div>
-          <ul aria-label={t('online.seats')} className="flex flex-col gap-1 text-xs">
-            {seats.map((seat, index) => (
-              // Seats are a fixed list: a seat's place is what it is.
-              <li key={index} className="flex items-center gap-2">
-                <span
-                  aria-hidden
-                  className={cn(
-                    'size-2 rounded-full',
-                    seat === null
-                      ? 'bg-muted-foreground/30'
-                      : seat.connected
-                        ? 'bg-emerald-500'
-                        : 'bg-amber-500',
-                  )}
-                />
-                {seat === null ? (
-                  <span className="text-muted-foreground">{t('online.seat.free')}</span>
-                ) : (
-                  <span>
-                    {index === you
-                      ? t('online.seat.you', { name: nameOf(seat, index) })
-                      : nameOf(seat, index)}
-                    {!seat.connected && (
-                      <span className="text-muted-foreground">
-                        {' '}
-                        {t('online.seat.reconnecting')}
-                      </span>
-                    )}
-                  </span>
-                )}
-              </li>
-            ))}
-          </ul>
-        </section>
+      {running ? (
+        <PlayerHud hud={hud} maxHealth={maxHealthOf(playing)} above={roomPanel}>
+          <InterceptorAmmo ammo={interceptors} />
+        </PlayerHud>
+      ) : (
+        <div className="absolute top-4 left-4">{roomPanel}</div>
       )}
 
       {line !== null && (
@@ -472,20 +553,22 @@ export const OnlineMatch: FC<OnlineMatchProps> = ({
 
       {running && (
         <>
-          <Crosshair />
-          {locked ? (
-            <MouseHint className="absolute top-4 right-4" />
-          ) : (
-            !menuOpen && (
-              <div className="absolute bottom-4 left-1/2 flex -translate-x-1/2 flex-col items-center gap-2">
+          <AimAreaRing radius={aimArea} charge={charge} weapon={weapon} />
+          <Crosshair spread={spread} weapon={weapon} scoped={scoped} />
+          <ChargeIndicator charge={charge} aimArea={aimArea} />
+          <WeaponBar slots={slots} weapon={weapon} className="absolute right-4 bottom-4" />
+          {locked && <MouseHint className="absolute top-4 right-4" />}
+          <div className="absolute bottom-4 left-1/2 flex -translate-x-1/2 flex-col items-center gap-2">
+            <LoadingBar progress={loading} />
+            {!locked && !menuOpen && (
+              <>
                 <Button onClick={play}>{t('online.look')}</Button>
                 <p className="rounded-lg bg-background/70 px-3 py-1 text-xs text-muted-foreground backdrop-blur">
                   {t('online.controls')}
                 </p>
-              </div>
-            )
-          )}
-          <LoadingBar progress={loading} className="absolute right-4 bottom-4" />
+              </>
+            )}
+          </div>
           <NetReadout
             read={readout}
             detailed={detailed}

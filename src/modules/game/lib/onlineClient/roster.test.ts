@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { rosterNews, seatLabels } from '@/modules/game/lib/onlineClient/roster';
+import { TEST_LOADOUT } from '@/modules/game/lib/onlineClient/testStates';
 
-const ANA = { name: 'ana', connected: true };
-const BEN = { name: 'ben', connected: true };
+const ANA = { name: 'ana', connected: true, loadout: TEST_LOADOUT };
+const BEN = { name: 'ben', connected: true, loadout: TEST_LOADOUT };
 
 describe('what changed among the seats', () => {
   it('is nothing when nothing changed', () => {
@@ -26,7 +27,7 @@ describe('what changed among the seats', () => {
   });
 
   it('reads a player without a handle, and a room that grew', () => {
-    expect(rosterNews([ANA], [ANA, { name: null, connected: true }])).toEqual([
+    expect(rosterNews([ANA], [ANA, { ...ANA, name: null }])).toEqual([
       { seat: 1, name: null, change: 'joined' },
     ]);
   });
@@ -35,7 +36,7 @@ describe('what changed among the seats', () => {
 describe('the name tags', () => {
   it('name every other player, by handle or by seat, and not her', () => {
     expect(
-      seatLabels([ANA, { name: null, connected: false }, null, BEN], {
+      seatLabels([ANA, { ...ANA, name: null, connected: false }, null, BEN], {
         you: 0,
         unnamed: (seat) => `Player ${seat + 1}`,
       }),

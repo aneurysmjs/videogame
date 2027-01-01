@@ -1,19 +1,27 @@
-import { describe, expect, it } from 'vitest';
-import { CONTENT } from '@/modules/game/infra/content';
-import { TEST_LEVEL, TEST_TUNING } from '@/modules/game/lib/fixtures';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { loadPhysics, type RapierModule } from '@/modules/game/engine/physicsWorld';
+import { CONTENT, GAME_LEVEL } from '@/modules/game/infra/content';
+import type { Loadout } from '@/modules/game/lib/content';
+import {
+  TEST_CONTENT,
+  TEST_INPUT,
+  TEST_LEVEL,
+  TEST_LEVEL_DEFINITION,
+} from '@/modules/game/lib/fixtures';
 import type { Level, Vec3 } from '@/modules/game/lib/level';
-import { defaultCharacter } from '@/modules/game/lib/loadout';
 import {
   encodeMessage,
   type PlayerInput,
   readClientMessage,
-  type SeatState,
+  type SentSeat,
 } from '@/modules/game/lib/online/protocol';
 import {
   createRoom,
+  matchSetupOf,
   queueSeatInput,
   type Room,
   type RoomSetup,
+  roomSetupOf,
   stepRoom,
   takeSeat,
 } from '@/modules/game/lib/online/room';
@@ -24,25 +32,37 @@ import {
   PREDICTION,
   type Prediction,
   predictInput,
-  predictionSetup,
+  type PredictionSetup,
+  predictionSetupOf,
   predictStep,
   restartPrediction,
   START_PREDICTION,
   type StateTaken,
   takeState,
 } from '@/modules/game/lib/onlineClient/prediction';
+import { TEST_LOADOUT, testSeat } from '@/modules/game/lib/onlineClient/testStates';
 import { createPlayerState, type PlayerState } from '@/modules/game/lib/physics';
-import { roomSetups } from '../../../../../server/setups';
+import { isAlive } from '@/modules/game/lib/vitals';
+import { createRoomWorlds } from '../../../../../server/worlds';
 
-const SETUP = predictionSetup({
-  level: TEST_LEVEL,
-  seats: 2,
-  speed: TEST_TUNING.characters['test-player'].speed,
-});
+/** A room's setup on `level`, with the tests' content. */
+function roomOn(level: Level): RoomSetup {
+  const { id } = TEST_LEVEL_DEFINITION;
+
+  return roomSetupOf({ ...TEST_CONTENT, levels: [{ ...TEST_LEVEL_DEFINITION, ...level }] }, id);
+}
+
+/** What the player in seat 0 of a room on `setup` is predicted on, playing `loadout`. */
+function predictedOn(setup: RoomSetup, loadout: Loadout = TEST_LOADOUT): PredictionSetup {
+  return predictionSetupOf(matchSetupOf(roomWithAna(setup, loadout), setup), 0);
+}
+
+const ROOM = roomOn(TEST_LEVEL);
+const SETUP = predictedOn(ROOM);
 
 /** Input `seq`, standing still unless `change` says otherwise. */
 function input(seq: number, change: Partial<PlayerInput> = {}): PlayerInput {
-  return { seq, forward: 0, strafe: 0, turn: 0, jump: false, yaw: 0, pointing: null, ...change };
+  return { ...TEST_INPUT, seq, ...change };
 }
 
 /** `input` as the server reads it: sent as text, and read back with the server's reader. */
@@ -57,7 +77,7 @@ function asRead(sent: PlayerInput): PlayerInput {
 
 const AXES = [-1, 0, 1] as const;
 
-/** Inputs a player at random sends: keys held for a while, the camera turning, jumps, aim. */
+/** Inputs a player at random sends: keys held for a while, the camera turning, jumps, shots. */
 function randomInputs(random: Random, count: number): PlayerInput[] {
   const inputs: PlayerInput[] = [];
   let keys = input(0);
@@ -68,17 +88,29 @@ function randomInputs(random: Random, count: number): PlayerInput[] {
         forward: AXES[Math.floor(random() * 3)],
         strafe: AXES[Math.floor(random() * 3)],
         turn: AXES[Math.floor(random() * 3)],
+        run: random() < 0.6,
       });
     }
     yaw += (random() - 0.5) * 0.2;
-    const pointing = random() < 0.5 ? null : (random() - 0.5) * 2 * Math.PI;
+    const pitch = -random() * 0.5;
+    const held = seq % 90 < 50;
     inputs.push(
       asRead({
         ...keys,
         seq,
         jump: random() < 0.03,
         yaw: Math.atan2(Math.sin(yaw), Math.cos(yaw)),
-        pointing,
+        aim: {
+          origin: { x: 0, y: 2, z: 0 },
+          direction: {
+            x: Math.sin(yaw) * Math.cos(pitch),
+            y: Math.sin(pitch),
+            z: Math.cos(yaw) * Math.cos(pitch),
+          },
+          near: 1,
+        },
+        trigger: { held, pressed: seq % 90 === 0, released: seq % 90 === 50 },
+        swap: seq % 200 === 0,
       }),
     );
   }
@@ -86,11 +118,12 @@ function randomInputs(random: Random, count: number): PlayerInput[] {
   return inputs;
 }
 
-/** A room on `setup` with `ana` in seat 0. */
-function roomWithAna(setup: RoomSetup): Room {
-  const taken = takeSeat(createRoom({ code: 'K7QF3M', level: 'test-level', seats: 2 }), {
+/** A room on `setup` with `ana` in seat 0, playing `loadout`. */
+function roomWithAna(setup: RoomSetup, loadout: Loadout = TEST_LOADOUT): Room {
+  const taken = takeSeat(createRoom({ code: 'K7QF3M', setup, seats: 2 }), {
     account: 'ana',
     name: 'ana',
+    loadout,
     setup,
   });
   if (!taken) {
@@ -99,17 +132,9 @@ function roomWithAna(setup: RoomSetup): Room {
   return taken.room;
 }
 
-function anaOf(room: Room): PlayerState {
-  const seat = room.seats[0];
-  if (!seat) {
-    throw new Error('Ana left.');
-  }
-  return seat.player;
-}
-
 /** Her seat as a state carries it, at `player`, the server having used inputs up to `ack`. */
-function seatAt(player: PlayerState, ack: number | null): SeatState {
-  return { connected: true, ack, player };
+function seatAt(player: PlayerState, ack: number | null): SentSeat {
+  return testSeat(player, { ack });
 }
 
 /** A prediction that has taken one state (tick 1, no input used) at `player`. */
@@ -118,46 +143,76 @@ function startedAt(player: PlayerState): Prediction {
     seat: seatAt(player, null),
     tick: 1,
     setup: SETUP,
-    index: 0,
   }).prediction;
 }
 
 const SPAWN = createPlayerState(TEST_LEVEL.spawn);
 
 describe("her step, as the server's", () => {
-  it.each([
-    ['the tests’ level, at the tests’ speed', SETUP],
-    [
-      'yard, at the shipped speed',
-      predictionSetup({
-        level: CONTENT.levels.find((level) => level.id === 'yard') as Level,
-        seats: 2,
-        speed: defaultCharacter(CONTENT).tuning.speed,
-      }),
-    ],
-  ])('is the room’s step to the last digit, on %s', (_, setup) => {
-    let room = roomWithAna(setup);
-    let predicted = anaOf(room);
-    for (const each of randomInputs(seededRandom(7), 3_600)) {
-      room = stepRoom(queueSeatInput(room, { seat: 0, input: each }), setup).room;
-      predicted = predictStep(predicted, { input: each, setup, seat: 0 });
-      expect(predicted).toStrictEqual(anaOf(room));
-    }
-    // She went somewhere: the walk is no standing still.
-    expect(predicted.position).not.toEqual(createPlayerState(setup.spawns[0]).position);
+  let rapier: RapierModule;
+
+  beforeAll(async () => {
+    rapier = await loadPhysics();
   });
 
-  it('works out each level as the game server does', () => {
-    for (const [id, setup] of roomSetups(CONTENT)) {
-      const level = CONTENT.levels.find((each) => each.id === id) as Level;
-      expect(
-        predictionSetup({
-          level,
-          seats: setup.spawns.length,
-          speed: defaultCharacter(CONTENT).tuning.speed,
-        }),
-      ).toStrictEqual(setup);
+  const [first] = CONTENT.characters;
+  const on = (weapons: readonly string[]): Loadout => ({
+    character: first.id,
+    weapons,
+    drones: ['sentinel', 'medic'],
+  });
+  const YARD = roomSetupOf(CONTENT, GAME_LEVEL);
+
+  it.each([
+    ['the tests’ level, with the tests’ weapons', ROOM, TEST_LOADOUT],
+    ['yard, with her guns', YARD, on(['compact-gun', 'laser'])],
+    ['yard, with a launcher that throws her about', YARD, on(['rocket-launcher', 'frag-grenade'])],
+  ])('is the match’s step to the last digit, on %s', (_, setup, loadout) => {
+    const predictedBy = predictedOn(setup, loadout);
+    const worlds = createRoomWorlds(rapier, { setup, seats: 2 });
+    let room = roomWithAna(setup, loadout);
+    const expected: PlayerState[] = [];
+    const actual: PlayerState[] = [];
+    let moved = 0;
+    for (const each of randomInputs(seededRandom(7), 3_600)) {
+      const { player, vitals, salvo } = room.match.seats[0];
+      const footing = {
+        alive: isAlive(vitals),
+        salvoAt: salvo.phase === 'idle' ? null : salvo.center,
+      };
+      const predicted = predictStep(player, { input: each, setup: predictedBy, footing });
+      room = stepRoom(queueSeatInput(room, { seat: 0, input: each }), {
+        setup,
+        bodies: worlds.bodies,
+      }).room;
+      const now = room.match.seats[0];
+      const thrown = room.match.shared.explosions.going.some(({ age }) => age < 1 / 60);
+      // A blast throws her and a respawn moves her: neither is her step's.
+      if (!thrown && isAlive(vitals) === isAlive(now.vitals)) {
+        expected.push(now.player);
+        actual.push(predicted);
+      }
+      moved += Math.hypot(now.player.velocity.x, now.player.velocity.z) > 0.1 ? 1 : 0;
     }
+    worlds.free();
+
+    expect(actual).toStrictEqual(expected);
+    expect(actual.length).toBeGreaterThan(3_000);
+    expect(moved).toBeGreaterThan(1_000);
+  });
+
+  it('walks slower than it runs', () => {
+    const start = createPlayerState(SETUP.spawn);
+    const along = (run: boolean) => {
+      let player = start;
+      for (let seq = 1; seq <= 30; seq++) {
+        player = predictStep(player, { input: input(seq, { forward: 1, run }), setup: SETUP });
+      }
+      return Math.hypot(player.position.x - start.position.x, player.position.z - start.position.z);
+    };
+
+    expect(along(false)).toBeGreaterThan(0);
+    expect(along(false) / along(true)).toBeCloseTo(SETUP.walkSpeed / SETUP.speed, 1);
   });
 });
 
@@ -166,7 +221,6 @@ describe('predicting her', () => {
     const sent = predictInput(START_PREDICTION, {
       input: input(1, { forward: 1 }),
       setup: SETUP,
-      seat: 0,
     });
     expect(sent.player).toBeNull();
     expect(sent.pending).toEqual([input(1, { forward: 1 })]);
@@ -175,9 +229,9 @@ describe('predicting her', () => {
 
   it('moves her at once, with the step the server will take', () => {
     const started = startedAt(SPAWN);
-    const moved = predictInput(started, { input: input(1, { forward: 1 }), setup: SETUP, seat: 0 });
+    const moved = predictInput(started, { input: input(1, { forward: 1 }), setup: SETUP });
     expect(moved.player).toStrictEqual(
-      predictStep(SPAWN, { input: input(1, { forward: 1 }), setup: SETUP, seat: 0 }),
+      predictStep(SPAWN, { input: input(1, { forward: 1 }), setup: SETUP }),
     );
     expect(moved.player?.position).not.toEqual(SPAWN.position);
     expect(moved.before).toBe(started.player);
@@ -187,17 +241,16 @@ describe('predicting her', () => {
     let prediction = startedAt(SPAWN);
     const sent = [1, 2, 3, 4].map((seq) => input(seq, { forward: 1 }));
     for (const each of sent) {
-      prediction = predictInput(prediction, { input: each, setup: SETUP, seat: 0 });
+      prediction = predictInput(prediction, { input: each, setup: SETUP });
     }
     // The server used 1 and 2: its answer is her after them.
     const answer = sent
       .slice(0, 2)
-      .reduce((player, each) => predictStep(player, { input: each, setup: SETUP, seat: 0 }), SPAWN);
+      .reduce((player, each) => predictStep(player, { input: each, setup: SETUP }), SPAWN);
     const taken = takeState(prediction, {
       seat: seatAt(answer, 2),
       tick: 3,
       setup: SETUP,
-      index: 0,
     });
     expect(taken.prediction.pending).toEqual(sent.slice(2));
     expect(taken.prediction.player).toStrictEqual(prediction.player);
@@ -209,16 +262,13 @@ describe('predicting her', () => {
       seat: seatAt(SPAWN, null),
       tick: 5,
       setup: SETUP,
-      index: 0,
     }).prediction;
     const moved = createPlayerState({ x: 3, y: 0, z: 3 });
     expect(
-      takeState(prediction, { seat: seatAt(moved, null), tick: 5, setup: SETUP, index: 0 })
-        .prediction,
+      takeState(prediction, { seat: seatAt(moved, null), tick: 5, setup: SETUP }).prediction,
     ).toBe(prediction);
     expect(
-      takeState(prediction, { seat: seatAt(moved, null), tick: 4, setup: SETUP, index: 0 })
-        .prediction,
+      takeState(prediction, { seat: seatAt(moved, null), tick: 4, setup: SETUP }).prediction,
     ).toBe(prediction);
   });
 
@@ -228,7 +278,6 @@ describe('predicting her', () => {
       seat: seatAt(elsewhere, null),
       tick: 2,
       setup: SETUP,
-      index: 0,
     });
     expect(taken.prediction.player).toStrictEqual(elsewhere);
     expect(taken.correction).toBeNull();
@@ -241,7 +290,6 @@ describe('predicting her', () => {
       prediction = predictInput(prediction, {
         input: input(seq, { forward: 1 }),
         setup: SETUP,
-        seat: 0,
       });
     }
     expect(prediction.pending).toHaveLength(PREDICTION.ahead + 5);
@@ -249,7 +297,6 @@ describe('predicting her', () => {
     const more = predictInput(prediction, {
       input: input(99, { forward: 1 }),
       setup: SETUP,
-      seat: 0,
     });
     expect(more.player).toBe(prediction.player);
   });
@@ -257,7 +304,11 @@ describe('predicting her', () => {
   it('starts again on a welcome, keeping the corrections counted', () => {
     const counted: Prediction = {
       ...startedAt(SPAWN),
-      corrections: { rules: { count: 1, largest: 0.2 }, network: { count: 2, largest: 0.1 } },
+      corrections: {
+        rules: { count: 1, largest: 0.2 },
+        network: { count: 2, largest: 0.1 },
+        match: { count: 3, largest: 2 },
+      },
     };
     const again = restartPrediction(counted);
     expect(again).toEqual({ ...START_PREDICTION, corrections: counted.corrections });
@@ -280,12 +331,12 @@ interface Disagreement {
 function disagree({ by, tick, smallGap = { x: 0, y: 0, z: 0 } }: Disagreement) {
   let sent = startedAt(SPAWN);
   for (const seq of [1, 2, 3]) {
-    sent = predictInput(sent, { input: input(seq), setup: SETUP, seat: 0 });
+    sent = predictInput(sent, { input: input(seq), setup: SETUP });
   }
   const step = (player: PlayerState, seq: number) =>
-    predictStep(player, { input: input(seq), setup: SETUP, seat: 0 });
+    predictStep(player, { input: input(seq), setup: SETUP });
   const first = step(SPAWN, 1);
-  const waiting = takeState(sent, { seat: seatAt(first, 1), tick: 2, setup: SETUP, index: 0 });
+  const waiting = takeState(sent, { seat: seatAt(first, 1), tick: 2, setup: SETUP });
   expect(waiting.correction).toBeNull();
   const was = step(first, 2);
   const answer = { ...was, position: { ...was.position, x: was.position.x + by } };
@@ -294,7 +345,7 @@ function disagree({ by, tick, smallGap = { x: 0, y: 0, z: 0 } }: Disagreement) {
 
   return {
     waiting: before,
-    taken: takeState(before, { seat: seatAt(answer, 2), tick, setup: SETUP, index: 0 }),
+    taken: takeState(before, { seat: seatAt(answer, 2), tick, setup: SETUP }),
   };
 }
 
@@ -367,16 +418,15 @@ describe('a correction', () => {
     const sent = [1, 2, 3].map((seq) => input(seq, { forward: 1 }));
     let prediction = startedAt(SPAWN);
     for (const each of sent) {
-      prediction = predictInput(prediction, { input: each, setup: SETUP, seat: 0 });
+      prediction = predictInput(prediction, { input: each, setup: SETUP });
     }
     const step = (player: PlayerState, each: PlayerInput) =>
-      predictStep(player, { input: each, setup: SETUP, seat: 0 });
+      predictStep(player, { input: each, setup: SETUP });
     const afterOne = step(SPAWN, sent[0]);
     const one = takeState(prediction, {
       seat: seatAt(afterOne, 1),
       tick: 2,
       setup: SETUP,
-      index: 0,
     }).prediction;
     // Tick 3: no input came, and the server stood her still (as it does after waiting two
     // seconds), so `ack` stayed at 1.
@@ -384,7 +434,6 @@ describe('a correction', () => {
       seat: seatAt(step(afterOne, { ...sent[0], forward: 0, jump: false }), 1),
       tick: 3,
       setup: SETUP,
-      index: 0,
     });
     expect(stood.correction?.kind).toBe('network');
     // Tick 4 used 3: 2 was dropped, so `ack` went on by two in one tick.
@@ -392,7 +441,6 @@ describe('a correction', () => {
       seat: seatAt(step(afterOne, sent[2]), 3),
       tick: 3,
       setup: SETUP,
-      index: 0,
     });
     expect(dropped.correction?.kind).toBe('network');
     expect(dropped.prediction.corrections.network).toEqual({
@@ -403,12 +451,8 @@ describe('a correction', () => {
 
   it(`is the network’s past ${PREDICTION.ahead} inputs ahead, though the server uses each on time`, () => {
     // Room to run for longer than she is predicted ahead.
-    const open = predictionSetup({
-      level: { ...TEST_LEVEL, halfExtent: 50, blocks: [] },
-      seats: 2,
-      speed: TEST_TUNING.characters['test-player'].speed,
-    });
-    const start = createPlayerState(open.spawns[0]);
+    const open = predictedOn(roomOn({ ...TEST_LEVEL, halfExtent: 50, blocks: [] }));
+    const start = createPlayerState(open.spawn);
     const sent = Array.from({ length: PREDICTION.ahead + 10 }, (_, index) =>
       input(index + 1, { forward: 1 }),
     );
@@ -416,21 +460,19 @@ describe('a correction', () => {
       seat: seatAt(start, null),
       tick: 1,
       setup: open,
-      index: 0,
     }).prediction;
     for (const each of sent) {
-      prediction = predictInput(prediction, { input: each, setup: open, seat: 0 });
+      prediction = predictInput(prediction, { input: each, setup: open });
     }
     // The server uses input n at tick n + 1, on time: each state lets one more input in.
     let server = start;
     const taken: StateTaken[] = [];
     for (const [index, each] of sent.slice(0, 5).entries()) {
-      server = predictStep(server, { input: each, setup: open, seat: 0 });
+      server = predictStep(server, { input: each, setup: open });
       const next = takeState(prediction, {
         seat: seatAt(server, each.seq),
         tick: index + 2,
         setup: open,
-        index: 0,
       });
       prediction = next.prediction;
       taken.push(next);
@@ -440,5 +482,40 @@ describe('a correction', () => {
     // ...and none was the rules'.
     expect(prediction.corrections.rules.count).toBe(0);
     expect(prediction.corrections.network.count).toBe(5);
+  });
+
+  describe('by what the match did to her, which her page does not predict', () => {
+    /** She is predicted one still input ahead; the server has her `by` metres off at tick 2. */
+    function answered(
+      change: Partial<SentSeat>,
+      blasts: Parameters<typeof takeState>[1]['blasts'],
+    ) {
+      const sent = predictInput(startedAt(SPAWN), { input: input(1), setup: SETUP });
+      const stepped = predictStep(SPAWN, { input: input(1), setup: SETUP });
+      const off = { ...stepped, position: { ...stepped.position, x: stepped.position.x + 0.5 } };
+
+      return takeState(sent, {
+        seat: { ...seatAt(off, 1), ...change },
+        tick: 2,
+        blasts,
+        setup: SETUP,
+      }).correction?.kind;
+    }
+    const blast = { at: SPAWN.position, radius: 3, age: 0 };
+
+    it('is the match’s: a blast of hers that has just gone off beside her', () => {
+      expect(answered({}, [blast])).toBe('match');
+    });
+
+    it('is not for a blast that went off before, or out of reach', () => {
+      expect(answered({}, [{ ...blast, age: 0.5 }])).not.toBe('match');
+      expect(answered({}, [{ ...blast, at: { x: 40, y: 0, z: 40 } }])).not.toBe('match');
+    });
+
+    it('is the match’s as she goes down', () => {
+      const { vitals } = seatAt(SPAWN, 1);
+
+      expect(answered({ vitals: { ...vitals, health: 0, downFor: 0 } }, [])).toBe('match');
+    });
   });
 });

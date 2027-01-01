@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { type Clock, START_CLOCK, STEP, tick } from '@/modules/game/lib/clock';
-import { TEST_TUNING } from '@/modules/game/lib/fixtures';
+import {
+  TEST_CONTENT,
+  TEST_INPUT,
+  TEST_LEVEL_DEFINITION,
+  TEST_TUNING,
+} from '@/modules/game/lib/fixtures';
 import type { Block, Level, Vec3 } from '@/modules/game/lib/level';
 import {
   encodeMessage,
@@ -9,9 +14,11 @@ import {
 } from '@/modules/game/lib/online/protocol';
 import {
   createRoom,
+  matchSetupOf,
   queueSeatInput,
   type Room,
   type RoomSetup,
+  roomSetupOf,
   stepRoom,
   takeSeat,
 } from '@/modules/game/lib/online/room';
@@ -39,10 +46,11 @@ import {
   PREDICTION,
   type Prediction,
   predictInput,
-  predictionSetup,
+  predictionSetupOf,
   START_PREDICTION,
   takeState,
 } from '@/modules/game/lib/onlineClient/prediction';
+import { TEST_LOADOUT } from '@/modules/game/lib/onlineClient/testStates';
 import type { PlayerState } from '@/modules/game/lib/physics';
 
 /**
@@ -61,7 +69,9 @@ const FLOOR: Level = { halfExtent: 10, spawn: { x: 0, y: 0, z: 0 }, enemies: [],
 const TWO_STEPS = (2 * TEST_TUNING.characters['test-player'].speed) / 60 + 1e-9;
 
 function setupOn(level: Level): RoomSetup {
-  return predictionSetup({ level, seats: 2, speed: TEST_TUNING.characters['test-player'].speed });
+  const { id } = TEST_LEVEL_DEFINITION;
+
+  return roomSetupOf({ ...TEST_CONTENT, levels: [{ ...TEST_LEVEL_DEFINITION, ...level }] }, id);
 }
 
 /** What the page draws in one frame, and where the server has her at that moment. */
@@ -106,11 +116,7 @@ interface Delivery {
 }
 
 function anaOf(room: Room): PlayerState {
-  const seat = room.seats[0];
-  if (!seat) {
-    throw new Error('Ana left.');
-  }
-  return seat.player;
+  return room.match.seats[0].player;
 }
 
 /** A match of one player, Ana, in seat 0, over `profile`. */
@@ -135,12 +141,15 @@ function play({
     return last[way];
   };
 
-  const taken = takeSeat(createRoom({ code: 'K7QF3M', level: 'floor', seats: 2 }), {
+  const empty = createRoom({ code: 'K7QF3M', setup: server, seats: 2 });
+  const taken = takeSeat(empty, {
     account: 'ana',
     name: 'Ana',
+    loadout: TEST_LOADOUT,
     setup: server,
   });
-  let room = taken ? taken.room : createRoom({ code: 'K7QF3M', level: 'floor', seats: 2 });
+  let room = taken ? taken.room : empty;
+  const setup = predictionSetupOf(matchSetupOf(room, client), 0);
   const up: Delivery[] = [];
   const down: Delivery[] = [];
   let clock: Clock = START_CLOCK;
@@ -162,7 +171,7 @@ function play({
           room = queueSeatInput(room, { seat: 0, input: read.message });
         }
       }
-      const stepped = stepRoom(room, server);
+      const stepped = stepRoom(room, { setup: server });
       room = stepped.room;
       down.push({ at: hold('down', nextTick), text: stepped.state });
       nextTick += TICK_MS;
@@ -177,8 +186,8 @@ function play({
         const result = takeState(prediction, {
           seat,
           tick: read.message.tick,
-          setup: client,
-          index: 0,
+          blasts: read.message.explosions.going,
+          setup,
         });
         prediction = result.prediction;
         if (result.correction) {
@@ -194,7 +203,7 @@ function play({
       const text = encodeMessage({ t: 'input', ...inputFor(seq, controls), at: Math.round(at) });
       const read = readClientMessage(text);
       if (read.ok && read.message.t === 'input') {
-        prediction = predictInput(prediction, { input: read.message, setup: client, seat: 0 });
+        prediction = predictInput(prediction, { input: read.message, setup });
       }
       up.push({ at: hold('up', at), text });
     }
@@ -213,12 +222,11 @@ function play({
   return { frames, corrections, prediction, ahead };
 }
 
+const STILL: StepControls = { ...NOTHING_PRESSED, yaw: 0, run: true, aim: TEST_INPUT.aim };
 const FORWARD: StepControls = {
+  ...STILL,
   intent: { forward: 1, strafe: 0, turn: 0, jump: false },
-  yaw: 0,
-  pointing: null,
 };
-const STILL: StepControls = { intent: NOTHING_PRESSED, yaw: 0, pointing: null };
 
 /** Keys a player at random presses: a new set every 0.4 s, the camera turning, now and then a jump. */
 function wandering(seed: number): (seconds: number) => StepControls {
@@ -234,9 +242,12 @@ function wandering(seed: number): (seconds: number) => StepControls {
   return (seconds) => {
     const keys = sets[Math.floor(seconds / 0.4) % sets.length];
     return {
+      ...STILL,
       intent: { ...keys, jump: jumps[Math.floor(seconds * 60) % jumps.length] },
       yaw: Math.sin(seconds * 0.7) * 3,
-      pointing: null,
+      run: Math.floor(seconds / 1.3) % 3 !== 0,
+      // Bursts of fire: what her weapon does moves her nowhere.
+      trigger: { held: seconds % 2 < 1, pressed: seconds % 2 < STEP },
     };
   };
 }

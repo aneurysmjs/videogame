@@ -90,7 +90,8 @@ Node first (below).
   running there instead, through nginx (`--origin`, `--address-header`, at most 150 rooms), with
   the server's `PLAY_TICKET_SECRET` and `PLAY_SERVER_ID` in the environment: the cgroup read
   over SSH and the health through a tunnel. `.github/workflows/play-runs.yml` runs it (see "The
-  game server"). `--memory 256m` tries another cap; `.github/workflows/play-container.yml`
+  game server"). Its players walk and fire everything; `--stall 8` has one of each room stop
+  reading for 8 s. `--memory 384m` tries another cap; `.github/workflows/play-container.yml`
   runs it in a container on a GitHub runner, on amd64
 - `pnpm server:lag` — a slow network in front of the game server (`scripts/play-lag.mts`): a
   relay on 4002 that passes each connection on to the server on 4012 (`PORT=4012 pnpm

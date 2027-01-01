@@ -28,6 +28,8 @@ interface LoadoutScreenProps {
   tuning: WeaponTuningGroups & Pick<Tuning, 'characters' | 'drones'>;
   /** Start: a game with the pick, which keeps to her rules (`startable`). */
   onStart: (loadout: Loadout) => void;
+  /** What the button that hands the pick over says: Start unless given. */
+  startLabel?: string;
 }
 
 /**
@@ -53,6 +55,7 @@ export const LoadoutScreen: FC<LoadoutScreenProps> = ({
   portraits,
   tuning,
   onStart,
+  startLabel,
 }) => {
   const { t, i18n } = useTranslation();
   const { loadout, pickWeapons, pickDrones, pickCharacter } = useLoadoutPick({
@@ -145,7 +148,7 @@ export const LoadoutScreen: FC<LoadoutScreenProps> = ({
           className="h-11 px-5 aria-disabled:opacity-50"
         >
           <PlayIcon aria-hidden />
-          {t('loadout.setup.start')}
+          {startLabel ?? t('loadout.setup.start')}
         </Button>
       </div>
       {choosing && (

@@ -2,7 +2,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { isServerEntry, rulesFiles } from '@/modules/game/lib/online/versions';
+import { isServerEntry, rulesFiles, SERVER_ENGINE } from '@/modules/game/lib/online/versions';
 
 /**
  * The `rules` hash covers the files of `lib/` the server imports: the server's own files of
@@ -16,6 +16,7 @@ import { isServerEntry, rulesFiles } from '@/modules/game/lib/online/versions';
  * - **the content** (`infra/content.ts`), as data: the `content` hash covers it as the game loads
  *   it, so the loader's own imports of `lib/` (the schemas, `defaultTuning`) change nothing the
  *   hash would miss;
+ * - **the engine's physics world** (`engine/physicsWorld.ts`), which the hash covers by name;
  * - **types from anywhere**, which leave nothing at runtime.
  *
  * Anything else of `src/` (`lib/physics.ts` straight, `lib/content.ts`'s functions) would be code
@@ -25,6 +26,7 @@ import { isServerEntry, rulesFiles } from '@/modules/game/lib/online/versions';
 const SERVER = join(process.cwd(), 'server');
 const LIB_ONLINE = '@/modules/game/lib/online/';
 const CONTENT = '@/modules/game/infra/content';
+const PHYSICS = `@/modules/game/${SERVER_ENGINE.slice(0, -'.ts'.length)}`;
 const PACKAGES = new Set(['ws', 'zod']);
 
 /** Every import and `export … from` at the start of a line: whether it says `type`, its clause, where from. */
@@ -71,7 +73,13 @@ function importsOf(file: string): ServerImport[] {
 
 /** Whether `from` is one the server may run, as the comment above says. */
 function allowed({ from, runs }: ServerImport): boolean {
-  if (!runs || from.startsWith('node:') || PACKAGES.has(from) || from === CONTENT) {
+  if (
+    !runs ||
+    from.startsWith('node:') ||
+    PACKAGES.has(from) ||
+    from === CONTENT ||
+    from === PHYSICS
+  ) {
     return true;
   }
   if (from.startsWith('./')) {
@@ -89,7 +97,7 @@ describe('what server/ imports', () => {
     expect(imports.filter((each) => each.file === 'server.ts').length).toBeGreaterThan(10);
   });
 
-  it('reaches lib/ only through the server’s files of lib/online/, and the content as data', () => {
+  it('reaches lib/ only through the server’s files of lib/online/, the physics world, and the content as data', () => {
     expect(imports.filter((each) => !allowed(each))).toEqual([]);
   });
 
@@ -97,10 +105,14 @@ describe('what server/ imports', () => {
     const lib = Object.fromEntries(
       Object.entries(
         import.meta.glob<string>(
-          ['/src/modules/game/lib/**/*.ts', '!/src/modules/game/lib/**/*.test.ts'],
+          [
+            '/src/modules/game/lib/**/*.ts',
+            '/src/modules/game/engine/physicsWorld.ts',
+            '!/src/modules/game/lib/**/*.test.ts',
+          ],
           { query: '?raw', import: 'default', eager: true },
         ),
-      ).map(([path, text]) => [path.replace('/src/modules/game/lib/', ''), text]),
+      ).map(([path, text]) => [path.replace(/^\/src\/modules\/game\/(lib\/)?/, ''), text]),
     );
     const covered = new Set(rulesFiles(lib));
     const ran = imports

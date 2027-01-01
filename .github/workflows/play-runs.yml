@@ -29,7 +29,7 @@ on:
         default: load
       steps:
         description: 'load: rooms of two at each step, at most 150 (nginx)'
-        default: '75,100,125,150'
+        default: '1,2,3,4,6'
       hold:
         description: 'load: seconds each step is held'
         default: '300'
@@ -62,6 +62,7 @@ jobs:
       PLAY_SERVER_CHARACTER: ${{ vars.PLAY_SERVER_CHARACTER }}
       PLAY_ALLOWED_ORIGINS: ${{ vars.PLAY_ALLOWED_ORIGINS }}
       PLAY_MAX_ROOMS: ${{ vars.PLAY_MAX_ROOMS }}
+      PLAY_MEMORY: ${{ vars.PLAY_MEMORY }}
       WHAT: ${{ inputs.what }}
     steps:
       - name: Check the settings
@@ -113,8 +114,8 @@ jobs:
         run: |
           set -euo pipefail
           {
-            printf 'export PLAY_TICKET_SECRET=%q PLAY_SERVER_ID=%q PLAY_SERVER_CHARACTER=%q PLAY_ALLOWED_ORIGINS=%q PLAY_MAX_ROOMS=%q WHAT=%q IMAGE=%q\n' \
-              "$PLAY_TICKET_SECRET" "$PLAY_SERVER_ID" "$PLAY_SERVER_CHARACTER" "$PLAY_ALLOWED_ORIGINS" "$PLAY_MAX_ROOMS" "$WHAT" "$IMAGE"
+            printf 'export PLAY_TICKET_SECRET=%q PLAY_SERVER_ID=%q PLAY_SERVER_CHARACTER=%q PLAY_ALLOWED_ORIGINS=%q PLAY_MAX_ROOMS=%q PLAY_MEMORY=%q WHAT=%q IMAGE=%q\n' \
+              "$PLAY_TICKET_SECRET" "$PLAY_SERVER_ID" "$PLAY_SERVER_CHARACTER" "$PLAY_ALLOWED_ORIGINS" "$PLAY_MAX_ROOMS" "$PLAY_MEMORY" "$WHAT" "$IMAGE"
             cat <<'REMOTE'
           set -euo pipefail
           cd ~/videogame-play
@@ -201,8 +202,8 @@ jobs:
         run: |
           set -euo pipefail
           {
-            printf 'export PLAY_TICKET_SECRET=%q PLAY_SERVER_ID=%q PLAY_SERVER_CHARACTER=%q PLAY_ALLOWED_ORIGINS=%q PLAY_MAX_ROOMS=%q\n' \
-              "$PLAY_TICKET_SECRET" "$PLAY_SERVER_ID" "$PLAY_SERVER_CHARACTER" "$PLAY_ALLOWED_ORIGINS" "$PLAY_MAX_ROOMS"
+            printf 'export PLAY_TICKET_SECRET=%q PLAY_SERVER_ID=%q PLAY_SERVER_CHARACTER=%q PLAY_ALLOWED_ORIGINS=%q PLAY_MAX_ROOMS=%q PLAY_MEMORY=%q\n' \
+              "$PLAY_TICKET_SECRET" "$PLAY_SERVER_ID" "$PLAY_SERVER_CHARACTER" "$PLAY_ALLOWED_ORIGINS" "$PLAY_MAX_ROOMS" "$PLAY_MEMORY"
             cat <<'REMOTE'
           set -euo pipefail
           cd ~/videogame-play

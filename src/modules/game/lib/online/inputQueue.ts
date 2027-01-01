@@ -1,3 +1,9 @@
+import {
+  type Presses,
+  pressesOf,
+  stillAs,
+  withPresses,
+} from '@/modules/game/lib/online/playerInput';
 import type { PlayerInput } from '@/modules/game/lib/online/protocol';
 
 /**
@@ -34,7 +40,8 @@ import type { PlayerInput } from '@/modules/game/lib/online/protocol';
  *   of empty ticks grows the cushion, the tick it grew by is one, kept waiting rather than made
  *   up. A crowded queue makes a banked tick up with the input the drain would drop, so she is
  *   stepped by every input her page made, in order, and her page has her where the server has.
- * - **A jump on a dropped input moves to the next one**, so no jump is lost that way.
+ * - **What was pressed on a dropped input moves to the next one** (a jump, a click, a weapon's key,
+ *   Q, R, F), so no press is lost that way.
  * - **A `seq` that goes backwards**, or comes again, is ignored and counted.
  *
  * The plan's decisions 44 to 46 and 63 (the API repo's
@@ -66,8 +73,8 @@ export interface InputQueue {
   newest: number | null;
   /** The input the last tick used, as it used it, or `null` before the first. */
   last: PlayerInput | null;
-  /** A jump from a dropped input, owed to the next input used. */
-  owedJump: boolean;
+  /** What was pressed on dropped inputs, owed to the next input used; `null`: nothing. */
+  owedPresses: Presses | null;
   /** How many inputs it holds before it drains: from `floor` to `ceiling`. */
   cushion: number;
   /** Ticks in a row that ended with more than the cushion waiting. */
@@ -100,7 +107,7 @@ export const EMPTY_QUEUE: InputQueue = {
   waiting: [],
   newest: null,
   last: null,
-  owedJump: false,
+  owedPresses: null,
   cushion: INPUT_QUEUE.floor,
   crowded: 0,
   empty: 0,
@@ -113,14 +120,14 @@ export const EMPTY_QUEUE: InputQueue = {
   caughtUp: 0,
 };
 
-/** `queue` with its oldest input dropped, its jump owed to the next. */
+/** `queue` with its oldest input dropped, what was pressed on it owed to the next. */
 function dropOldest(queue: InputQueue): InputQueue {
   const [oldest, ...rest] = queue.waiting;
 
   return {
     ...queue,
     waiting: rest,
-    owedJump: queue.owedJump || oldest.jump,
+    owedPresses: pressesOf(withPresses(oldest, queue.owedPresses)),
     dropped: queue.dropped + 1,
   };
 }
@@ -172,17 +179,17 @@ function takeNothing(queue: InputQueue): TakenInput {
 
   return {
     queue: owing,
-    inputs: [{ ...last, forward: 0, strafe: 0, turn: 0, jump: false }],
+    inputs: [stillAs(last)],
     use: 'still',
   };
 }
 
-/** `queue` with its oldest input used: carrying a jump owed to it. */
+/** `queue` with its oldest input used: carrying what was pressed before it and owed to it. */
 function useNext(queue: InputQueue): { queue: InputQueue; input: PlayerInput } {
   const [next, ...rest] = queue.waiting;
-  const input = queue.owedJump ? { ...next, jump: true } : next;
+  const input = withPresses(next, queue.owedPresses);
 
-  return { queue: { ...queue, waiting: rest, last: input, owedJump: false, empty: 0 }, input };
+  return { queue: { ...queue, waiting: rest, last: input, owedPresses: null, empty: 0 }, input };
 }
 
 /** Whether it may use one more input this tick, to catch up. */

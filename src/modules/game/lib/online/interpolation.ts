@@ -1,13 +1,13 @@
 import type { Vec3 } from '@/modules/game/lib/level';
-import type { SeatState, StateMessage } from '@/modules/game/lib/online/protocol';
+import type { SentSeat, StateMessage } from '@/modules/game/lib/online/protocol';
 import { wrapAngle } from '@/modules/game/lib/orbit';
 import type { PlayerState } from '@/modules/game/lib/physics';
 
 /**
- * How the site draws the players of an online match: a little in the past, sliding between the
- * two states either side of that moment, so movement is smooth when states arrive unevenly. Every
- * seat is drawn this way, the player's own too (until prediction, Phase 6). Pure, and the site's
- * alone: the server never imports it (`CLIENT_ONLY`).
+ * How the site draws an online match: a little in the past, sliding between the two states either
+ * side of that moment, so movement is smooth when states arrive unevenly. Everything is drawn this
+ * way but the player's own character, whose moves are predicted (`lib/onlineClient/prediction.ts`).
+ * Pure, and the site's alone: the server never imports it (`CLIENT_ONLY`).
  *
  * - **States go into a buffer at their tick** (`bufferState`), whenever they come: a burst, or one
  *   arriving late, is placed by its tick.
@@ -20,6 +20,8 @@ import type { PlayerState } from '@/modules/game/lib/physics';
  *   a jump back would play her last steps again, each time the buffer ran dry.
  * - **A jump of a few metres** (a return to a seat, a reset) is drawn at once, never slid.
  * - **Facing turns the short way round.**
+ * - **What flies is drawn on from the state that has it** (`momentAt`), as single-player draws a
+ *   shot on from its last step: a step ahead of the players, who are drawn between their last two.
  */
 export const INTERPOLATION = {
   /** Ticks the clock sits behind the newest state, past one state's interval: 50 ms at 60. */
@@ -137,10 +139,15 @@ export function advanceClock(
   return { tick: Math.min(clock.tick + ticks * speed, newest + INTERPOLATION.coastTicks) };
 }
 
+/** What of a seat is slid between two states: the rest is as one of them has it. */
+type Slid = Pick<SentSeat, 'connected' | 'player'>;
+
 /** A seat as drawn. */
 export interface DrawnSeat {
   connected: boolean;
   player: PlayerState;
+  /** She moved too far between the two states to slide: nothing of hers is drawn between them. */
+  jumped: boolean;
 }
 
 function lerp(a: number, b: number, t: number): number {
@@ -152,7 +159,7 @@ function lerpVec(a: Vec3, b: Vec3, t: number): Vec3 {
 }
 
 /** Between two seats' states, `t` of the way: sliding, unless she jumped too far to slide. */
-function between(a: SeatState, b: SeatState, t: number): DrawnSeat {
+function between(a: Slid, b: Slid, t: number): DrawnSeat {
   const from = a.player;
   const to = b.player;
   const nearer = t < 0.5 ? a : b;
@@ -162,11 +169,12 @@ function between(a: SeatState, b: SeatState, t: number): DrawnSeat {
     to.position.z - from.position.z,
   );
   if (jump > INTERPOLATION.snapDistance) {
-    return { connected: nearer.connected, player: nearer.player };
+    return { connected: nearer.connected, player: nearer.player, jumped: true };
   }
 
   return {
     connected: nearer.connected,
+    jumped: false,
     player: {
       ...nearer.player,
       position: lerpVec(from.position, to.position, t),
@@ -177,10 +185,10 @@ function between(a: SeatState, b: SeatState, t: number): DrawnSeat {
 }
 
 /** A seat `ticks` past its last state: along her velocity for at most `coastTicks`, then still. */
-function coasting(seat: SeatState, { ticks, tickRate }: CoastParams): DrawnSeat {
+function coasting(seat: Slid, { ticks, tickRate }: CoastParams): DrawnSeat {
   const { player } = seat;
   if (ticks <= 0) {
-    return { connected: seat.connected, player };
+    return { connected: seat.connected, player, jumped: false };
   }
   const seconds = Math.min(ticks, INTERPOLATION.coastTicks) / tickRate;
   const stopped = ticks >= INTERPOLATION.coastTicks;
@@ -192,6 +200,7 @@ function coasting(seat: SeatState, { ticks, tickRate }: CoastParams): DrawnSeat 
 
   return {
     connected: seat.connected,
+    jumped: false,
     player: {
       ...player,
       position,
@@ -228,7 +237,7 @@ export function sampleSeats(
   const after = states.findIndex((each) => each.tick > tick);
   if (after === 0) {
     return states[0].seats.map(
-      (seat) => seat && { connected: seat.connected, player: seat.player },
+      (seat) => seat && { connected: seat.connected, player: seat.player, jumped: false },
     );
   }
   if (after < 0) {
@@ -250,6 +259,85 @@ export function sampleSeats(
     }
     // A seat taken or freed between the two: as the nearer state has it.
     const nearer = t < 0.5 ? from : to;
-    return nearer && { connected: nearer.connected, player: nearer.player };
+    return nearer && { connected: nearer.connected, player: nearer.player, jumped: true };
   });
+}
+
+/** The states a moment is drawn from. */
+export interface Moment {
+  /** The states either side of it, and how far it is from the first to the second, 0 to 1. */
+  from: StateMessage;
+  to: StateMessage;
+  share: number;
+  /**
+   * The state what flies is drawn on from, and what is not slid is drawn as (the weapon in her
+   * hands, her health): the newest up to a tick past the moment, which is the second of the two
+   * while there is a state a tick.
+   */
+  latest: StateMessage;
+  /** Ticks what flies is drawn on past `latest`. */
+  ahead: number;
+}
+
+/** How far into the states a moment reaches: what `latest` may be, and whose events are due. */
+function reachOf(tick: number): number {
+  return tick + 1;
+}
+
+/** The states `tick` is drawn from, or `null` with an empty buffer. */
+export function momentAt({ states }: StateBuffer, tick: number): Moment | null {
+  if (states.length === 0) {
+    return null;
+  }
+  const after = states.findIndex((each) => each.tick > tick);
+  const to = states[after < 0 ? states.length - 1 : after];
+  const from = after > 0 ? states[after - 1] : to;
+  const reach = reachOf(tick);
+  const past = states.findIndex((each) => each.tick > reach);
+  const latest = states[past < 0 ? states.length - 1 : Math.max(0, past - 1)];
+
+  return {
+    from,
+    to,
+    share: from === to ? 1 : (tick - from.tick) / (to.tick - from.tick),
+    latest,
+    ahead: Math.max(0, Math.min(reach - latest.tick, INTERPOLATION.coastTicks + 1)),
+  };
+}
+
+export interface DueParams {
+  /** The tick of the last state whose events were played. */
+  after: number;
+  /** The clock's tick. */
+  tick: number;
+}
+
+/** The states whose events are due at `tick`, and have not been played: oldest first. */
+export function dueStates({ states }: StateBuffer, { after, tick }: DueParams): StateMessage[] {
+  const reach = reachOf(tick);
+
+  return states.filter((each) => each.tick > after && each.tick <= reach);
+}
+
+/**
+ * `buffer` with each of `gone` free in every state, and nothing of theirs in the world: whoever was
+ * there is drawn no more, nor is what they fired with weapons the seat has no longer.
+ */
+export function withoutSeats(buffer: StateBuffer, gone: readonly number[]): StateBuffer {
+  if (gone.length === 0) {
+    return buffer;
+  }
+  /** What each seat has in flight, with nothing in those of `gone`. */
+  const kept = <T extends { flying: readonly unknown[] }>(bySeat: readonly T[]): T[] =>
+    bySeat.map((each, seat) => (gone.includes(seat) ? { ...each, flying: [] } : each));
+
+  return {
+    states: buffer.states.map((state) => ({
+      ...state,
+      seats: state.seats.map((each, seat) => (gone.includes(seat) ? null : each)),
+      rockets: kept(state.rockets),
+      grenades: kept(state.grenades),
+      planted: kept(state.planted),
+    })),
+  };
 }

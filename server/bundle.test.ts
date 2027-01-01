@@ -40,16 +40,20 @@ interface Running {
 }
 
 function runServer(port: number): Running {
-  const child = spawn(process.execPath, ['--max-old-space-size=64', join(OUT, 'server.mjs')], {
-    cwd: OUT,
-    env: {
-      PATH: process.env.PATH,
-      PLAY_TICKET_SECRET: SECRET,
-      PLAY_SERVER_ID: 'bundle1',
-      PLAY_SERVER_CHARACTER: 'B',
-      PORT: String(port),
+  const child = spawn(
+    process.execPath,
+    ['--max-old-space-size=64', '--liftoff-only', join(OUT, 'server.mjs')],
+    {
+      cwd: OUT,
+      env: {
+        PATH: process.env.PATH,
+        PLAY_TICKET_SECRET: SECRET,
+        PLAY_SERVER_ID: 'bundle1',
+        PLAY_SERVER_CHARACTER: 'B',
+        PORT: String(port),
+      },
     },
-  });
+  );
   const lines: Record<string, unknown>[] = [];
   let waiters: (() => void)[] = [];
   let rest = '';

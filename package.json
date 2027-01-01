@@ -18,7 +18,7 @@
     "bench:cuts": "node scripts/bench-cuts.mts",
     "asset:add": "node scripts/add-asset.mts",
     "server:build": "vite build -c server/vite.config.mts && vite build -c server/vite.config.mts --mode client",
-    "server:start": "node --env-file-if-exists=server/.env --max-old-space-size=64 dist/play/server.mjs",
+    "server:start": "node --env-file-if-exists=server/.env --max-old-space-size=64 --liftoff-only dist/play/server.mjs",
     "server:client": "node --env-file-if-exists=server/.env dist/play/client.mjs try",
     "server:load": "node scripts/play-load.mts",
     "server:lag": "node scripts/play-lag.mts",

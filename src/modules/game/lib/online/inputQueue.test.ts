@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { TEST_INPUT } from '@/modules/game/lib/fixtures';
 import {
   EMPTY_QUEUE,
   INPUT_QUEUE,
@@ -7,11 +8,12 @@ import {
   queueInput,
   takeInput,
 } from '@/modules/game/lib/online/inputQueue';
+import { stillAs } from '@/modules/game/lib/online/playerInput';
 import type { PlayerInput } from '@/modules/game/lib/online/protocol';
 
 /** Input `seq`: walking forward, unless `change` says otherwise. */
 function input(seq: number, change: Partial<PlayerInput> = {}): PlayerInput {
-  return { seq, forward: 1, strafe: 0, turn: 0, jump: false, yaw: 0.5, pointing: null, ...change };
+  return { ...TEST_INPUT, seq, forward: 1, yaw: 0.5, ...change };
 }
 
 /** `queue` with each of `inputs` arrived, in order. */
@@ -189,6 +191,32 @@ describe('the input queue', () => {
     expect(takeInput(drained.queue).inputs).toMatchObject([{ seq: 3, jump: true }]);
   });
 
+  it('carries a shot, a weapon key and the rest on dropped inputs to the next one', () => {
+    const pressed = { held: true, pressed: true, released: false };
+    const released = { held: false, pressed: false, released: true };
+    const burst = inputs(1, INPUT_QUEUE.most + 3).map((each) => {
+      const change: Record<number, Partial<PlayerInput>> = {
+        1: { trigger: pressed, pick: 1 },
+        2: { trigger: released, reload: true },
+        3: { swap: true, detonate: true },
+      };
+      return { ...each, ...change[each.seq] };
+    });
+    const first = takeInput(arrive(EMPTY_QUEUE, burst));
+
+    expect(first.inputs).toMatchObject([
+      {
+        seq: 4,
+        trigger: { held: false, pressed: true, released: true },
+        pick: null,
+        swap: true,
+        reload: true,
+        detonate: true,
+      },
+    ]);
+    expect(takeInput(first.queue).inputs).toEqual([burst[4]]);
+  });
+
   it('waits for her inputs on a tick with none: nothing to step her by, and the tick owed', () => {
     const { ticks, queue } = run({ arrivals: [[input(1, { jump: true })], [], []] });
 
@@ -213,7 +241,7 @@ describe('the input queue', () => {
     expect(uses.slice(INPUT_QUEUE.waitFor + 1)).toEqual(['still', 'still', 'still']);
     expect(INPUT_QUEUE.waitFor).toBe(INPUT_QUEUE.most);
     expect(INPUT_QUEUE.waitFor / 60).toBe(2);
-    expect(still.inputs).toEqual([{ ...input(1), forward: 0, strafe: 0, turn: 0, yaw: 2 }]);
+    expect(still.inputs).toEqual([stillAs(input(1, { yaw: 2 }))]);
 
     // And walks on as soon as inputs come again.
     expect(takeInput(queueInput(still.queue, input(2))).use).toBe('fresh');

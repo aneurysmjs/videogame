@@ -55,8 +55,8 @@ const Row: FC<RowProps> = ({ label, children }) => (
  * The connection, in a corner of an online match: every player sees the round trip, and a mark
  * when no state has come for a second; the admin also sees the buffer's depth, what comes in a
  * second, how far ahead of the server her character is, and what the server set right of it, kept
- * apart by why (`lib/onlineClient/prediction.ts`): the rules disagreed, or the network made an
- * input late. Every player sees "Marked" for a moment after pressing G to mark a glitch. It reads what it shows itself, twice a second, so the page around it is not drawn
+ * apart by why (`lib/onlineClient/prediction.ts`): the rules disagreed, the network made an input
+ * late, or the match moved her in a way the page does not predict (a blast, going down). Every player sees "Marked" for a moment after pressing G to mark a glitch. It reads what it shows itself, twice a second, so the page around it is not drawn
  * again.
  */
 export const NetReadout: FC<NetReadoutProps> = ({ read, detailed, marked = false, className }) => {
@@ -113,6 +113,9 @@ export const NetReadout: FC<NetReadoutProps> = ({ read, detailed, marked = false
             </Row>
             <Row label={t('online.readout.corrected_network')}>
               {corrected(now.corrections?.network)}
+            </Row>
+            <Row label={t('online.readout.corrected_match')}>
+              {corrected(now.corrections?.match)}
             </Row>
           </>
         )}

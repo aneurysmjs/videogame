@@ -2,8 +2,9 @@
 
 The page's side of a match online, `routes/play.tsx`. The plan and its decisions are the API repo's
 `docs/engineering/two-player-online-multiplayer.md`. Two signed-in players are in a room on a game
-server (see [game-server.md](game-server.md)), each drawn from the server's states: her own
-character predicted from them, the others a little in the past. Running it on one machine is
+server (see [game-server.md](game-server.md)), which steps the whole match. Each page draws the
+server's states: her own movement predicted from them, everything else a little in the past, the
+others, their weapons, and her own weapon too, which answers a round trip late. Running it on one machine is
 [README.md](../README.md)'s "Playing online on this machine", with a slow network added or not.
 
 - **The entry**: "Play online", in the header beside Home, on every page, signed in or out,
@@ -14,9 +15,10 @@ character predicted from them, the others a little in the past. Running it on on
 - **The lobby** (`Lobby`): Create a room (on `yard`), or a code to Join, put in capitals and
   checked for its shape before it is sent (`typedRoomCode`). `?room=` opens a room's link at
   once; once welcomed, the address names the room (`replace`), and back in the lobby it does
-  not.
+  not. "Your loadout" says what she will play with, the last pick single-player keeps, and
+  "Change loadout" opens its screen ([loadout.md](loadout.md)). A link joins with it as it is.
 - **The connection** (`infra/playConnection.ts`) asks the API for a ticket, opens the socket
-  the ticket names, sends `hello` (protocol version 3) and pings every 2 s once seated. What a close means is
+  the ticket names, sends `hello` (protocol version 4, with her loadout) and pings every 2 s once seated. What a close means is
   `lib/onlineClient/session.ts`'s, by the reason the server gave: a drop returns to the seat
   with the resume token (0.5 s, doubling to 8 s, a quarter either way) while the seat's 30 s
   last, then joins once more with a new ticket, then says "Lost the connection" (Rejoin, Back
@@ -28,11 +30,22 @@ character predicted from them, the others a little in the past. Running it on on
   so the lobby never loads three.js) is the engine single-player is played in
   (`engine/matchEngine.ts`), its match the server's (`engine/remoteSource.ts`), with a name tag
   over each of the others (`engine/nameTags.ts`). What only single-player runs is not loaded: the
-  rules' step (`lib/match.ts`), the physics engine, and what the engine has for the enemies, the
-  laser's cuts, the sound, the scope and the lights shots throw. A seat is drawn with her shots, rockets and blasts as single-player draws
-  them, but the server sends her movement alone yet, so there are none
-  (`lib/onlineClient/remoteFrame.ts`). It sends her keys and angles each step (`inputFor`, every
-  angle wrapped to within a turn, since the server refuses one past it). The connection's
+  match's step (`lib/match.ts`), the physics engine, and what the engine has for the enemies, the
+  laser's cuts and the lights shots throw. It sends her keys, her trigger and her aim each step
+  (`inputFor`, every angle wrapped to within a turn, since the server refuses one past it).
+- **The match it draws** is made of two things (`lib/onlineClient/remoteFrame.ts`): the setup, which
+  the page works out from the level and every seat's loadout, as the server does, and the states. A
+  test holds the frame made so equal to the server's own match, with no WebGL and no network.
+  A roster with another loadout in a seat makes the setup, and that seat's views, again. Everything
+  flying, hers too, is drawn at the one moment the others are, a little in the past, so a rocket
+  leaves the launcher that is drawn firing it. An event (a shot, a burst, a step) is played once,
+  as its moment is drawn; those a drop or a long pause skipped are never played. Her jump alone is
+  heard from her prediction, and the server's word of it dropped.
+- **What her page shows of her** is the server's: her health and weapons (`PlayerHud`, single-player's
+  without the enemies), going down, coming back. The scope and the camera's shake follow what is
+  drawn. So each answers a round trip late; predicting her weapon is the several players plan's
+  next phase.
+- **How inputs go and states come**: the connection's
   `send` gives back each input as the server will read it, from the text it sent. The others
   are drawn a little in the past from the interpolation buffer. Each `welcome` starts a new
   buffer and a new view clock, so a return never slides from where she was. Nothing pauses:
@@ -43,8 +56,8 @@ character predicted from them, the others a little in the past. Running it on on
   it did not start, or lost its device: `onFailure`) is disposed and the page says so, as when
   the engine's code never came.
 - **Her own character is predicted** (`lib/onlineClient/prediction.ts`): each input she sends
-  steps her at once, with the server's own step (`applyControls`, `stepPlayer`, `isSound`,
-  called as `stepSeat` in `lib/online/room.ts` calls them), so she answers her keys in the
+  steps her at once, with the server's own rules of movement (`applyControls`, `stepPlayer`, `isSound`,
+  called as the match's step calls them, on an input read as the server reads it: `gameInputOf`), so she answers her keys in the
   next frame, however far the server is. Each state is the server's answer: the inputs it
   used (up to its `ack`) are dropped, and the rest are stepped again on top of where it put
   her. What that moves her by is a correction:
@@ -60,7 +73,8 @@ character predicted from them, the others a little in the past. Running it on on
   a state comes, and each state then lets one more input in and moves her by its step, counted
   as the network's. Each `welcome` starts it again, since a new socket counts its inputs from 1.
   Her aim, the heading each input carries, is worked out from where she is predicted.
-  Corrections come in two kinds, counted apart. **The rules'**: the server used each input in
+  Corrections come in three kinds, counted apart. **The match's**: what only the server knows, her
+  own blast throwing her, her going down and her coming back. It is expected, so it is told apart. **The rules'**: the server used each input in
   time (`ack` went on as the tick did), so her step and the server's disagree, which a test
   holds at zero (`prediction.test.ts`, digit for digit against `stepRoom`). **The network's**:
   an input came late, held up by the network or by a frame of the page's that came late (a
@@ -101,7 +115,7 @@ character predicted from them, the others a little in the past. Running it on on
   corner (`NetReadout`), and for the admin the buffer's depth, states a second, KB/s received,
   frames it could not read, how far ahead of the server her character is ("Ahead", in ms),
   and the corrections since the match began, each kind's count and its largest in cm
-  ("Corrected, rules", "Corrected, network"). Any player can press G to mark a glitch they saw:
+  ("Corrected, rules", "Corrected, match", "Corrected, network"). Any player can press G to mark a glitch they saw:
   the corner says "Marked" for a second, and the next report tells the server's log when, so a
   live check can be read beside what the players saw.
 - **The two versions** a `hello` carries come from `PLAY_VERSIONS` (`infra/playVersions.ts`):

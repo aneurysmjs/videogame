@@ -9,9 +9,9 @@
 #   forced, and the droplet runs this build already:   build ──→ deploy
 #
 # That last one runs no checks and builds no image: it starts the image the droplet holds again,
-# with the settings as they are now. A changed variable or secret (PLAY_MAX_ROOMS) reaches the
-# server only that way, since nothing else reads them again; and it needs neither Docker Hub nor
-# the tests, which a setting does not change.
+# with the settings as they are now. A changed variable or secret (PLAY_MAX_ROOMS, PLAY_MEMORY)
+# reaches the server only that way, since nothing else reads them again; and it needs neither Docker
+# Hub nor the tests, which a setting does not change.
 #
 # A deploy ends every live match: both players are told (1012) and offered a new room. So the image
 # is rebuilt only when what the server runs changes, never because something else in the repo did.
@@ -310,6 +310,7 @@ jobs:
       PLAY_SERVER_CHARACTER: ${{ vars.PLAY_SERVER_CHARACTER }}
       PLAY_ALLOWED_ORIGINS: ${{ vars.PLAY_ALLOWED_ORIGINS }}
       PLAY_MAX_ROOMS: ${{ vars.PLAY_MAX_ROOMS }}
+      PLAY_MEMORY: ${{ vars.PLAY_MEMORY }}
     steps:
       # The build found this run main's newest; the checks and the push took minutes since. Asked
       # again here, so a merge in the meantime deploys once, in its own run, not twice.
@@ -354,6 +355,10 @@ jobs:
             echo "::error title=PLAY_SERVER_CHARACTER::the variable must be one of 23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
             exit 1
           fi
+          if ! printf '%s' "${PLAY_MEMORY:-256m}" | grep -Eq '^[1-9][0-9]{2,3}m$'; then
+            echo "::error title=PLAY_MEMORY::the variable must be the container's memory in megabytes, written 256m, or unset"
+            exit 1
+          fi
           if [ -z "$PLAY_ALLOWED_ORIGINS" ]; then
             echo "::warning title=PLAY_ALLOWED_ORIGINS is unset::the server will run, but no browser can open a socket to it"
           fi
@@ -395,8 +400,8 @@ jobs:
           {
             printf 'export GHCR_USER=%q GHCR_TOKEN=%q FORCE=%q PULL=%q\n' "$GHCR_USER" "$GHCR_TOKEN" "$FORCE" "$PULL"
             printf 'export IMAGE=%q FINGERPRINT=%q FINGERPRINT_LABEL=%q\n' "$IMAGE" "$FINGERPRINT" "$FINGERPRINT_LABEL"
-            printf 'export PLAY_TICKET_SECRET=%q PLAY_SERVER_ID=%q PLAY_SERVER_CHARACTER=%q PLAY_ALLOWED_ORIGINS=%q PLAY_MAX_ROOMS=%q\n' \
-              "$PLAY_TICKET_SECRET" "$PLAY_SERVER_ID" "$PLAY_SERVER_CHARACTER" "$PLAY_ALLOWED_ORIGINS" "$PLAY_MAX_ROOMS"
+            printf 'export PLAY_TICKET_SECRET=%q PLAY_SERVER_ID=%q PLAY_SERVER_CHARACTER=%q PLAY_ALLOWED_ORIGINS=%q PLAY_MAX_ROOMS=%q PLAY_MEMORY=%q\n' \
+              "$PLAY_TICKET_SECRET" "$PLAY_SERVER_ID" "$PLAY_SERVER_CHARACTER" "$PLAY_ALLOWED_ORIGINS" "$PLAY_MAX_ROOMS" "$PLAY_MEMORY"
             cat <<'REMOTE'
           set -euo pipefail
           cd ~/videogame-play

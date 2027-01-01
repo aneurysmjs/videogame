@@ -44,7 +44,10 @@ export function aimAreaOf(setup: GameSetup, { armed }: Pick<GameState, 'armed'>)
  * the view is turned by, so that the middle of what is drawn is where its next shot goes. `null`
  * while it is settled, and for a weapon that does not handle.
  */
-export function aimTurnOf(setup: GameSetup, { armed, weapons }: GameState): AimTurn | null {
+export function aimTurnOf(
+  setup: GameSetup,
+  { armed, weapons }: Pick<GameState, 'armed' | 'weapons'>,
+): AimTurn | null {
   const { id } = inHand(setup.carried, armed).weapon;
   const handling = tunedWeaponOf(setup, id).handling && weaponStateOf(weapons, id).handling;
 

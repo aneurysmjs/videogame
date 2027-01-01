@@ -15,6 +15,7 @@ import {
   type ClientMessage,
   encodeMessage,
   type InputMessage,
+  PROTOCOL_VERSION,
   type ReportMessage,
   RESTARTING,
   type RosterSeat,
@@ -22,7 +23,9 @@ import {
   type StateMessage,
   type WelcomeMessage,
 } from '@/modules/game/lib/online/protocol';
-import { NOTHING_PRESSED } from '@/modules/game/lib/onlineClient/inputs';
+import { NOTHING_PRESSED, type StepControls } from '@/modules/game/lib/onlineClient/inputs';
+import { TEST_LOADOUT, testSeat, testState } from '@/modules/game/lib/onlineClient/testStates';
+import { createPlayerState } from '@/modules/game/lib/physics';
 
 /** A socket that stands in for the browser's: what it was opened to, and what was sent on it. */
 interface FakeSocket {
@@ -32,43 +35,35 @@ interface FakeSocket {
   closed: boolean;
 }
 
+const STILL: StepControls = {
+  ...NOTHING_PRESSED,
+  yaw: 0,
+  aim: { origin: { x: 0, y: 2, z: 0 }, direction: { x: 0, y: -1, z: 0 }, near: 0 },
+};
+const FORWARD: StepControls = { ...STILL, intent: { ...STILL.intent, forward: 1 } };
+
 const VERSIONS = { rules: 'rules1', content: 'content1' };
 const URL_A = 'ws://localhost:4802/play';
 
 const WELCOME: WelcomeMessage = {
   t: 'welcome',
-  v: 3,
+  v: PROTOCOL_VERSION,
   room: 'L2345A',
   level: 'yard',
-  seats: [{ name: 'ana', connected: true }, null],
+  seats: [{ name: 'ana', connected: true, loadout: TEST_LOADOUT }, null],
   you: 0,
   tick: 100,
   tickRate: 60,
   sendRate: 60,
   returning: false,
+  loadoutRefused: false,
   resume: 'resume-token',
 };
 
-const STATE: ServerMessage = {
-  t: 'state',
-  tick: 101,
-  seats: [
-    {
-      connected: true,
-      ack: null,
-      player: {
-        position: { x: 0, y: 0, z: 0 },
-        velocity: { x: 0, y: 0, z: 0 },
-        grounded: true,
-        facing: 0,
-        jumpBuffer: 0,
-        airTime: 0,
-        airJumps: 0,
-      },
-    },
-    null,
-  ],
-};
+const STATE: ServerMessage = testState(101, [
+  testSeat(createPlayerState({ x: 0, y: 0, z: 0 })),
+  null,
+]);
 
 let sockets: FakeSocket[];
 let tickets: { destination: PlayDestination; signal?: AbortSignal }[];
@@ -110,6 +105,7 @@ function connect(destination: PlayDestination, events: PlayConnectionEvents = {}
     {
       uid: 'u1',
       destination,
+      loadout: TEST_LOADOUT,
       events: {
         ...events,
         onStatus: (status) => {
@@ -169,7 +165,15 @@ describe('joining', () => {
     expect(last().sent).toEqual([]);
     last().handlers.onOpen();
     expect(last().sent).toEqual([
-      { t: 'hello', v: 3, ...VERSIONS, ticket: 'the-ticket', room: null, level: 'yard' },
+      {
+        t: 'hello',
+        v: PROTOCOL_VERSION,
+        ...VERSIONS,
+        ticket: 'the-ticket',
+        loadout: TEST_LOADOUT,
+        room: null,
+        level: 'yard',
+      },
     ]);
 
     serverSays(WELCOME);
@@ -181,9 +185,10 @@ describe('joining', () => {
     await seated({ room: 'L2345A' });
     expect(last().sent[0]).toEqual({
       t: 'hello',
-      v: 3,
+      v: PROTOCOL_VERSION,
       ...VERSIONS,
       ticket: 'the-ticket',
+      loadout: TEST_LOADOUT,
       room: 'L2345A',
     });
     expect(last().url).not.toContain('the-ticket');
@@ -207,27 +212,27 @@ describe('in the room', () => {
     const connection = connect({ room: null, level: 'yard' });
     await vi.advanceTimersByTimeAsync(0);
     last().handlers.onOpen();
-    connection.send({ intent: NOTHING_PRESSED, yaw: 0, pointing: null });
+    connection.send(STILL);
     serverSays(WELCOME);
-    connection.send({ intent: { ...NOTHING_PRESSED, forward: 1 }, yaw: 7, pointing: null });
-    connection.send({ intent: NOTHING_PRESSED, yaw: 0, pointing: -7 });
+    connection.send({ ...FORWARD, yaw: 7 });
+    connection.send({ ...STILL, yaw: -7 });
 
     const inputs = last().sent.filter((message) => message.t === 'input');
     expect(inputs.map((input) => input.seq)).toEqual([1, 2]);
     expect(inputs[0]).toMatchObject({ forward: 1 });
     expect(inputs[0].yaw).toBeCloseTo(7 - 2 * Math.PI);
-    expect(inputs[1].pointing).toBeCloseTo(-7 + 2 * Math.PI);
+    expect(inputs[1].yaw).toBeCloseTo(-7 + 2 * Math.PI);
   });
 
   it('gives back what it sent, as the server reads it, and null for nothing sent', async () => {
     const connection = connect({ room: null, level: 'yard' });
     await vi.advanceTimersByTimeAsync(0);
     last().handlers.onOpen();
-    const before = connection.send({ intent: NOTHING_PRESSED, yaw: 0, pointing: null });
+    const before = connection.send(STILL);
     serverSays(WELCOME);
-    const sent = connection.send({ intent: NOTHING_PRESSED, yaw: 0.1 + 0.2, pointing: 1 / 3 });
+    const sent = connection.send({ ...STILL, yaw: 0.1 + 0.2, aim: { ...STILL.aim, near: 1 / 3 } });
     connection.leave();
-    const after = connection.send({ intent: NOTHING_PRESSED, yaw: 0, pointing: null });
+    const after = connection.send(STILL);
 
     const {
       t: _input,
@@ -297,10 +302,10 @@ describe('a drop', () => {
     last().handlers.onOpen();
     expect(last()).toMatchObject({ url: URL_A });
     expect(last().sent).toEqual([
-      { t: 'hello', v: 3, ...VERSIONS, resume: 'resume-token', room: 'L2345A' },
+      { t: 'hello', v: PROTOCOL_VERSION, ...VERSIONS, resume: 'resume-token', room: 'L2345A' },
     ]);
     serverSays({ ...WELCOME, returning: true, resume: 'next-token' });
-    connection.send({ intent: NOTHING_PRESSED, yaw: 0, pointing: null });
+    connection.send(STILL);
 
     expect(statuses.at(-1)).toBe('playing');
     expect(last().sent.at(-1)).toMatchObject({ t: 'input', seq: 1 });
@@ -406,9 +411,9 @@ describe('the report', () => {
   it('says the inputs it sent, those asking to move, and those with the menu open', async () => {
     const connection = await seated();
     await vi.advanceTimersByTimeAsync(1_234);
-    connection.send({ intent: { ...NOTHING_PRESSED, forward: 1 }, yaw: 0, pointing: null });
-    connection.send({ intent: NOTHING_PRESSED, yaw: 0, pointing: null, menu: true });
-    connection.send({ intent: NOTHING_PRESSED, yaw: 0, pointing: null });
+    connection.send(FORWARD);
+    connection.send({ ...STILL, menu: true });
+    connection.send(STILL);
     await vi.advanceTimersByTimeAsync(5_000 - 1_234);
 
     // Each input says when it went, on the page's clock.
@@ -524,7 +529,7 @@ describe('the report', () => {
     const connection = await seated();
     await vi.advanceTimersByTimeAsync(5_000);
     await vi.advanceTimersByTimeAsync(200);
-    connection.send({ intent: NOTHING_PRESSED, yaw: 0, pointing: null });
+    connection.send(STILL);
     connection.leave();
 
     expect(last().sent.slice(-2)).toEqual([
@@ -535,8 +540,8 @@ describe('the report', () => {
 
   it('names the last input of its own socket, and stops with the connection', async () => {
     const connection = await seated();
-    connection.send({ intent: NOTHING_PRESSED, yaw: 0, pointing: null });
-    connection.send({ intent: NOTHING_PRESSED, yaw: 0, pointing: null });
+    connection.send(STILL);
+    connection.send(STILL);
     await vi.advanceTimersByTimeAsync(5_000);
 
     expect(reports().map((report) => report.seq)).toEqual([2]);
@@ -545,7 +550,7 @@ describe('the report', () => {
     await vi.advanceTimersByTimeAsync(5_000);
     last().handlers.onOpen();
     serverSays({ ...WELCOME, returning: true });
-    connection.send({ intent: NOTHING_PRESSED, yaw: 0, pointing: null });
+    connection.send(STILL);
     await vi.advanceTimersByTimeAsync(5_000);
 
     // The new socket's inputs count from 1 again, and so does what its report names.

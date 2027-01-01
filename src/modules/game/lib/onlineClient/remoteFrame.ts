@@ -1,70 +1,71 @@
-import { type Content, defaultTuning } from '@/modules/game/lib/content';
+import { STEP } from '@/modules/game/lib/clock';
+import { type Content, defaultTuning, type Loadout } from '@/modules/game/lib/content';
 import { defaultCharacter, defaultLoadout } from '@/modules/game/lib/loadout';
-import {
-  type FrameTimes,
-  type FullMatchFrame,
-  type MatchFrame,
-  matchFrameOf,
-} from '@/modules/game/lib/matchFrame';
+import { type FrameTimes, type MatchFrame, matchFrameOf } from '@/modules/game/lib/matchFrame';
+import type { Moment } from '@/modules/game/lib/online/interpolation';
+import type { SentSeat, SentWorld } from '@/modules/game/lib/online/protocol';
 import type { PlayerState } from '@/modules/game/lib/physics';
-import { createMatchSetup } from '@/modules/game/lib/step/matchSetup';
-import { createMatchState } from '@/modules/game/lib/step/matchState';
+import { createMatchSetup, type MatchSetup } from '@/modules/game/lib/step/matchSetup';
+import {
+  createMatchState,
+  type MatchState,
+  type SeatState,
+  type SharedState,
+} from '@/modules/game/lib/step/matchState';
+import type { Vitals } from '@/modules/game/lib/vitals';
 
 /**
- * A frame of a match the server plays, as this page draws it. The server says how each player
- * moves and nothing else yet, so a seat is a player as a match starts her (all her health, the
- * first weapon in her hands, nothing in flight) with her movement filled in.
+ * A frame of a match the server plays, as this page draws it: a match's state put together again
+ * from the states the server sent (`Moment`), and handed to the views as one stepped here is
+ * (`matchFrameOf`). What a state does not carry (the enemies' side of a match, which has none
+ * online, and where its last step began) is filled in: the first as a match starts, the second
+ * from the state before.
  */
 
-/** An online match as it starts: what its frames are filled in from. */
-export type RemoteMatch = FullMatchFrame;
+/** An online match as it is played: who plays with what, and the match as it starts. */
+export interface RemoteMatch {
+  setup: MatchSetup;
+  start: MatchState;
+}
 
 export interface RemoteMatchParams {
   content: Content;
   /** The level's id, as `welcome` names it. */
   level: string;
-  /** How many seats the room has. */
-  seats: number;
+  /** What each seat plays, `null` for a free one, as the roster has them. */
+  loadouts: readonly (Loadout | null)[];
 }
 
-/** No time passed: a match as it starts is never drawn as it is. */
-const AT_START: FrameTimes = { alpha: 1, elapsed: 0, real: 0, owed: 0, step: 0 };
-
-/**
- * A match of `seats` as it starts. Everyone is the first character, as the server has it, with the
- * first weapon of her own loadout alone, so no other's model is fetched, and no drones: nothing
- * says yet where they fly.
- */
-export function startRemoteMatch({ content, level, seats }: RemoteMatchParams): RemoteMatch {
-  const hers = defaultLoadout(defaultCharacter(content));
-  const loadout = { ...hers, weapons: hers.weapons.slice(0, 1), drones: [] };
+/** A match of `loadouts`: a free seat's is the first character's, and nobody is drawn in it. */
+export function startRemoteMatch({ content, level, loadouts }: RemoteMatchParams): RemoteMatch {
+  const nobody = { ...defaultLoadout(defaultCharacter(content)), drones: [] };
   const setup = createMatchSetup({
     content,
     level,
     tuning: defaultTuning(content),
     // Nothing here is rolled from it: the page steps none of this.
     seed: 0,
-    loadouts: Array.from({ length: seats }, () => loadout),
+    loadouts: loadouts.map((loadout) => loadout ?? nobody),
   });
 
-  return matchFrameOf({
-    ...AT_START,
-    match: createMatchState(setup),
-    setup,
-    you: 0,
-    respawned: false,
-  });
+  return { setup, start: createMatchState(setup) };
 }
 
 /** A player as a frame draws her. */
 export interface RemotePlayer {
   /** Her movement at the moment drawn, already between the two states either side of it. */
   player: PlayerState;
+  /** She moved too far between the two states to slide: her drones do not either. */
+  jumped: boolean;
   /** She was not drawn in the frame before: she faces where she does at once. */
   arrived: boolean;
+  /** Her health, when it is known later than the moment drawn: her own page's. */
+  vitals?: Vitals;
 }
 
 export interface RemoteFrameParams extends FrameTimes {
+  /** The states the frame is drawn from, or `null` before any. */
+  moment: Moment | null;
   /** Each seat's player, by seat: `null`, or nothing, for one not drawn. */
   players: readonly (RemotePlayer | null)[];
   /** Whose page this is. */
@@ -73,37 +74,92 @@ export interface RemoteFrameParams extends FrameTimes {
   cut: boolean;
 }
 
-/** The frame of `match` with its players moved to where `players` has them. */
-export function remoteFrameOf(
-  match: RemoteMatch,
-  { players, you, cut, ...times }: RemoteFrameParams,
-): MatchFrame {
-  return {
-    ...times,
-    you,
-    seats: match.seats.map(({ state, setup, tuning }, seat) => {
-      const drawn = players[seat] ?? null;
-      if (!drawn) {
-        return null;
-      }
-      const { player, arrived } = drawn;
+/** Seat `seat` as the states of `moment` have it, or `null` for one they do not. */
+function seatAt(
+  { from, to, latest }: Moment,
+  seat: number,
+): { sent: SentSeat; slidFrom: SentSeat; slidTo: SentSeat } | null {
+  const slidTo = to.seats[seat] ?? from.seats[seat];
+  if (!slidTo) {
+    return null;
+  }
 
-      return {
-        ...times,
-        // She is where she is drawn: there is no step to be between two ends of.
-        state: {
-          ...state,
-          player,
-          heading: player.facing,
-          before: { ...state.before, player: player.position },
-        },
-        setup,
-        tuning,
-        yours: seat === you,
-        respawned: cut && seat === you,
-        arrived,
-      };
+  return { sent: latest.seats[seat] ?? slidTo, slidFrom: from.seats[seat] ?? slidTo, slidTo };
+}
+
+/**
+ * A seat as the views read it. She is where she is drawn, so she has no step to be between two
+ * ends of; her drones and her salvo's circle are drawn between their two states.
+ */
+function seatOf(
+  start: SeatState,
+  { player, jumped, vitals }: RemotePlayer,
+  { sent, slidFrom, slidTo }: NonNullable<ReturnType<typeof seatAt>>,
+): SeatState {
+  const { connected: _connected, ack: _ack, ...hers } = sent;
+  const before = jumped ? slidTo : slidFrom;
+
+  return {
+    ...hers,
+    interceptions: start.interceptions,
+    player,
+    heading: player.facing,
+    vitals: vitals ?? sent.vitals,
+    drones: slidTo.drones,
+    targeting: slidTo.targeting,
+    before: { player: player.position, drones: before.drones, targeting: before.targeting },
+  };
+}
+
+/** What a state's blasts leave out, for the admin's debug view alone: no page online has it. */
+const NOBODY_NEAR = { among: [] };
+
+/** What the seats share, as the views read it. */
+function sharedOf(start: SharedState, { from, to, latest }: Moment): SharedState {
+  const { rockets, planted, explosions, backblasts }: SentWorld = latest;
+
+  return {
+    ...start,
+    rockets,
+    planted,
+    grenades: to.grenades,
+    explosions: {
+      ...explosions,
+      going: explosions.going.map((explosion) => ({ ...explosion, ...NOBODY_NEAR })),
+    },
+    backblasts,
+    before: { ...start.before, rockets, planted, grenades: from.grenades },
+  };
+}
+
+/** The frame of `match` at `moment`, with its players where `players` has them. */
+export function remoteFrameOf(
+  { setup, start }: RemoteMatch,
+  { moment, players, you, cut, ...times }: RemoteFrameParams,
+): MatchFrame {
+  const sent = start.seats.map((_, seat) => moment && players[seat] && seatAt(moment, seat));
+  const match: MatchState = {
+    seats: start.seats.map((each, seat) => {
+      const player = players[seat];
+      const from = sent[seat];
+
+      return player && from ? seatOf(each, player, from) : each;
     }),
-    shared: match.shared,
+    shared: moment ? sharedOf(start.shared, moment) : start.shared,
+  };
+  const frame = matchFrameOf({
+    ...times,
+    ...(moment ? { alpha: moment.share, owed: moment.ahead * STEP } : {}),
+    match,
+    setup,
+    you,
+    respawned: cut,
+  });
+
+  return {
+    ...frame,
+    seats: frame.seats.map((seat, index) =>
+      sent[index] ? { ...seat, arrived: players[index]?.arrived ?? false } : null,
+    ),
   };
 }

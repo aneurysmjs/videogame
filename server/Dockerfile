@@ -18,5 +18,7 @@ EXPOSE 4002
 
 # Node is process 1, as the API is in its own container, so it handles SIGTERM itself: no new
 # sockets, every one closed with 1012, and out within Docker's 10 s. Its heap is capped at 64 MB,
-# under the container's 128 MB (compose.yml), which also holds Node's own program.
-CMD ["node", "--max-old-space-size=64", "server.mjs"]
+# under the container's own cap (compose.yml), which also holds Node's program and the physics
+# engine. --liftoff-only keeps V8's second compiler off that engine's WebAssembly: optimizing it
+# takes over 100 MB for a moment, which the cap would have to hold for good.
+CMD ["node", "--max-old-space-size=64", "--liftoff-only", "server.mjs"]

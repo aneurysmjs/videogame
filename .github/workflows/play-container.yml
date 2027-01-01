@@ -20,7 +20,7 @@ on:
         default: '120'
       memory:
         description: The container's memory cap, with no swap
-        default: 128m
+        default: 256m
 
 permissions:
   contents: read
@@ -48,7 +48,7 @@ jobs:
           MEMORY: ${{ inputs.memory }}
         run: |
           node scripts/play-load.mts --steps "$STEPS" --hold "$HOLD" --memory "$MEMORY" \
-            --server-cpu 1 --client-cpus 2-3 --workers 2 --all --out play-run
+            --server-cpu 1 --client-cpus 2-3 --workers 2 --stall 8 --all --out play-run
 
       - name: Keep what the run read
         if: ${{ always() }}
