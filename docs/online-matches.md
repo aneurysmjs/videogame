@@ -4,7 +4,7 @@ The page's side of a match online, `routes/play.tsx`. The plan and its decisions
 `docs/engineering/two-player-online-multiplayer.md`. Two signed-in players are in a room on a game
 server (see [game-server.md](game-server.md)), which steps the whole match. Each page draws the
 server's states: her own movement predicted from them, everything else a little in the past, the
-others, their weapons, and her own weapon too, which answers a round trip late. Running it on one machine is
+others, their weapons, and her own weapon too, which is predicted but still shown a round trip late. Running it on one machine is
 [README.md](../README.md)'s "Playing online on this machine", with a slow network added or not.
 
 - **The entry**: "Play online", in the header beside Home, on every page, signed in or out,
@@ -29,12 +29,15 @@ others, their weapons, and her own weapon too, which answers a round trip late. 
 - **The view** (`engine/createOnlineGame.ts`, loaded with `import()` on the first `welcome`,
   so the lobby never loads three.js) is the engine single-player is played in
   (`engine/matchEngine.ts`), its match the server's (`engine/remoteSource.ts`), with a name tag
-  over each of the others (`engine/nameTags.ts`). What only single-player runs is not loaded: the
-  match's step (`lib/match.ts`), the physics engine, and what the engine has for the enemies, the
+  over each of the others (`engine/nameTags.ts`). Of the match's step it runs her own part alone
+  (`lib/step/parts/her.ts` and `laser.ts`); the rest (`lib/match.ts`) comes with the room's set-up
+  (`lib/online/room.ts`, which her rolls need) and is never run. What only single-player needs is
+  not loaded: the physics engine, and what the engine has for the enemies, the
   laser's cuts and the lights shots throw. It sends her keys, her trigger and her aim each step
   (`inputFor`, every angle wrapped to within a turn, since the server refuses one past it).
 - **The match it draws** is made of two things (`lib/onlineClient/remoteFrame.ts`): the setup, which
-  the page works out from the level and every seat's loadout, as the server does, and the states. A
+  the page works out from the room's code (its rolls come from it), the level and every seat's
+  loadout, with the server's own `matchSetupOf` (`lib/online/room.ts`), and the states. A
   test holds the frame made so equal to the server's own match, with no WebGL and no network.
   A roster with another loadout in a seat makes the setup, and that seat's views, again. Everything
   flying, hers too, is drawn at the one moment the others are, a little in the past, so a rocket
@@ -43,8 +46,9 @@ others, their weapons, and her own weapon too, which answers a round trip late. 
   heard from her prediction, and the server's word of it dropped.
 - **What her page shows of her** is the server's: her health and weapons (`PlayerHud`, single-player's
   without the enemies), going down, coming back. The scope and the camera's shake follow what is
-  drawn. So each answers a round trip late; predicting her weapon is the several players plan's
-  next phase.
+  drawn. So each answers a round trip late. Her weapon is predicted already, and how often the
+  server sets it right is counted; drawing and hearing it from there is the several players plan's
+  next step.
 - **How inputs go and states come**: the connection's
   `send` gives back each input as the server will read it, from the text it sent. The others
   are drawn a little in the past from the interpolation buffer. Each `welcome` starts a new
@@ -56,9 +60,12 @@ others, their weapons, and her own weapon too, which answers a round trip late. 
   it did not start, or lost its device: `onFailure`) is disposed and the page says so, as when
   the engine's code never came.
 - **Her own character is predicted** (`lib/onlineClient/prediction.ts`): each input she sends
-  steps her at once, with the server's own rules of movement (`applyControls`, `stepPlayer`, `isSound`,
-  called as the match's step calls them, on an input read as the server reads it: `gameInputOf`), so she answers her keys in the
-  next frame, however far the server is. Each state is the server's answer: the inputs it
+  steps her at once, with her whole part of the server's own step (`lib/onlineClient/herPart.ts`: her
+  controls, her movement, her weapon and her beam, by `steer`, `stepHer` and `stepLaser`, called as
+  the match's step calls them, on an input read as the server reads it: `gameInputOf`), so she answers
+  her keys in the next frame, however far the server is. Nothing one player fires touches another, so
+  it needs nobody else's state. Her health, her drones, what her rockets and grenades do once they
+  have left, and her blasts are the server's alone. Each state is the server's answer: the inputs it
   used (up to its `ack`) are dropped, and the rest are stepped again on top of where it put
   her. What that moves her by is a correction:
   - under 0.1 mm, the last digits: taken silently;
@@ -76,7 +83,7 @@ others, their weapons, and her own weapon too, which answers a round trip late. 
   Corrections come in three kinds, counted apart. **The match's**: what only the server knows, her
   own blast throwing her, her going down and her coming back. It is expected, so it is told apart. **The rules'**: the server used each input in
   time (`ack` went on as the tick did), so her step and the server's disagree, which a test
-  holds at zero (`prediction.test.ts`, digit for digit against `stepRoom`). **The network's**:
+  holds at zero (`herPart.test.ts`, digit for digit against `stepRoom`, with every weapon). **The network's**:
   an input came late, held up by the network or by a frame of the page's that came late (a
   stall of 120 ms empties the server's queue). The server waits for her inputs rather than step
   her with anything else, and plays them out two a tick when they come
@@ -91,6 +98,14 @@ others, their weapons, and her own weapon too, which answers a round trip late. 
   reached the server in time. `predictionPlay.test.ts` plays whole matches through
   a simulated slow link (`lib/onlineClient/lag.ts`), and the relay `pnpm server:lag` adds the
   same to a browser's.
+
+- **Her shots set right are counted by the same three kinds** (`lib/onlineClient/shotsLeft.ts`): at
+  each state, the shots her page had leave that the server did not fire, or the other way round,
+  added up over every input not answered before it, so one that only left an input sooner or later is
+  none; and those of one input that left more than 0.1° from where they were shown to. A shot lost
+  or gained is the match's when she went down, came back or was started again; one that left another
+  way is also when a blast of her own threw her. A steady count of the rules' is a fault; a rare one
+  may be the last digits of two kinds of processor.
 
 - **What the page tells the server** (`lib/onlineClient/report.ts`, the plan's decisions 51 to
   54), for the game server's log, never shown to the players: each input carries `at`, when the
@@ -115,7 +130,9 @@ others, their weapons, and her own weapon too, which answers a round trip late. 
   corner (`NetReadout`), and for the admin the buffer's depth, states a second, KB/s received,
   frames it could not read, how far ahead of the server her character is ("Ahead", in ms),
   and the corrections since the match began, each kind's count and its largest in cm
-  ("Corrected, rules", "Corrected, match", "Corrected, network"). Any player can press G to mark a glitch they saw:
+  ("Corrected, rules", "Corrected, match", "Corrected, network"), and her shots set right, how many
+  of each kind ("Shots corrected, rules" and the other two). The shots' counts are in the readout
+  alone, not in the page's report. Any player can press G to mark a glitch they saw:
   the corner says "Marked" for a second, and the next report tells the server's log when, so a
   live check can be read beside what the players saw.
 - **The two versions** a `hello` carries come from `PLAY_VERSIONS` (`infra/playVersions.ts`):

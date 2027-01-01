@@ -298,11 +298,10 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
       tell what it caused. It holds the game, what it is played on, the pause and the slow motion.
       It needs no WebGL, so tests run it.
     - **An online match's source has the server's** (`createRemoteSource`,
-      `engine/remoteSource.ts`): each step sends her input and steps her prediction; each frame
-      puts her where that has her, and the others where the server's states do. The server says
-      how they move and nothing else yet, so the rest of each seat is as a match starts her
-      (`lib/onlineClient/remoteFrame.ts`): all her health, her first weapon in her hands, nothing
-      in flight, no drones. It never loads the rules' step.
+      `engine/remoteSource.ts`): each step sends her input and steps her prediction, her own
+      part of the step (`lib/onlineClient/herPart.ts`); each frame puts her where that has her, and
+      everything else where the server's states do (`lib/onlineClient/remoteFrame.ts`). It never
+      runs the rest of the step.
     - **A match's frame is plain data** (`MatchFrame`, `lib/matchFrame.ts`): a `SeatFrame` for
       each seat, which is a game as a game of one is drawn (the state, the setup it is played on
       now, its tuning, `alpha`, `elapsed`, `real`, `owed`, `step`: the steps run since the game

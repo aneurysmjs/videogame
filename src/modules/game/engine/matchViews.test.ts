@@ -205,6 +205,7 @@ describe('createMatchViews', () => {
     const { scene, follow, crowd } = playing(0);
     const match = startRemoteMatch({
       content: TEST_CONTENT,
+      code: 'TESTAA',
       level: 'test-level',
       loadouts: [TEST_LOADOUT, TEST_LOADOUT],
     });

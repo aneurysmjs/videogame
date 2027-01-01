@@ -517,11 +517,13 @@ src/modules/game/
                 #   retry or an Ending; RECONNECT, retryDelay, ticketEnding, offersOf),
                 #   roster.ts (rosterNews: who joined, dropped, came back or left; seatLabels),
                 #   roomLink.ts (typedRoomCode, roomLink), meter.ts (metered, rateAt: a
-                #   second's count and bytes, for the readout), prediction.ts (her own
-                #   character, stepped at once by each input as the server steps her and set
-                #   right by each state: predictInput, takeState, fadeGap, drawnPlayer,
-                #   predictStep, predictionSetup; PREDICTION; corrections by kind, the small
-                #   ones drawn away slowly), remoteFrame.ts (a frame of the server's match, from
+                #   second's count and bytes, for the readout), herPart.ts (her
+                #   whole part of the server's step, run here for one input: stepHers, sentHers,
+                #   predictionSetupOf), prediction.ts (her own character, stepped so at once by
+                #   each input and set right by each state: predictInput, takeState, fadeGap,
+                #   drawnPlayer; PREDICTION; corrections by kind, the small ones drawn away
+                #   slowly), shotsLeft.ts (the shots an input made leave, and how many a state
+                #   set right: shotsLeft, shotsSetRight), remoteFrame.ts (a frame of the server's match, from
                 #   its states and the seats' loadouts: startRemoteMatch, remoteFrameOf),
                 #   report.ts (what the page tells the server
                 #   for its log: startReport, frameDrawn, inputSent, visibilityChanged,
@@ -543,7 +545,7 @@ src/modules/game/
                    #   what it caused told), the physics engine fetched, pause, slow motion and
                    #   the setters that change a game going on; no WebGL, so tests run it
     remoteSource.ts # createRemoteSource: a match the server steps (online): her input sent each
-                   #   step (onInput) and her movement predicted from it (prediction.ts), the
+                   #   step (onInput) and her whole part predicted from it (prediction.ts), the
                    #   rest from the states through the interpolation buffer (remoteFrame.ts),
                    #   each event played once as its moment is drawn; what the server says
                    #   (welcome, state, roster), what the page is told (onFrame, onCorrection,

@@ -28,6 +28,7 @@ import type {
   StateMessage,
   WelcomeMessage,
 } from '@/modules/game/lib/online/protocol';
+import { type PredictionSetup, predictionSetupOf } from '@/modules/game/lib/onlineClient/herPart';
 import { NOTHING_PRESSED, type StepControls } from '@/modules/game/lib/onlineClient/inputs';
 import {
   type Correction,
@@ -36,9 +37,8 @@ import {
   fadeGap,
   type Prediction,
   predictInput,
-  type PredictionSetup,
-  predictionSetupOf,
   restartPrediction,
+  type ShotsCorrected,
   START_PREDICTION,
   takeState,
 } from '@/modules/game/lib/onlineClient/prediction';
@@ -48,8 +48,7 @@ import {
   startRemoteMatch,
 } from '@/modules/game/lib/onlineClient/remoteFrame';
 import type { FrameNote } from '@/modules/game/lib/onlineClient/report';
-import { jumped } from '@/modules/game/lib/physics';
-import { hear, type Listener } from '@/modules/game/lib/sound';
+import type { Listener } from '@/modules/game/lib/sound';
 import { sameData } from '@/modules/game/lib/stableJson';
 import type { GameEvent, PlayerFiredEvent } from '@/modules/game/lib/step/events';
 import { hearMatch } from '@/modules/game/lib/step/hearing';
@@ -64,6 +63,8 @@ export interface PredictionStats {
   ahead: number;
   /** What the server's states set right, by kind, since the match began. */
   corrections: Corrections;
+  /** Her shots those states set right, by kind. */
+  weapon: ShotsCorrected;
 }
 
 /** What the source tells the page. Called from the frame loop: keep them cheap. */
@@ -145,8 +146,10 @@ export interface RemoteSource extends Omit<MatchSource, 'draw'> {
  * what the crosshair is on, and hands them to the page as an input to send (`events.onInput`).
  *
  * - **Her own character is predicted** (`lib/onlineClient/prediction.ts`): each input the page
- *   sends steps her at once, as the server will, and each state the page hands back sets her
- *   right. A correction is drawn away over a tenth of a second, unless it is too far.
+ *   sends steps her at once, her movement and her weapon, as the server will, and each state the
+ *   page hands back sets her right. A correction is drawn away over a tenth of a second, unless it is
+ *   too far. Her movement is drawn so; her weapon is stepped, and its corrections counted, but it is
+ *   still drawn and heard from the states.
  * - **Everything else is drawn a little in the past**, between the two states either side of the
  *   moment drawn (`lib/online/interpolation.ts`): the others, and whatever anyone fired, hers too.
  *   Her weapon is so drawn a round trip late.
@@ -154,7 +157,7 @@ export interface RemoteSource extends Omit<MatchSource, 'draw'> {
  *   each state's events once. Her jump alone is heard as her prediction makes it, and the server's
  *   own word of it dropped.
  *
- * The rules' step is not run here, nor loaded: only her movement is stepped.
+ * Of the match's step only her own part is run here.
  */
 export function createRemoteSource({
   content,
@@ -165,7 +168,9 @@ export function createRemoteSource({
   /** What each seat plays, `null` for a free one: nobody, until the first `welcome`. */
   let loadouts: readonly (Loadout | null)[] = [null];
   /** The match its frames are filled in from: made again as a loadout changes. */
-  let match: RemoteMatch = startRemoteMatch({ content, level: levelId, loadouts });
+  let match: RemoteMatch = startRemoteMatch({ content, code: '', level: levelId, loadouts });
+  /** The room's code, as the last `welcome` said: the match's rolls come from it. */
+  let code = '';
   let buffer: StateBuffer = EMPTY_BUFFER;
   let clock: ViewClock = START_VIEW_CLOCK;
   let rates: Rates = { tickRate: 60, sendRate: 60 };
@@ -197,36 +202,37 @@ export function createRemoteSource({
     const next = seats.map((seat) => seat && seat.loadout);
     if (!sameData(next, loadouts)) {
       loadouts = next;
-      match = startRemoteMatch({ content, level: levelId, loadouts });
+      match = startRemoteMatch({ content, code, level: levelId, loadouts });
     }
     setup = predictionSetupOf(match.setup, you);
   }
 
   /** Where she hears from: where she is drawn, turned as the camera is. */
   const listener = (): Listener | null =>
-    started && prediction.player
-      ? { position: prediction.player.position, yaw: started.mouse.orbit().yaw }
+    started && prediction.hers
+      ? { position: prediction.hers.her.player.position, yaw: started.mouse.orbit().yaw }
       : null;
 
   /** Hand `controls` to the page to send, and step her by what it sent. */
   function send(controls: StepControls) {
     const sent = events.onInput?.(controls) ?? null;
-    if (sent !== null && setup !== null) {
-      const was = prediction.player;
-      prediction = predictInput(prediction, { input: sent, setup });
-      const heardFrom = listener();
-      if (was && prediction.player && heardFrom && jumped(was, prediction.player)) {
-        const cue = hear('jump', null, { listener: heardFrom, sounds: content.sounds.named });
-        if (cue) {
-          started?.happened?.([{ kind: 'sound', cue }]);
-        }
-      }
+    if (sent === null || setup === null) {
+      return;
+    }
+    const stepped = predictInput(prediction, { input: sent, setup });
+    ({ prediction } = stepped);
+    const jumps = stepped.events.filter(isHerJump);
+    const from = listener();
+    if (jumps.length > 0 && from) {
+      started?.happened?.(
+        hearMatch(jumps, { seat: you, listener: from, sounds: content.sounds.named }),
+      );
     }
   }
 
-  /** Whether `event` is told by the server alone: all but her jump, heard as she predicts it. */
-  const notPredicted = (event: MatchEvent) =>
-    !(event.kind === 'sound' && event.name === 'jump' && event.seat === you);
+  /** Her own jump: heard as her prediction makes it, and the server's word of it dropped. */
+  const isHerJump = (event: MatchEvent) =>
+    event.kind === 'sound' && event.name === 'jump' && event.seat === you;
 
   /** Play what the states due by `tick` caused, each once: of old ones, only what is still so. */
   function play(tick: number) {
@@ -240,7 +246,7 @@ export function createRemoteSource({
     const happened = due.flatMap((state) =>
       state.events.filter(
         (event) =>
-          notPredicted(event) &&
+          !isHerJump(event) &&
           // The clock jumped over it (the tab was hidden): a shot then is not one heard now.
           (state.tick > late || event.kind === 'reloading' || event.kind === 'loop'),
       ),
@@ -377,6 +383,11 @@ export function createRemoteSource({
       clock = START_VIEW_CLOCK;
       rates = { tickRate: message.tickRate, sendRate: message.sendRate };
       you = message.you;
+      if (message.room !== code) {
+        code = message.room;
+        // Another room, another match, whatever they play: made again below.
+        loadouts = [];
+      }
       playedBy(message.seats);
       vitals = undefined;
       played = null;
@@ -390,12 +401,7 @@ export function createRemoteSource({
       buffer = bufferState(buffer, message);
       const seat = message.seats[you];
       if (seat && setup !== null) {
-        const taken = takeState(prediction, {
-          seat,
-          tick: message.tick,
-          blasts: message.explosions.going,
-          setup,
-        });
+        const taken = takeState(prediction, { state: message, setup });
         prediction = taken.prediction;
         ({ vitals } = seat);
         cut = cut || (taken.correction?.snapped ?? false);
@@ -430,7 +436,11 @@ export function createRemoteSource({
         : states[states.length - 1].tick - clock.tick;
     },
 
-    predictionStats: () => ({ ahead: ahead(), corrections: prediction.corrections }),
+    predictionStats: () => ({
+      ahead: ahead(),
+      corrections: prediction.corrections,
+      weapon: prediction.weapon,
+    }),
 
     dispose() {
       document.removeEventListener('visibilitychange', onVisibility);

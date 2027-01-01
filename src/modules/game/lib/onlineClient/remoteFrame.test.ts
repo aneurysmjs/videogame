@@ -38,6 +38,7 @@ import { createRoomWorlds } from '../../../../../server/worlds';
 const TIMES: FrameTimes = { alpha: 0.25, elapsed: STEP, real: STEP, owed: 0, step: 7 };
 const match = startRemoteMatch({
   content: TEST_CONTENT,
+  code: 'K7QF3M',
   level: 'test-level',
   loadouts: [TEST_LOADOUT, null],
 });
@@ -179,7 +180,14 @@ describe('a match the server steps, as a page draws it', () => {
       room = taken ? taken.room : room;
     }
     const played = matchSetupOf(room, setup);
-    const remote = startRemoteMatch({ content: CONTENT, level: GAME_LEVEL, loadouts: LOADOUTS });
+    const remote = startRemoteMatch({
+      content: CONTENT,
+      code: room.code,
+      level: GAME_LEVEL,
+      loadouts: LOADOUTS,
+    });
+    // The seed too: what her page rolls for her shots is what the server rolls.
+    expect(remote.setup).toEqual(played);
     let buffer: StateBuffer = EMPTY_BUFFER;
     const seen = { rockets: 0, grenades: 0, planted: 0, blasts: 0, beams: 0 };
 

@@ -1,6 +1,4 @@
-import { beforeAll, describe, expect, it } from 'vitest';
-import { loadPhysics, type RapierModule } from '@/modules/game/engine/physicsWorld';
-import { CONTENT, GAME_LEVEL } from '@/modules/game/infra/content';
+import { describe, expect, it } from 'vitest';
 import type { Loadout } from '@/modules/game/lib/content';
 import {
   TEST_CONTENT,
@@ -9,41 +7,34 @@ import {
   TEST_LEVEL_DEFINITION,
 } from '@/modules/game/lib/fixtures';
 import type { Level, Vec3 } from '@/modules/game/lib/level';
-import {
-  encodeMessage,
-  type PlayerInput,
-  readClientMessage,
-  type SentSeat,
-} from '@/modules/game/lib/online/protocol';
+import type { PlayerInput, SentSeat, StateMessage } from '@/modules/game/lib/online/protocol';
 import {
   createRoom,
   matchSetupOf,
-  queueSeatInput,
   type Room,
   type RoomSetup,
   roomSetupOf,
-  stepRoom,
   takeSeat,
 } from '@/modules/game/lib/online/room';
-import { type Random, seededRandom } from '@/modules/game/lib/onlineClient/lag';
+import {
+  type PredictionSetup,
+  predictionSetupOf,
+  sentHers,
+  stepHers,
+} from '@/modules/game/lib/onlineClient/herPart';
 import {
   drawnPlayer,
   fadeGap,
   PREDICTION,
   type Prediction,
   predictInput,
-  type PredictionSetup,
-  predictionSetupOf,
-  predictStep,
   restartPrediction,
   START_PREDICTION,
   type StateTaken,
   takeState,
 } from '@/modules/game/lib/onlineClient/prediction';
-import { TEST_LOADOUT, testSeat } from '@/modules/game/lib/onlineClient/testStates';
+import { TEST_LOADOUT, testSeat, testState } from '@/modules/game/lib/onlineClient/testStates';
 import { createPlayerState, type PlayerState } from '@/modules/game/lib/physics';
-import { isAlive } from '@/modules/game/lib/vitals';
-import { createRoomWorlds } from '../../../../../server/worlds';
 
 /** A room's setup on `level`, with the tests' content. */
 function roomOn(level: Level): RoomSetup {
@@ -65,59 +56,6 @@ function input(seq: number, change: Partial<PlayerInput> = {}): PlayerInput {
   return { ...TEST_INPUT, seq, ...change };
 }
 
-/** `input` as the server reads it: sent as text, and read back with the server's reader. */
-function asRead(sent: PlayerInput): PlayerInput {
-  const read = readClientMessage(encodeMessage({ t: 'input', ...sent, at: 0 }));
-  if (!read.ok || read.message.t !== 'input') {
-    throw new Error('The server would refuse this input.');
-  }
-  const { t: _input, at: _at, ...input } = read.message;
-  return input;
-}
-
-const AXES = [-1, 0, 1] as const;
-
-/** Inputs a player at random sends: keys held for a while, the camera turning, jumps, shots. */
-function randomInputs(random: Random, count: number): PlayerInput[] {
-  const inputs: PlayerInput[] = [];
-  let keys = input(0);
-  let yaw = 0;
-  for (let seq = 1; seq <= count; seq++) {
-    if (random() < 0.05) {
-      keys = input(0, {
-        forward: AXES[Math.floor(random() * 3)],
-        strafe: AXES[Math.floor(random() * 3)],
-        turn: AXES[Math.floor(random() * 3)],
-        run: random() < 0.6,
-      });
-    }
-    yaw += (random() - 0.5) * 0.2;
-    const pitch = -random() * 0.5;
-    const held = seq % 90 < 50;
-    inputs.push(
-      asRead({
-        ...keys,
-        seq,
-        jump: random() < 0.03,
-        yaw: Math.atan2(Math.sin(yaw), Math.cos(yaw)),
-        aim: {
-          origin: { x: 0, y: 2, z: 0 },
-          direction: {
-            x: Math.sin(yaw) * Math.cos(pitch),
-            y: Math.sin(pitch),
-            z: Math.cos(yaw) * Math.cos(pitch),
-          },
-          near: 1,
-        },
-        trigger: { held, pressed: seq % 90 === 0, released: seq % 90 === 50 },
-        swap: seq % 200 === 0,
-      }),
-    );
-  }
-
-  return inputs;
-}
-
 /** A room on `setup` with `ana` in seat 0, playing `loadout`. */
 function roomWithAna(setup: RoomSetup, loadout: Loadout = TEST_LOADOUT): Room {
   const taken = takeSeat(createRoom({ code: 'K7QF3M', setup, seats: 2 }), {
@@ -137,149 +75,80 @@ function seatAt(player: PlayerState, ack: number | null): SentSeat {
   return testSeat(player, { ack });
 }
 
+interface Answer {
+  seat: SentSeat;
+  tick: number;
+  blasts?: StateMessage['explosions']['going'];
+  setup?: PredictionSetup;
+}
+
+/** `prediction` with the state of `tick` taken, `seat` hers in it. */
+function answer(prediction: Prediction, { seat, tick, blasts = [], setup = SETUP }: Answer) {
+  const explosions = { going: blasts, nextId: blasts.length + 1 };
+
+  return takeState(prediction, { state: testState(tick, [seat], { explosions }), setup });
+}
+
+/** `prediction` with `each` sent. */
+function send(prediction: Prediction, each: PlayerInput, setup = SETUP): Prediction {
+  return predictInput(prediction, { input: each, setup }).prediction;
+}
+
+/** Her movement after `each`, from `player`, as the server steps it. */
+function step(player: PlayerState, each: PlayerInput, setup = SETUP): PlayerState {
+  const seat = testSeat(player);
+
+  return stepHers(sentHers(seat, testState(1, [seat]), setup), each, setup).hers.her.player;
+}
+
 /** A prediction that has taken one state (tick 1, no input used) at `player`. */
 function startedAt(player: PlayerState): Prediction {
-  return takeState(START_PREDICTION, {
-    seat: seatAt(player, null),
-    tick: 1,
-    setup: SETUP,
-  }).prediction;
+  return answer(START_PREDICTION, { seat: seatAt(player, null), tick: 1 }).prediction;
 }
 
 const SPAWN = createPlayerState(TEST_LEVEL.spawn);
 
-describe("her step, as the server's", () => {
-  let rapier: RapierModule;
-
-  beforeAll(async () => {
-    rapier = await loadPhysics();
-  });
-
-  const [first] = CONTENT.characters;
-  const on = (weapons: readonly string[]): Loadout => ({
-    character: first.id,
-    weapons,
-    drones: ['sentinel', 'medic'],
-  });
-  const YARD = roomSetupOf(CONTENT, GAME_LEVEL);
-
-  it.each([
-    ['the tests’ level, with the tests’ weapons', ROOM, TEST_LOADOUT],
-    ['yard, with her guns', YARD, on(['compact-gun', 'laser'])],
-    ['yard, with a launcher that throws her about', YARD, on(['rocket-launcher', 'frag-grenade'])],
-  ])('is the match’s step to the last digit, on %s', (_, setup, loadout) => {
-    const predictedBy = predictedOn(setup, loadout);
-    const worlds = createRoomWorlds(rapier, { setup, seats: 2 });
-    let room = roomWithAna(setup, loadout);
-    const expected: PlayerState[] = [];
-    const actual: PlayerState[] = [];
-    let moved = 0;
-    for (const each of randomInputs(seededRandom(7), 3_600)) {
-      const { player, vitals, salvo } = room.match.seats[0];
-      const footing = {
-        alive: isAlive(vitals),
-        salvoAt: salvo.phase === 'idle' ? null : salvo.center,
-      };
-      const predicted = predictStep(player, { input: each, setup: predictedBy, footing });
-      room = stepRoom(queueSeatInput(room, { seat: 0, input: each }), {
-        setup,
-        bodies: worlds.bodies,
-      }).room;
-      const now = room.match.seats[0];
-      const thrown = room.match.shared.explosions.going.some(({ age }) => age < 1 / 60);
-      // A blast throws her and a respawn moves her: neither is her step's.
-      if (!thrown && isAlive(vitals) === isAlive(now.vitals)) {
-        expected.push(now.player);
-        actual.push(predicted);
-      }
-      moved += Math.hypot(now.player.velocity.x, now.player.velocity.z) > 0.1 ? 1 : 0;
-    }
-    worlds.free();
-
-    expect(actual).toStrictEqual(expected);
-    expect(actual.length).toBeGreaterThan(3_000);
-    expect(moved).toBeGreaterThan(1_000);
-  });
-
-  it('walks slower than it runs', () => {
-    const start = createPlayerState(SETUP.spawn);
-    const along = (run: boolean) => {
-      let player = start;
-      for (let seq = 1; seq <= 30; seq++) {
-        player = predictStep(player, { input: input(seq, { forward: 1, run }), setup: SETUP });
-      }
-      return Math.hypot(player.position.x - start.position.x, player.position.z - start.position.z);
-    };
-
-    expect(along(false)).toBeGreaterThan(0);
-    expect(along(false) / along(true)).toBeCloseTo(SETUP.walkSpeed / SETUP.speed, 1);
-  });
-});
-
 describe('predicting her', () => {
   it('has no place for her before the first state, and keeps what she sent', () => {
-    const sent = predictInput(START_PREDICTION, {
-      input: input(1, { forward: 1 }),
-      setup: SETUP,
-    });
-    expect(sent.player).toBeNull();
+    const sent = send(START_PREDICTION, input(1, { forward: 1 }));
+    expect(sent.hers).toBeNull();
     expect(sent.pending).toEqual([input(1, { forward: 1 })]);
     expect(drawnPlayer(sent, 0.5)).toBeNull();
   });
 
   it('moves her at once, with the step the server will take', () => {
     const started = startedAt(SPAWN);
-    const moved = predictInput(started, { input: input(1, { forward: 1 }), setup: SETUP });
-    expect(moved.player).toStrictEqual(
-      predictStep(SPAWN, { input: input(1, { forward: 1 }), setup: SETUP }),
-    );
-    expect(moved.player?.position).not.toEqual(SPAWN.position);
-    expect(moved.before).toBe(started.player);
+    const moved = send(started, input(1, { forward: 1 }));
+    expect(moved.hers?.her.player).toStrictEqual(step(SPAWN, input(1, { forward: 1 })));
+    expect(moved.hers?.her.player.position).not.toEqual(SPAWN.position);
+    expect(moved.before).toBe(started.hers);
   });
 
   it('drops what the server used and steps the rest again on top of its answer', () => {
     let prediction = startedAt(SPAWN);
     const sent = [1, 2, 3, 4].map((seq) => input(seq, { forward: 1 }));
     for (const each of sent) {
-      prediction = predictInput(prediction, { input: each, setup: SETUP });
+      prediction = send(prediction, each);
     }
     // The server used 1 and 2: its answer is her after them.
-    const answer = sent
-      .slice(0, 2)
-      .reduce((player, each) => predictStep(player, { input: each, setup: SETUP }), SPAWN);
-    const taken = takeState(prediction, {
-      seat: seatAt(answer, 2),
-      tick: 3,
-      setup: SETUP,
-    });
+    const used = sent.slice(0, 2).reduce((player, each) => step(player, each), SPAWN);
+    const taken = answer(prediction, { seat: seatAt(used, 2), tick: 3 });
     expect(taken.prediction.pending).toEqual(sent.slice(2));
-    expect(taken.prediction.player).toStrictEqual(prediction.player);
+    expect(taken.prediction.hers?.her.player).toStrictEqual(prediction.hers?.her.player);
     expect(taken.correction).toBeNull();
   });
 
   it('takes no state older than the last one', () => {
-    const prediction = takeState(startedAt(SPAWN), {
-      seat: seatAt(SPAWN, null),
-      tick: 5,
-      setup: SETUP,
-    }).prediction;
+    const { prediction } = answer(startedAt(SPAWN), { seat: seatAt(SPAWN, null), tick: 5 });
     const moved = createPlayerState({ x: 3, y: 0, z: 3 });
-    expect(
-      takeState(prediction, { seat: seatAt(moved, null), tick: 5, setup: SETUP }).prediction,
-    ).toBe(prediction);
-    expect(
-      takeState(prediction, { seat: seatAt(moved, null), tick: 4, setup: SETUP }).prediction,
-    ).toBe(prediction);
+    expect(answer(prediction, { seat: seatAt(moved, null), tick: 5 }).prediction).toBe(prediction);
+    expect(answer(prediction, { seat: seatAt(moved, null), tick: 4 }).prediction).toBe(prediction);
   });
 
   it('follows the server without counting anything while no input waits for an answer', () => {
     const elsewhere = createPlayerState({ x: 2, y: 0, z: 6 });
-    const taken = takeState(startedAt(SPAWN), {
-      seat: seatAt(elsewhere, null),
-      tick: 2,
-      setup: SETUP,
-    });
-    expect(taken.prediction.player).toStrictEqual(elsewhere);
+    const taken = answer(startedAt(SPAWN), { seat: seatAt(elsewhere, null), tick: 2 });
+    expect(taken.prediction.hers?.her.player).toStrictEqual(elsewhere);
     expect(taken.correction).toBeNull();
     expect(taken.prediction.corrections).toEqual(START_PREDICTION.corrections);
   });
@@ -287,18 +156,12 @@ describe('predicting her', () => {
   it(`stands still past ${PREDICTION.ahead} inputs with no answer, and keeps them`, () => {
     let prediction = startedAt(SPAWN);
     for (let seq = 1; seq <= PREDICTION.ahead + 5; seq++) {
-      prediction = predictInput(prediction, {
-        input: input(seq, { forward: 1 }),
-        setup: SETUP,
-      });
+      prediction = send(prediction, input(seq, { forward: 1 }));
     }
     expect(prediction.pending).toHaveLength(PREDICTION.ahead + 5);
-    expect(prediction.before).toBe(prediction.player);
-    const more = predictInput(prediction, {
-      input: input(99, { forward: 1 }),
-      setup: SETUP,
-    });
-    expect(more.player).toBe(prediction.player);
+    expect(prediction.before).toBe(prediction.hers);
+    const more = send(prediction, input(99, { forward: 1 }));
+    expect(more.hers).toBe(prediction.hers);
   });
 
   it('starts again on a welcome, keeping the corrections counted', () => {
@@ -309,9 +172,14 @@ describe('predicting her', () => {
         network: { count: 2, largest: 0.1 },
         match: { count: 3, largest: 2 },
       },
+      weapon: { rules: 4, network: 5, match: 6 },
     };
     const again = restartPrediction(counted);
-    expect(again).toEqual({ ...START_PREDICTION, corrections: counted.corrections });
+    expect(again).toEqual({
+      ...START_PREDICTION,
+      corrections: counted.corrections,
+      weapon: counted.weapon,
+    });
   });
 });
 
@@ -331,21 +199,19 @@ interface Disagreement {
 function disagree({ by, tick, smallGap = { x: 0, y: 0, z: 0 } }: Disagreement) {
   let sent = startedAt(SPAWN);
   for (const seq of [1, 2, 3]) {
-    sent = predictInput(sent, { input: input(seq), setup: SETUP });
+    sent = send(sent, input(seq));
   }
-  const step = (player: PlayerState, seq: number) =>
-    predictStep(player, { input: input(seq), setup: SETUP });
-  const first = step(SPAWN, 1);
-  const waiting = takeState(sent, { seat: seatAt(first, 1), tick: 2, setup: SETUP });
+  const first = step(SPAWN, input(1));
+  const waiting = answer(sent, { seat: seatAt(first, 1), tick: 2 });
   expect(waiting.correction).toBeNull();
-  const was = step(first, 2);
-  const answer = { ...was, position: { ...was.position, x: was.position.x + by } };
+  const was = step(first, input(2));
+  const off = { ...was, position: { ...was.position, x: was.position.x + by } };
 
   const before = { ...waiting.prediction, smallGap };
 
   return {
     waiting: before,
-    taken: takeState(before, { seat: seatAt(answer, 2), tick, setup: SETUP }),
+    taken: answer(before, { seat: seatAt(off, 2), tick }),
   };
 }
 
@@ -364,7 +230,7 @@ describe('a correction', () => {
       kind: 'rules',
       size: expect.closeTo(0.5, 9),
       snapped: false,
-      position: waiting.player?.position,
+      position: waiting.hers?.her.player.position,
       pending: 1,
     });
     const before = drawnPlayer(waiting, 1)?.position;
@@ -418,30 +284,19 @@ describe('a correction', () => {
     const sent = [1, 2, 3].map((seq) => input(seq, { forward: 1 }));
     let prediction = startedAt(SPAWN);
     for (const each of sent) {
-      prediction = predictInput(prediction, { input: each, setup: SETUP });
+      prediction = send(prediction, each);
     }
-    const step = (player: PlayerState, each: PlayerInput) =>
-      predictStep(player, { input: each, setup: SETUP });
     const afterOne = step(SPAWN, sent[0]);
-    const one = takeState(prediction, {
-      seat: seatAt(afterOne, 1),
-      tick: 2,
-      setup: SETUP,
-    }).prediction;
+    const one = answer(prediction, { seat: seatAt(afterOne, 1), tick: 2 }).prediction;
     // Tick 3: no input came, and the server stood her still (as it does after waiting two
     // seconds), so `ack` stayed at 1.
-    const stood = takeState(one, {
+    const stood = answer(one, {
       seat: seatAt(step(afterOne, { ...sent[0], forward: 0, jump: false }), 1),
       tick: 3,
-      setup: SETUP,
     });
     expect(stood.correction?.kind).toBe('network');
     // Tick 4 used 3: 2 was dropped, so `ack` went on by two in one tick.
-    const dropped = takeState(one, {
-      seat: seatAt(step(afterOne, sent[2]), 3),
-      tick: 3,
-      setup: SETUP,
-    });
+    const dropped = answer(one, { seat: seatAt(step(afterOne, sent[2]), 3), tick: 3 });
     expect(dropped.correction?.kind).toBe('network');
     expect(dropped.prediction.corrections.network).toEqual({
       count: 1,
@@ -452,24 +307,24 @@ describe('a correction', () => {
   it(`is the network’s past ${PREDICTION.ahead} inputs ahead, though the server uses each on time`, () => {
     // Room to run for longer than she is predicted ahead.
     const open = predictedOn(roomOn({ ...TEST_LEVEL, halfExtent: 50, blocks: [] }));
-    const start = createPlayerState(open.spawn);
+    const start = open.fresh.her.player;
     const sent = Array.from({ length: PREDICTION.ahead + 10 }, (_, index) =>
       input(index + 1, { forward: 1 }),
     );
-    let prediction = takeState(START_PREDICTION, {
+    let { prediction } = answer(START_PREDICTION, {
       seat: seatAt(start, null),
       tick: 1,
       setup: open,
-    }).prediction;
+    });
     for (const each of sent) {
-      prediction = predictInput(prediction, { input: each, setup: open });
+      prediction = send(prediction, each, open);
     }
     // The server uses input n at tick n + 1, on time: each state lets one more input in.
     let server = start;
     const taken: StateTaken[] = [];
     for (const [index, each] of sent.slice(0, 5).entries()) {
-      server = predictStep(server, { input: each, setup: open });
-      const next = takeState(prediction, {
+      server = step(server, each, open);
+      const next = answer(prediction, {
         seat: seatAt(server, each.seq),
         tick: index + 2,
         setup: open,
@@ -486,22 +341,15 @@ describe('a correction', () => {
 
   describe('by what the match did to her, which her page does not predict', () => {
     /** She is predicted one still input ahead; the server has her `by` metres off at tick 2. */
-    function answered(
-      change: Partial<SentSeat>,
-      blasts: Parameters<typeof takeState>[1]['blasts'],
-    ) {
-      const sent = predictInput(startedAt(SPAWN), { input: input(1), setup: SETUP });
-      const stepped = predictStep(SPAWN, { input: input(1), setup: SETUP });
+    function answered(change: Partial<SentSeat>, blasts: Answer['blasts']) {
+      const sent = send(startedAt(SPAWN), input(1));
+      const stepped = step(SPAWN, input(1));
       const off = { ...stepped, position: { ...stepped.position, x: stepped.position.x + 0.5 } };
 
-      return takeState(sent, {
-        seat: { ...seatAt(off, 1), ...change },
-        tick: 2,
-        blasts,
-        setup: SETUP,
-      }).correction?.kind;
+      return answer(sent, { seat: { ...seatAt(off, 1), ...change }, tick: 2, blasts }).correction
+        ?.kind;
     }
-    const blast = { at: SPAWN.position, radius: 3, age: 0 };
+    const blast = { id: 1, at: SPAWN.position, radius: 3, weapon: 'rocket-launcher', age: 0 };
 
     it('is the match’s: a blast of hers that has just gone off beside her', () => {
       expect(answered({}, [blast])).toBe('match');
@@ -517,5 +365,67 @@ describe('a correction', () => {
 
       expect(answered({ vitals: { ...vitals, health: 0, downFor: 0 } }, [])).toBe('match');
     });
+  });
+});
+
+describe('a shot of hers', () => {
+  const TRIGGER = { held: true, pressed: true, released: false };
+
+  /** The server has used an input of hers already (0): the next is in step with its tick. */
+  const going = () => answer(START_PREDICTION, { seat: seatAt(SPAWN, 0), tick: 1 }).prediction;
+
+  /** She fires once with the first of two inputs, and the server answers it, at `tick`, as `seat`. */
+  function shot(seat: (fired: SentSeat) => SentSeat, tick = 2) {
+    const fired = send(going(), input(1, { trigger: TRIGGER }));
+    const {
+      interceptions: _stopped,
+      before: _before,
+      ...hers
+    } = fired.hers?.her ?? SETUP.fresh.her;
+    const sent = send(fired, input(2));
+    const truly = seat({ ...hers, connected: true, ack: 1 });
+
+    return { sent, taken: answer(sent, { seat: truly, tick }).prediction };
+  }
+  /** As the server has her when it did not fire it. */
+  const notFired = ({ player }: SentSeat) => seatAt(player, 1);
+
+  it('leaves at once, its round spent and its sound made, before the server has heard of it', () => {
+    const { prediction, events } = predictInput(startedAt(SPAWN), {
+      input: input(1, { trigger: TRIGGER }),
+      setup: SETUP,
+    });
+    const [id] = TEST_LOADOUT.weapons;
+    const rounds = (of: Prediction) => of.hers?.her.weapons[id]?.magazine?.rounds ?? Number.NaN;
+
+    expect(rounds(prediction)).toBe(rounds(startedAt(SPAWN)) - 1);
+    expect(prediction.shots.flatMap(({ shots }) => shots)).toHaveLength(1);
+    expect(events).toContainEqual(expect.objectContaining({ kind: 'playerFired', seat: 0 }));
+  });
+
+  it('the server fired too is not counted, nor fired again', () => {
+    const { sent, taken } = shot((fired) => fired);
+
+    expect(taken.weapon).toEqual(START_PREDICTION.weapon);
+    expect(taken.hers?.her.weapons).toStrictEqual(sent.hers?.her.weapons);
+  });
+
+  it('the server never fired is counted once, by why, and its round is back', () => {
+    const { taken } = shot(notFired);
+
+    expect(taken.weapon).toEqual({ rules: 1, network: 0, match: 0 });
+    expect(taken.hers?.her.weapons).toStrictEqual(startedAt(SPAWN).hers?.her.weapons);
+    expect(shot(notFired, 3).taken.weapon).toEqual({ rules: 0, network: 1, match: 0 });
+    const again = answer(taken, { seat: seatAt(step(SPAWN, input(1)), 2), tick: 3 }).prediction;
+    expect(again.weapon).toEqual(taken.weapon);
+  });
+
+  it('is the match’s when she went down instead of firing it', () => {
+    const down = shot((fired) => ({
+      ...notFired(fired),
+      vitals: { ...fired.vitals, health: 0, downFor: 0 },
+    }));
+
+    expect(down.taken.weapon).toEqual({ rules: 0, network: 0, match: 1 });
   });
 });

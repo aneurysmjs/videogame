@@ -1,5 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { loadPhysics, type RapierModule } from '@/modules/game/engine/physicsWorld';
+import { CONTENT, GAME_LEVEL } from '@/modules/game/infra/content';
+import type { BodiesPort } from '@/modules/game/lib/bodies';
 import { type Clock, START_CLOCK, STEP, tick } from '@/modules/game/lib/clock';
+import type { Loadout } from '@/modules/game/lib/content';
 import {
   TEST_CONTENT,
   TEST_INPUT,
@@ -22,6 +26,7 @@ import {
   stepRoom,
   takeSeat,
 } from '@/modules/game/lib/online/room';
+import { predictionSetupOf } from '@/modules/game/lib/onlineClient/herPart';
 import {
   inputFor,
   NOTHING_PRESSED,
@@ -46,12 +51,12 @@ import {
   PREDICTION,
   type Prediction,
   predictInput,
-  predictionSetupOf,
   START_PREDICTION,
   takeState,
 } from '@/modules/game/lib/onlineClient/prediction';
 import { TEST_LOADOUT } from '@/modules/game/lib/onlineClient/testStates';
 import type { PlayerState } from '@/modules/game/lib/physics';
+import { createRoomWorlds } from '../../../../../server/worlds';
 
 /**
  * Whole matches over a slow link, in simulated time: the server's room, its queue and its step,
@@ -108,6 +113,10 @@ interface PlayParams {
   seed?: number;
   /** Now and then, nothing through, then everything at once: none unless given. */
   stalls?: Stalls;
+  /** What she plays with: the tests' own unless given. */
+  loadout?: Loadout;
+  /** The server's physics worlds: none unless given, and then no launcher of hers fires. */
+  bodies?: readonly BodiesPort[];
 }
 
 interface Delivery {
@@ -129,6 +138,8 @@ function play({
   frameTime = () => STEP,
   seed = 1,
   stalls,
+  loadout = TEST_LOADOUT,
+  bodies,
 }: PlayParams): Played {
   const random = seededRandom(seed);
   const frameRandom = seededRandom(seed + 1000);
@@ -145,7 +156,7 @@ function play({
   const taken = takeSeat(empty, {
     account: 'ana',
     name: 'Ana',
-    loadout: TEST_LOADOUT,
+    loadout,
     setup: server,
   });
   let room = taken ? taken.room : empty;
@@ -171,7 +182,7 @@ function play({
           room = queueSeatInput(room, { seat: 0, input: read.message });
         }
       }
-      const stepped = stepRoom(room, { setup: server });
+      const stepped = stepRoom(room, { setup: server, bodies });
       room = stepped.room;
       down.push({ at: hold('down', nextTick), text: stepped.state });
       nextTick += TICK_MS;
@@ -183,12 +194,7 @@ function play({
       const read = readServerMessage((down.shift() as Delivery).text);
       const seat = read.ok && read.message.t === 'state' ? read.message.seats[0] : null;
       if (read.ok && read.message.t === 'state' && seat) {
-        const result = takeState(prediction, {
-          seat,
-          tick: read.message.tick,
-          blasts: read.message.explosions.going,
-          setup,
-        });
+        const result = takeState(prediction, { state: read.message, setup });
         prediction = result.prediction;
         if (result.correction) {
           corrections.push(result.correction);
@@ -203,7 +209,7 @@ function play({
       const text = encodeMessage({ t: 'input', ...inputFor(seq, controls), at: Math.round(at) });
       const read = readClientMessage(text);
       if (read.ok && read.message.t === 'input') {
-        prediction = predictInput(prediction, { input: read.message, setup });
+        ({ prediction } = predictInput(prediction, { input: read.message, setup }));
       }
       up.push({ at: hold('up', at), text });
     }
@@ -450,5 +456,72 @@ describe('a page and a server that disagree on the walls', () => {
     }
     // Getting there, she never went back and forth.
     expect(mostReversed(after)).toBeLessThanOrEqual(PREDICTION.tolerance);
+  });
+});
+
+/** She fights: runs about, looks round and down, and fires, changes weapon, reloads and sets off. */
+function fighting(seed: number): (seconds: number) => StepControls {
+  const moves = wandering(seed);
+
+  return (seconds) => {
+    const step = Math.round(seconds * 60);
+    const yaw = Math.sin(seconds * 0.7) * 3;
+    const pitch = -0.5 + Math.sin(seconds * 0.4) * 0.45;
+    const flat = Math.cos(pitch);
+    const holding = step % 150;
+
+    return {
+      ...moves(seconds),
+      yaw,
+      aim: {
+        origin: { x: 0, y: 3, z: 0 },
+        direction: { x: -Math.sin(yaw) * flat, y: Math.sin(pitch), z: -Math.cos(yaw) * flat },
+        near: 0,
+      },
+      trigger: { held: holding < 95, pressed: holding === 0, released: holding === 95 },
+      swap: step % 700 === 699,
+      reload: step % 400 === 399,
+      detonate: step % 330 === 329,
+    };
+  };
+}
+
+describe('a fight over a slow link, with every weapon she may carry', () => {
+  const YARD = roomSetupOf(CONTENT, GAME_LEVEL);
+  const [hero] = CONTENT.characters;
+  let rapier: RapierModule;
+
+  beforeAll(async () => {
+    rapier = await loadPhysics();
+  });
+
+  function fight(weapons: readonly string[], link: Pick<PlayParams, 'profile' | 'frameTime'>) {
+    const worlds = createRoomWorlds(rapier, { setup: YARD, seats: 2 });
+    const { corrections, weapon } = play({
+      ...link,
+      keys: fighting(3),
+      seconds: 60,
+      server: YARD,
+      loadout: { character: hero.id, weapons, drones: ['sentinel', 'medic'] },
+      bodies: worlds.bodies,
+    }).prediction;
+    worlds.free();
+
+    return { corrections, weapon };
+  }
+
+  it.each([
+    [['compact-gun', 'rocket-launcher']],
+    [['grenade-launcher', 'laser']],
+    [['ptr41', 'frag-grenade']],
+    [['c4', 'compact-gun']],
+  ])('%j: only what the match did is set right when it is even, and never the rules', (weapons) => {
+    const even = fight(weapons, { profile: LAG_PROFILES.steady });
+    expect([even.corrections.rules.count, even.corrections.network.count]).toEqual([0, 0]);
+    expect([even.weapon.rules, even.weapon.network]).toEqual([0, 0]);
+
+    const uneven = fight(weapons, { profile: LAG_PROFILES.phone, frameTime: browserFrames });
+    expect(uneven.corrections.rules.count).toBe(0);
+    expect(uneven.weapon.rules).toBe(0);
   });
 });
