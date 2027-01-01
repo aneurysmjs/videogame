@@ -50,7 +50,7 @@ describe('a game as a match of one', () => {
     const ports = { laser: createBoxLaserPort() };
     const game = stepGame(state, { input: IDLE, dt: STEP, setup: SETUP, ports });
     const match = stepMatch(matchOfGame(state), {
-      inputs: [IDLE],
+      inputs: [[IDLE]],
       dt: STEP,
       setup: matchSetupOf(SETUP),
       ports: { laser: createBoxLaserPort() },
@@ -68,13 +68,13 @@ describe('stepMatch', () => {
     const twoSetup = { ...matchSetupOf(SETUP), seats: [...matchSetupOf(SETUP).seats, SETUP] };
     const step = { dt: STEP, ports: { laser: createBoxLaserPort() } };
 
-    expect(() => stepMatch(two, { ...step, inputs: [IDLE, IDLE], setup: twoSetup })).toThrow(
+    expect(() => stepMatch(two, { ...step, inputs: [[IDLE], [IDLE]], setup: twoSetup })).toThrow(
       /Phase 2/,
     );
     expect(() =>
-      stepMatch(one, { ...step, inputs: [IDLE, IDLE], setup: matchSetupOf(SETUP) }),
+      stepMatch(one, { ...step, inputs: [[IDLE], [IDLE]], setup: matchSetupOf(SETUP) }),
     ).toThrow(/2 inputs/);
-    expect(() => stepMatch(one, { ...step, inputs: [IDLE], setup: twoSetup })).toThrow(
+    expect(() => stepMatch(one, { ...step, inputs: [[IDLE]], setup: twoSetup })).toThrow(
       /its setup 2/,
     );
   });

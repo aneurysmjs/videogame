@@ -5,7 +5,7 @@ import type { Vec3 } from '@/modules/game/lib/level';
 import type { PlayerState } from '@/modules/game/lib/physics';
 import type { Targeting } from '@/modules/game/lib/salvo';
 import type { Trigger } from '@/modules/game/lib/shooting';
-import type { StepScene } from '@/modules/game/lib/step/parts/scene';
+import type { HerScene } from '@/modules/game/lib/step/parts/scene';
 import {
   cookedShare,
   landingOf,
@@ -24,7 +24,7 @@ import type { Hold } from '@/modules/game/lib/weapon';
  */
 
 export interface StepHerThrowParams {
-  scene: StepScene;
+  scene: HerScene;
   /** Her, as the step has moved her. */
   player: PlayerState;
   /** How she throws it, what it is, and how she holds it. */

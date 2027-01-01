@@ -326,6 +326,35 @@ describe('a charge she plants', () => {
   });
 });
 
+describe('a charge that arms in the very step F is pressed', () => {
+  const setup = open({ charges: 2, plant: HARMLESS });
+  const aim = toward(floorAhead(setup), setup);
+  const heardIn = (step: GameStep) => sounds(step.events);
+
+  it('goes off, and is not heard arming first', () => {
+    const { stepped } = play({
+      setup,
+      input: asking({ aim, plants: [[0, 1]], detonate: [1 + ARMED] }),
+      steps: 2 + ARMED,
+    });
+
+    expect(burstsIn(stepped)).toEqual([1 + ARMED]);
+    expect(stepped.flatMap(heardIn)).toEqual(['plant', 'detonate']);
+  });
+
+  it('is refused a step before: it is heard arming in its own step', () => {
+    const { stepped } = play({
+      setup,
+      input: asking({ aim, plants: [[0, 1]], detonate: [ARMED] }),
+      steps: 2 + ARMED,
+    });
+
+    expect(burstsIn(stepped)).toEqual([]);
+    expect(heardIn(stepped[ARMED])).toEqual(['plantRefused']);
+    expect(heardIn(stepped[1 + ARMED])).toEqual(['plantArmed']);
+  });
+});
+
 describe('a charge refused', () => {
   const refused = (setup: GameSetup, target: Vec3, more: Partial<Asked> = {}) =>
     play({

@@ -61,7 +61,6 @@ export function knocked(log: StepLog, name: SoundName, { at, loudness }: Knocked
 /** What every part of a step reads, the same from its first part to its last. */
 export interface StepScene {
   setup: GameSetup;
-  input: GameInput;
   /** Seconds: the fixed step (`STEP`). */
   dt: number;
   /** She was up as the step began: what she may do in it. */
@@ -81,6 +80,14 @@ export interface StepScene {
    */
   bodies: BodiesPort | undefined;
   log: StepLog;
+}
+
+/**
+ * What her part of a step reads besides: what she asks of it. Her part runs once for each input of
+ * hers, and the match's part once a step, with or without one: so it reads no input (`StepScene`).
+ */
+export interface HerScene extends StepScene {
+  input: GameInput;
 }
 
 /**

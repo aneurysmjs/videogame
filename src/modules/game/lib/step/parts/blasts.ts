@@ -266,7 +266,7 @@ export interface StepBlastsParams {
   droneHits: readonly GunHit[];
   /** The backblasts of the rockets fired in this step: the enemies', then hers. */
   enemyBackblasts: readonly FiredBackblast[];
-  herBackblast: FiredBackblast | null;
+  herBackblasts: readonly FiredBackblast[];
   /**
    * What burst in this step without flying there: a grenade cooked too long in her hand, and the
    * charges she set off.
@@ -300,7 +300,7 @@ function shotDamages(damages: Damage[], hits: readonly GunHit[], from: Vec3): Da
  */
 export function stepBlasts(
   field: Battlefield,
-  { scene, gunHits, droneHits, enemyBackblasts, herBackblast, herBursts }: StepBlastsParams,
+  { scene, gunHits, droneHits, enemyBackblasts, herBackblasts, herBursts }: StepBlastsParams,
 ): Battlefield {
   const { setup, dt, armoury, bodies, log, me } = scene;
   const { level, untouchable } = setup;
@@ -359,7 +359,7 @@ export function stepBlasts(
   ({ casualties } = aftermath);
 
   let backblasts = ageBackblasts(field.backblasts, dt);
-  const tubes = herBackblast ? [...enemyBackblasts, herBackblast] : enemyBackblasts;
+  const tubes = herBackblasts.length > 0 ? [...enemyBackblasts, ...herBackblasts] : enemyBackblasts;
   for (const { cone, tuning: backblast, weapon, by } of tubes) {
     const wounds = backblastWounds({
       cone,

@@ -228,7 +228,7 @@ export interface DetonateKeyRead {
 
 /**
  * Whether F was pressed since the last step, and the state after it (the press is consumed). What
- * goes off, if anything, is the step's (`stepHerCharges`).
+ * goes off, if anything, is the step's (`setOffCharges`).
  */
 export function readDetonateKey(state: KeyboardState): DetonateKeyRead {
   return {

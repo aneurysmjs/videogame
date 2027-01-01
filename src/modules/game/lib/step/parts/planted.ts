@@ -3,77 +3,122 @@ import type { Burst } from '@/modules/game/lib/explosions';
 import type { Vec3 } from '@/modules/game/lib/level';
 import type { PlayerState } from '@/modules/game/lib/physics';
 import {
+  burstPlanted,
+  movePlanted,
   plantedBy,
   type PlantedCharges,
   plantSpot,
   type PlantSpot,
   type PlantTuning,
-  stepPlanted,
   stepPlanting,
 } from '@/modules/game/lib/planted';
 import type { Targeting } from '@/modules/game/lib/salvo';
 import { SHOOTING, type Trigger } from '@/modules/game/lib/shooting';
-import { sounded, type StepScene } from '@/modules/game/lib/step/parts/scene';
+import {
+  type HerScene,
+  sounded,
+  type StepLog,
+  type StepScene,
+} from '@/modules/game/lib/step/parts/scene';
 import { add } from '@/modules/game/lib/vec3';
 
 /**
- * The charges she plants, in a step (`lib/game.ts`, part 4): those planted already, which F sets
- * off (`stepHerCharges`), then the one in her hand, planted where the crosshair is as she lets go
- * of the trigger (`stepHerPlanting`, from `lib/step/parts/weapon.ts`). The rules are
+ * The charges she plants, in a step (`lib/game.ts`, part 4): those planted already, which go
+ * on once a step (`moveHerCharges`) and which each F sets off (`setOffCharges`), then the one in her
+ * hand, planted where the crosshair is as she lets go of the trigger (`stepHerPlanting`, from
+ * `lib/step/parts/weapon.ts`). The rules are
  * `lib/planted.ts`'s.
  */
 
-export interface StepHerChargesParams {
-  scene: StepScene;
+/** What of a step the charges planted already read: no input, since they go on without one. */
+type ChargesScene = Pick<StepScene, 'setup' | 'armoury' | 'log' | 'me'>;
+
+export interface MoveHerChargesParams {
+  scene: ChargesScene & Pick<StepScene, 'dt' | 'alive'>;
   /** The enemies where they now stand. */
   enemies: readonly Enemy[];
 }
 
-/** The charges after their step, and those of them that burst in it. */
+/** The charges after some of hers went off, and the bursts. */
 export interface HerCharges {
   planted: PlantedCharges;
   bursts: readonly Burst[];
 }
 
+/** No burst: the one list for every step in which none was. */
+const NO_BURSTS: readonly Burst[] = Object.freeze([]);
+
 /**
- * The charges planted, a step on (`stepPlanted`): F sets off every armed one of hers, while she is
- * up and whatever she holds; and once she is down all of hers burst, armed or not, in the step after
- * the one that felled her. One arming is heard where it is; F is heard if she has any planted, a
- * click if none of them is armed.
+ * The charges planted, a step on (`movePlanted`): once a step, whatever she asks of it. Once she is
+ * down all of hers burst, armed or not, in the step after the one that felled her.
  */
-export function stepHerCharges(
+export function moveHerCharges(
   before: PlantedCharges,
-  { scene, enemies }: StepHerChargesParams,
+  { scene: { setup, dt, alive, armoury, me }, enemies }: MoveHerChargesParams,
 ): HerCharges {
   if (before.flying.length === 0) {
-    return { planted: before, bursts: [] };
+    return { planted: before, bursts: NO_BURSTS };
   }
 
-  const { setup, input, dt, alive, armoury, log, me } = scene;
-  const pressed = alive && input.detonate === true;
-  const { state: planted, bursts } = stepPlanted(before, {
-    plants: armoury.plants,
+  const moved = movePlanted(before, { plants: armoury.plants, enemies, dt });
+  if (alive) {
+    return { planted: moved, bursts: NO_BURSTS };
+  }
+  const { state: planted, bursts } = burstPlanted(moved, {
+    by: me,
+    armedOnly: false,
     enemies,
     blocks: setup.level.blocks,
-    detonate: pressed ? me : null,
-    down: alive ? null : me,
-    dt,
   });
+
+  return { planted, bursts };
+}
+
+export interface HearArmedParams {
+  /** The charges as the step began, and as it has them now. */
+  before: PlantedCharges;
+  planted: PlantedCharges;
+}
+
+/**
+ * The charges that armed in the step are heard, each where it is: those of `planted` armed now that
+ * were not in `before`. One that armed and went off at once is not among them.
+ */
+export function hearArmed(log: StepLog, { before, planted }: HearArmedParams): void {
+  if (planted.flying.length === 0) {
+    return;
+  }
   const armed = new Set(before.flying.filter(({ phase }) => phase === 'armed').map(({ id }) => id));
   for (const { id, phase, position } of planted.flying) {
     if (phase === 'armed' && !armed.has(id)) {
       sounded(log, 'plantArmed', position);
     }
   }
-  if (pressed && plantedBy(before, me) > 0) {
-    sounded(log, bursts.length > 0 ? 'detonate' : 'plantRefused', null);
-  }
+}
 
-  return { planted, bursts };
+export interface SetOffParams {
+  scene: ChargesScene;
+  /** The enemies where they now stand. */
+  enemies: readonly Enemy[];
+}
+
+/** F: every armed charge of hers bursts, whatever she holds (`burstPlanted`). */
+export function setOffCharges(
+  planted: PlantedCharges,
+  { scene: { setup, me }, enemies }: SetOffParams,
+): HerCharges {
+  const { state, bursts } = burstPlanted(planted, {
+    by: me,
+    armedOnly: true,
+    enemies,
+    blocks: setup.level.blocks,
+  });
+
+  return { planted: state, bursts };
 }
 
 export interface StepHerPlantingParams {
-  scene: StepScene;
+  scene: HerScene;
   /** Her, as the step has moved her. */
   player: PlayerState;
   /** The weapon in her hand, by its id, and what makes it one she plants. */

@@ -16,8 +16,10 @@ import {
   plantSpot,
   type PlantSpotParams,
   type PlantTuning,
-  stepPlanted,
-  type StepPlantedParams,
+  type MovePlantedParams,
+  movePlanted,
+  burstPlanted,
+  type BurstPointParams,
   stepPlanting,
 } from '@/modules/game/lib/planted';
 import type { Trigger } from '@/modules/game/lib/shooting';
@@ -200,8 +202,14 @@ const charge = (id: number, more: Partial<PlantedCharge> = {}): PlantedCharge =>
   ...more,
 });
 const having = (...flying: PlantedCharge[]): PlantedCharges => ({ flying, nextId: 9 });
-const step = (planted: PlantedCharges, more: Partial<StepPlantedParams> = {}) =>
-  stepPlanted(planted, {
+interface StepParams extends MovePlantedParams, BurstPointParams {
+  /** Whose armed charges are set off, and who is down; `null`: nobody. */
+  detonate: number | null;
+  down: number | null;
+}
+/** A step of the charges, as the game takes it: they go on, then whose are set off burst. */
+const step = (planted: PlantedCharges, more: Partial<StepParams> = {}) => {
+  const params: StepParams = {
     plants: { [ID]: TEST_PLANT },
     enemies: [],
     blocks: [],
@@ -209,12 +217,20 @@ const step = (planted: PlantedCharges, more: Partial<StepPlantedParams> = {}) =>
     down: null,
     dt: STEP,
     ...more,
-  });
+  };
+  const { detonate, down } = params;
+  const moved = movePlanted(planted, params);
+  const by = down ?? detonate;
+
+  return by === null
+    ? { state: moved, bursts: [] }
+    : burstPlanted(moved, { ...params, by, armedOnly: down === null });
+};
 const withPlant = (more: Partial<PlantTuning>) => ({
   plants: { [ID]: { ...TEST_PLANT, ...more } },
 });
 
-describe('stepPlanted', () => {
+describe('movePlanted and burstPlanted', () => {
   it('gives back the very same charges when there are none', () => {
     expect(step(NO_PLANTED).state).toBe(NO_PLANTED);
   });

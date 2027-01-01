@@ -59,12 +59,13 @@ export function stepGame<S, P extends CutPiece>(
   { input, dt, setup, ports }: StepGameParams<S, P>,
 ): GameStep {
   const stepped = stepMatch(matchOfGame(state), {
-    inputs: [input],
+    inputs: [[input]],
     dt,
     setup: matchSetupOf(setup),
     ports,
   });
-  const [cameraYaw] = stepped.cameraYaws;
+  // She gave an input, so her camera has a yaw.
+  const cameraYaw = stepped.cameraYaws[0] ?? input.cameraYaw;
 
   return {
     state: gameOfMatch(stepped.match),
