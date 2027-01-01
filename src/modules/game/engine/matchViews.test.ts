@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { beforeAll, describe, expect, it, onTestFinished } from 'vitest';
 import { createCrowd } from '@/modules/game/engine/crowd';
 import { createFollowCamera } from '@/modules/game/engine/followCamera';
-import { createMatchViews } from '@/modules/game/engine/matchViews';
+import { createMatchViews, type MatchViews } from '@/modules/game/engine/matchViews';
 import { createMouseLook } from '@/modules/game/engine/mouseLook';
 import {
   createPhysicsWorld,
@@ -11,9 +11,16 @@ import {
 } from '@/modules/game/engine/physicsWorld';
 import { createAssetStore } from '@/modules/game/infra/assetStore';
 import { STEP } from '@/modules/game/lib/clock';
+import { levelOf } from '@/modules/game/lib/content';
 import { TEST_CONTENT, TEST_HER_FOUR, TEST_TUNING } from '@/modules/game/lib/fixtures';
 import { stepMatch } from '@/modules/game/lib/match';
-import { matchFrameOf } from '@/modules/game/lib/matchFrame';
+import { type FrameTimes, matchFrameOf } from '@/modules/game/lib/matchFrame';
+import {
+  type RemotePlayer,
+  remoteFrameOf,
+  startRemoteMatch,
+} from '@/modules/game/lib/onlineClient/remoteFrame';
+import { createPlayerState } from '@/modules/game/lib/physics';
 import type { GameInput } from '@/modules/game/lib/step/input';
 import { createMatchSetup } from '@/modules/game/lib/step/matchSetup';
 import { createMatchState } from '@/modules/game/lib/step/matchState';
@@ -28,11 +35,17 @@ const ROCKET: GameInput = {
   pick: 2,
 };
 
+const TIMES: FrameTimes = { alpha: 1, elapsed: STEP, real: STEP, owed: 0, step: 1 };
+
 let rapier: RapierModule;
 
 beforeAll(async () => {
   rapier = await loadPhysics();
 });
+
+/** Each seat's character, of the seats somebody has been in. */
+const roots = ({ seats }: Pick<MatchViews, 'seats'>) =>
+  seats.flatMap((views) => (views ? [views.player.root] : []));
 
 /** A match of two on the fixtures, seen from seat `you`, with no model, no file and no WebGL. */
 function playing(you: number) {
@@ -56,13 +69,11 @@ function playing(you: number) {
       setup,
       you,
       respawned: false,
-      alpha: 1,
-      elapsed: STEP,
-      real: STEP,
-      owed: 0,
-      step: 1,
+      ...TIMES,
     });
   const views = createMatchViews(scene, {
+    content: TEST_CONTENT,
+    level,
     frame: frameOf(),
     playerModel: () => null,
     weaponModels: {},
@@ -100,7 +111,7 @@ describe('createMatchViews', () => {
   it('draws each player where she is, and puts the camera behind the one whose page it is', () => {
     for (const you of [0, 1]) {
       const { views, follow, match } = playing(you);
-      const places = views.seats.map(({ player }) => player.root.position);
+      const places = roots(views).map((root) => root.position);
 
       match().seats.forEach(({ player }, seat) => {
         expect(places[seat].x).toBe(player.position.x);
@@ -148,6 +159,53 @@ describe('createMatchViews', () => {
     views.dispose();
     crowd.dispose();
 
-    expect(new Set(scene.children)).toEqual(new Set(views.seats.map(({ player }) => player.root)));
+    expect(new Set(scene.children)).toEqual(new Set(roots(views)));
+  });
+
+  it('makes a player’s views as she comes in, hides her as she leaves, and never makes them twice', () => {
+    const { scene, follow, crowd } = playing(0);
+    const match = startRemoteMatch({ content: TEST_CONTENT, level: 'test-level', seats: 2 });
+    const frameOf = (players: readonly (RemotePlayer | null)[]) =>
+      remoteFrameOf(match, { ...TIMES, players, you: 0, cut: false });
+    const at = (x: number, facing = 0): RemotePlayer => ({
+      player: { ...createPlayerState({ x, y: 0, z: 0 }), facing },
+      arrived: true,
+    });
+    const views = createMatchViews(scene, {
+      content: TEST_CONTENT,
+      level: levelOf(TEST_CONTENT, 'test-level'),
+      frame: frameOf([]),
+      playerModel: () => null,
+      weaponModels: {},
+      store: createAssetStore({ fetchBytes: () => Promise.reject(new Error('No files here')) }),
+      follow,
+      lights: null,
+      crowd,
+    });
+
+    // Nobody yet: the camera looks at the spawn.
+    views.sync(frameOf([]), follow.camera);
+    expect(roots(views)).toEqual([]);
+    const { x, z } = levelOf(TEST_CONTENT, 'test-level').spawn;
+    expect(Math.hypot(follow.camera.position.x - x, follow.camera.position.z - z)).toBeLessThan(
+      TEST_CONTENT.camera.settings.distance + 2,
+    );
+
+    views.sync(frameOf([at(1)]), follow.camera);
+    views.sync(frameOf([at(1), at(4, 2)]), follow.camera);
+    const [, other] = roots(views);
+    expect(other.position.x).toBe(4);
+    expect(other.rotation.y).toBeCloseTo(2);
+    expect(other.visible).toBe(true);
+
+    views.sync(frameOf([at(1)]), follow.camera);
+    expect(other.visible).toBe(false);
+
+    // Back, facing another way: turned there at once.
+    views.sync(frameOf([at(1), at(5, -1)]), follow.camera);
+    expect(roots(views)[1]).toBe(other);
+    expect(other.visible).toBe(true);
+    expect(other.rotation.y).toBeCloseTo(-1);
+    views.dispose();
   });
 });

@@ -14,7 +14,7 @@ import type { LaserPort } from '@/modules/game/lib/cuttables';
 import type { EnemyMode } from '@/modules/game/lib/enemies';
 import { type GamePorts, stepGame } from '@/modules/game/lib/game';
 import type { AimTurn } from '@/modules/game/lib/handling';
-import { frameOfGame } from '@/modules/game/lib/matchFrame';
+import { type FrameTimes, frameOfGame, type FullMatchFrame } from '@/modules/game/lib/matchFrame';
 import { NO_TALLY, type GameTally, tallyAfter } from '@/modules/game/lib/run';
 import type { GameEvent } from '@/modules/game/lib/step/events';
 import { aimTurnOf } from '@/modules/game/lib/step/readouts';
@@ -53,6 +53,8 @@ export interface LocalSourceStart extends Controls {
  * drawn, which is the page's).
  */
 export interface LocalSource extends Omit<MatchSource, 'draw'> {
+  /** The game as it is drawn now: she is in it from the start. */
+  frame(times: FrameTimes): FullMatchFrame;
   /** What the game is played on and with now: changed only by the setters below. */
   setup(): GameSetup;
   /** The whole game, as the last step left it: a new object after every step. */

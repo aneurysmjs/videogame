@@ -29,11 +29,13 @@ import type { FrameTimes, MatchFrame } from '@/modules/game/lib/matchFrame';
  * The engine a match is played in, whoever steps it: the level on its stage, the player's keys and
  * mouse, the camera behind her, and the loop (input, steps, frame, views, draw). Where the match
  * comes from is its source's (`MatchSource`): a single-player game steps the rules on the page
- * (`engine/localSource.ts`).
+ * (`engine/localSource.ts`), an online match is the server's (`engine/remoteSource.ts`).
  */
 
 /** Where a match comes from, and how its frames are finished: asked by the loop, in this order. */
 export interface MatchSource {
+  /** A frame begins, at `timestamp` (`requestAnimationFrame`'s): told before anything else. */
+  begins?(timestamp: number): void;
   /** How fast game time passes in the frame that begins, and whether it does. */
   pace(): Pick<TickParams, 'scale' | 'paused'>;
   /** `real` seconds passed since the last frame: told before the frame's steps. */
@@ -139,6 +141,7 @@ export function createMatchEngine(
     run({ source, views, overlay, lights = null, meter = null, stats = null }) {
       stage.loop((timestamp) => {
         const started = performance.now();
+        source.begins?.(timestamp);
         renderer.info.reset();
         timer.update(timestamp);
         // Paused, no time passes: nothing steps but what was asked for one at a time, and nothing
@@ -162,7 +165,10 @@ export function createMatchEngine(
         const frame = source.frame({ alpha, elapsed, real, owed: clock.owed, step: stepsRun });
         stats?.syncBegins();
         views.sync(frame, camera);
-        overlay?.()?.sync({ ...frame.seats[frame.you], camera });
+        const hers = frame.seats[frame.you];
+        if (hers) {
+          overlay?.()?.sync({ ...hers, camera });
+        }
         if (lights) {
           // Every view has said what would throw light: the pool lights what its rule picks.
           meter?.begin();

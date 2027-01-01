@@ -19,7 +19,10 @@ import type { GameState } from '@/modules/game/lib/step/state';
 import { isAlive } from '@/modules/game/lib/vitals';
 import { carriedBy } from '@/modules/game/lib/weaponRegistry';
 
-export interface GameViewsParams extends Omit<MatchViewsParams, 'frame' | 'playerModel' | 'more'> {
+export interface GameViewsParams extends Omit<
+  MatchViewsParams,
+  'content' | 'level' | 'frame' | 'playerModel' | 'more'
+> {
   /**
    * What the game is played on as it starts: its content (a view each for what it can draw), its
    * level, and the weapons she carries.
@@ -67,6 +70,8 @@ export function createGameViews(
 
   const match = createMatchViews(scene, {
     ...shared,
+    content,
+    level: setup.level,
     frame: frameOfGame({
       state,
       setup,
@@ -135,7 +140,11 @@ export function createGameViews(
       };
     },
   });
-  const [{ player, beam }] = match.seats;
+  const [her] = match.seats;
+  if (!her) {
+    throw new Error('A single-player game has its player from the start.');
+  }
+  const { player, beam } = her;
 
   return {
     player,

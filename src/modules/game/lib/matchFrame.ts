@@ -45,21 +45,34 @@ export interface SeatFrame extends FrameTimes {
   tuning: Tuning;
   /** Whether this is the page of the player in the seat: the camera follows her. */
   yours: boolean;
-  /** She came back in a step of this frame: the camera behind her cuts to her. */
+  /**
+   * She came back in a step of this frame, or was moved too far to follow: the camera behind her
+   * cuts to her.
+   */
   respawned: boolean;
+  /**
+   * She is drawn for the first time, or for the first time since she was away: she faces where she
+   * faces at once, rather than turn there.
+   */
+  arrived: boolean;
 }
 
 /** What a frame of a match is drawn from. */
 export interface MatchFrame extends FrameTimes {
   /** Whose page this is: the seat the camera follows, and whose aim is drawn. */
   you: number;
-  /** Each seat, seat 0 first. */
-  seats: readonly SeatFrame[];
+  /** Each seat, seat 0 first: `null` for one nobody is in, which is not drawn. */
+  seats: readonly (SeatFrame | null)[];
   /**
    * What the seats share, drawn once however many they are. What they fired is by seat: an id
    * there is one of a seat's, so a thing is told from another by its seat and its id.
    */
   shared: SharedState;
+}
+
+/** A frame of a match with a player in every seat. */
+export interface FullMatchFrame extends MatchFrame {
+  seats: readonly SeatFrame[];
 }
 
 export interface MatchFrameParams extends FrameTimes {
@@ -98,7 +111,7 @@ export function matchFrameOf({
   you,
   respawned,
   ...times
-}: MatchFrameParams): MatchFrame {
+}: MatchFrameParams): FullMatchFrame {
   return {
     ...times,
     you,
@@ -112,6 +125,7 @@ export function matchFrameOf({
         tuning: played.tuning,
         yours: seat === you,
         respawned: respawned && seat === you,
+        arrived: false,
       };
     }),
     shared: match.shared,
@@ -125,12 +139,19 @@ export interface GameFrameParams extends FrameTimes {
 }
 
 /** The frame of a game of one: a match whose only seat plays `state` on `setup`. */
-export function frameOfGame({ state, setup, respawned, ...times }: GameFrameParams): MatchFrame {
+export function frameOfGame({
+  state,
+  setup,
+  respawned,
+  ...times
+}: GameFrameParams): FullMatchFrame {
   return {
     ...times,
     you: 0,
     // Her game as it is: taken apart and put together again, it would be the same one.
-    seats: [{ ...times, state, setup, tuning: setup.tuning, yours: true, respawned }],
+    seats: [
+      { ...times, state, setup, tuning: setup.tuning, yours: true, respawned, arrived: false },
+    ],
     shared: matchOfGame(state).shared,
   };
 }
