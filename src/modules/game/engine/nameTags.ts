@@ -23,13 +23,13 @@ export interface NameTagsParams {
   camera: THREE.Camera;
   /** The view's canvas: how large it is shown. */
   canvas: HTMLCanvasElement;
-  /** How tall the characters are, in metres. */
-  height: number;
 }
 
 /** What a name tag is placed by: the character's root, and how its player is. */
 export interface TagPlace {
   root: THREE.Object3D;
+  /** How tall the character is, in metres. */
+  height: number;
   /** Whether its player is in the match: one who has left has no tag. */
   seated: boolean;
   connected: boolean;
@@ -46,7 +46,7 @@ export interface NameTags {
 /** The name tags over the players of a match: over the view, each over its character's head. */
 export function createNameTags(
   container: HTMLElement,
-  { camera, canvas, height }: NameTagsParams,
+  { camera, canvas }: NameTagsParams,
 ): NameTags {
   const layer = document.createElement('div');
   Object.assign(layer.style, {
@@ -77,7 +77,7 @@ export function createNameTags(
     },
 
     /** Hidden where there is no label, or the head is off the view. */
-    place(seat, { root, seated, connected }) {
+    place(seat, { root, height, seated, connected }) {
       const label = labels[seat] ?? null;
       if (label === null && !tags[seat]) {
         return;

@@ -15,8 +15,8 @@ import { CONTENT } from '@/modules/game/infra/content';
 import { DEFAULT_LOOK } from '@/modules/game/infra/look';
 import { propModelsOf, weaponModelsOf } from '@/modules/game/infra/propModels';
 import { storedQuality } from '@/modules/game/infra/quality.storage';
-import { type Content, defaultTuning, levelOf } from '@/modules/game/lib/content';
-import { defaultCharacter } from '@/modules/game/lib/loadout';
+import { characterTuningOf } from '@/modules/game/lib/character';
+import { type Content, levelOf } from '@/modules/game/lib/content';
 import type { Look } from '@/modules/game/lib/look';
 import type { Quality } from '@/modules/game/lib/quality';
 
@@ -103,8 +103,6 @@ export function createOnlineGame(
   }: CreateOnlineGameParams,
 ): OnlineGame {
   const level = levelOf(content, levelId);
-  /** Who every seat plays online: the first character (`defaultCharacter`), as the server has it. */
-  const hero = defaultCharacter(content);
   const source = createRemoteSource({ content, level: levelId, events });
   const engine = createMatchEngine(container, {
     stage: {
@@ -147,20 +145,22 @@ export function createOnlineGame(
   const tags = createNameTags(container, {
     camera,
     canvas: renderer.domElement,
-    height: defaultTuning(content).characters[hero.id].height,
   });
 
   engine.run({
     views,
     source: {
       ...source,
-      draw() {
+      draw({ seats }) {
         // The camera is placed: the tags are put where it sees the heads, as turned this frame.
         camera.updateMatrixWorld();
         views.seats.forEach((seat, index) => {
+          const played = seats[index];
           if (seat) {
             tags.place(index, {
               root: seat.player.root,
+              // Of one who has left there is no tag to place.
+              height: played ? characterTuningOf(played.setup).height : 0,
               seated: seat.seated(),
               connected: source.connected(index),
             });
