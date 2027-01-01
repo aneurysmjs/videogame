@@ -3,8 +3,8 @@
 Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules most tasks need.
 
 - **Physics runs at a fixed 60 Hz** (`tick` in `lib/clock.ts`: a pure accumulator, called once
-  a frame by the engine's loop, `engine/matchEngine.ts`); rendering interpolates between the last two steps. Don't put
-  `dt`-dependent game rules in the render path.
+  a frame by the engine's loop, `engine/matchEngine.ts`); rendering interpolates between the last
+  two steps. Don't put `dt`-dependent game rules in the render path.
   - **Slow motion and single steps are the clock's, not the rules'**: `tick` takes the frame
     time, a time scale (`Game.setTimeScale`, 0 to 1) and the steps asked for while paused
     (`stepOnce`, `Game.stepOnce()`). At a quarter speed the steps come a quarter as often; each
@@ -29,12 +29,13 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     game's setup and its state (a new object after every step) to answer from, so the loop and
     the rules never know who plays. None of the three is set for a game someone plays.
   - **A kill by the laser is a beat of slow motion** (R7 of the slicer's plan): the step says
-    `cutDown`, and the match's source (`engine/localSource.ts`) runs the clock at `beatSpeed` of the speed it is set to (the
-    arena's quarter included) for 40% of `beatLength`, then eases back to full by its end
-    (`beatScale`, `lib/clock.ts`). The beat goes by real seconds (the source adds the clock's
-    `real`), and not at all while paused; another kill starts it again, never deeper. Both
-    numbers are the played character's tuning (the editor's Character section, saved in
-    `characters/<id>.json`); `beatLength` 0 turns it off. A kill by a shot or a rocket is no beat.
+    `cutDown`, and the match's source (`engine/localSource.ts`) runs the clock at `beatSpeed` of
+    the speed it is set to (the arena's quarter included) for 40% of `beatLength`, then eases back
+    to full by its end (`beatScale`, `lib/clock.ts`). The beat goes by real seconds (the source
+    adds the clock's `real`), and not at all while paused; another kill starts it again, never
+    deeper. Both numbers are the played character's tuning (the editor's Character section, saved
+    in `characters/<id>.json`); `beatLength` 0 turns it off. A kill by a shot or a rocket is no
+    beat.
 - **The step** (`lib/game.ts`): one step of the whole game is one pure function,
   `stepGame(state, { input, dt, setup, ports })` → `{ state, events, cameraYaw }`. Every rule
   of the step is in it and in the parts it calls (`lib/step/parts/`, see "One file holds the
@@ -296,10 +297,17 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
       `engine/localSource.ts`): each step, read the input, call `stepGame`, give the mouse its yaw,
       tell what it caused. It holds the game, what it is played on, the pause and the slow motion.
       It needs no WebGL, so tests run it.
+    - **An online match's source has the server's** (`createRemoteSource`,
+      `engine/remoteSource.ts`): each step sends her input and steps her prediction; each frame
+      puts her where that has her, and the others where the server's states do. The server says
+      how they move and nothing else yet, so the rest of each seat is as a match starts her
+      (`lib/onlineClient/remoteFrame.ts`): all her health, her first weapon in her hands, nothing
+      in flight, no drones. It never loads the rules' step.
     - **A match's frame is plain data** (`MatchFrame`, `lib/matchFrame.ts`): a `SeatFrame` for
       each seat, which is a game as a game of one is drawn (the state, the setup it is played on
       now, its tuning, `alpha`, `elapsed`, `real`, `owed`, `step`: the steps run since the game
-      began, whether it is her page, whether she respawned), and once what the seats share. Of the
+      began, whether it is her page, whether she respawned, whether she has just arrived), or
+      `null` for a seat nobody is in, and once what the seats share. Of the
       rockets, grenades and charges a seat's game has her own; the shared lists have everyone's, by
       seat. Each seat counts her ids from 1, so a thing is told from another by seat and id.
     - **Each seat's views draw from her own game, and the match's once from what is shared**
@@ -309,7 +317,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
       adapting a `createXView` whose own `sync` keeps its parameters. The match's are the rockets,
       grenades, charges and blasts. What she aims is drawn for the player whose page it is, and
       only her view places the camera. The players come first, what leaves a muzzle last. A new
-      thing to draw is a turn in that list.
+      thing to draw is a turn in that list. A seat's views are made as somebody is first in it;
+      when she leaves, her character is hidden, and nothing else of hers is drawn again.
     - **What only single-player has is given to those views, not known by them**
       (`createGameViews`, `engine/gameViews.ts`, through `more`): the enemies, their bolts and
       the pieces of a cut.

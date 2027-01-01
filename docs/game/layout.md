@@ -97,8 +97,8 @@ src/modules/game/
                 #   { state, events, cameraYaw }, GamePorts and GameStep: a game as the match
                 #   of one it is, stepped, and what it caused heard for her
     matchFrame.ts # what a frame of a match is drawn from, as plain data: MatchFrame (each
-                #   seat as the game she plays, SeatFrame, once what the seats share, whose page
-                #   it is, FrameTimes); matchFrameOf, frameOfGame (a game of one)
+                #   seat as the game she plays, SeatFrame, or null for a seat nobody is in, once
+                #   what the seats share, whose page it is, FrameTimes); matchFrameOf, frameOfGame (a game of one)
     match.ts    # a match's step: stepMatch(match, { inputs, dt, setup, ports }) → { match,
                 #   events, cameraYaws }, StepMatchParams and MatchStep. The order of its
                 #   eleven parts and nothing else: what it steps, reads and causes, and each
@@ -518,7 +518,9 @@ src/modules/game/
                 #   character, stepped at once by each input as the server steps her and set
                 #   right by each state: predictInput, takeState, fadeGap, drawnPlayer,
                 #   predictStep, predictionSetup; PREDICTION; corrections by kind, the small
-                #   ones drawn away slowly), report.ts (what the page tells the server
+                #   ones drawn away slowly), remoteFrame.ts (a frame of the server's match: a
+                #   seat as a match starts her, her movement filled in: startRemoteMatch,
+                #   remoteFrameOf), report.ts (what the page tells the server
                 #   for its log: startReport, frameDrawn, inputSent, visibilityChanged,
                 #   corrected, pongHeard, stateRead, socketOpened, reportOf; REPORT_EVERY,
                 #   REPORT_FLOOR), lag.ts (a
@@ -537,6 +539,13 @@ src/modules/game/
                    #   workbench): the GameState and its GameSetup, a step (input → stepGame →
                    #   what it caused told), the physics engine fetched, pause, slow motion and
                    #   the setters that change a game going on; no WebGL, so tests run it
+    remoteSource.ts # createRemoteSource: a match the server steps (online): her input sent each
+                   #   step (onInput) and her prediction stepped by it (prediction.ts), the
+                   #   others from the states through the interpolation buffer, and the frame
+                   #   filled in round them (remoteFrame.ts); what the server says (welcome,
+                   #   state), what the page is told (onFrame, onCorrection, onMark),
+                   #   PredictionStats; no WebGL, so tests run it against the server's own room
+    nameTags.ts    # createNameTags: a name as text over each of the others' heads, online
     lightPool.ts   # createLightPool: the lights a game throws (a beam's, a flame's, a
                    #   blast's), as many PointLights as the tier has, made with the game and
                    #   dark until used; the views offer sources, light gives them out by
@@ -620,11 +629,9 @@ src/modules/game/
     shadowDepth.ts # shadowDepthFor: a depth material of their own for shadow casters of one
                    #   kind (a model's skinned meshes, a prop's copies, the grenades' shells),
                    #   so the shadow pass looks no program up again between kinds
-    createOnlineGame.ts # a match online: her own character predicted (prediction.ts), the
-                   #   others drawn from the server's states through the interpolation buffer;
-                   #   the keys and angles sent 60 times a second; name tags over the others'
-                   #   heads; each frame and correction handed on for the report (onFrame,
-                   #   onCorrection); the OnlineGame handle (welcome, state, setLabels,
+    createOnlineGame.ts # a match online: the match engine on the server's match
+                   #   (remoteSource.ts), a match's views, and name tags over the others
+                   #   (nameTags.ts); the OnlineGame handle (welcome, state, setLabels,
                    #   setActive, play, bufferDepth, predictionStats, dispose)
     stage.ts       # createStage: what draws (a Drawer, made by the MakeDrawer it is given:
                    #   today's unless given, and whatever is given on a tier that is
@@ -717,8 +724,8 @@ src/modules/game/
                    #   targets a drawer hands out), targetsOf (a pass's own)
     followCamera.ts # createFollowCamera: the camera behind a character, over her shoulder and
                    #   in front of blocks, turned by the mouse (place, aimRay, distance, lens,
-                   #   setLens; setSight: moved to her eye as a scope comes up); what both
-                   #   engines look through
+                   #   setLens; setSight: moved to her eye as a scope comes up); what every
+                   #   match is seen through
     frame.ts       # GameFrame (what a seat's views draw from: her part of the match's frame,
                    #   lib/matchFrame.ts, and the camera) and FrameView (sync, dispose);
                    #   MakeOverlay and OverlayParams: what a game lends something drawn over it

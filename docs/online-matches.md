@@ -25,7 +25,13 @@ character predicted from them, the others a little in the past. Running it on on
   differs and the rest end the match with their own line and what can be done
   (`offersOf`). It sends `leave` on `pagehide`, so a reload joins again at a spawn.
 - **The view** (`engine/createOnlineGame.ts`, loaded with `import()` on the first `welcome`,
-  so the lobby never loads three.js) sends her keys and angles each step (`inputFor`, every
+  so the lobby never loads three.js) is the engine single-player is played in
+  (`engine/matchEngine.ts`), its match the server's (`engine/remoteSource.ts`), with a name tag
+  over each of the others (`engine/nameTags.ts`). What only single-player runs is not loaded: the
+  rules' step (`lib/match.ts`), the physics engine, and what the engine has for the enemies, the
+  laser's cuts, the sound, the scope and the lights shots throw. A seat is drawn with her shots, rockets and blasts as single-player draws
+  them, but the server sends her movement alone yet, so there are none
+  (`lib/onlineClient/remoteFrame.ts`). It sends her keys and angles each step (`inputFor`, every
   angle wrapped to within a turn, since the server refuses one past it). The connection's
   `send` gives back each input as the server will read it, from the text it sent. The others
   are drawn a little in the past from the interpolation buffer. Each `welcome` starts a new

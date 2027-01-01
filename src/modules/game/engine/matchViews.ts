@@ -1,4 +1,4 @@
-import type * as THREE from 'three';
+import * as THREE from 'three';
 import { createBackblastView } from '@/modules/game/engine/backblasts';
 import { createExplosionView } from '@/modules/game/engine/explosions';
 import type { GameFrame } from '@/modules/game/engine/frame';
@@ -13,25 +13,34 @@ import {
   createMuzzleViews,
   createSquadViews,
   type NamedView,
+  type SeatViewsParams,
   type SeatViewsShared,
 } from '@/modules/game/engine/seatViews';
 import { createTargetingView } from '@/modules/game/engine/targeting';
 import { createTracerView } from '@/modules/game/engine/tracers';
 import type { ViewMeter } from '@/modules/game/engine/viewMeter';
 import type { CharacterModel } from '@/modules/game/infra/characterModels';
-import type { MatchFrame } from '@/modules/game/lib/matchFrame';
+import type { Content } from '@/modules/game/lib/content';
+import type { Level } from '@/modules/game/lib/level';
+import type { MatchFrame, SeatFrame } from '@/modules/game/lib/matchFrame';
 import type { ShotStyle } from '@/modules/game/lib/shooting';
 import { shrapnelTracers } from '@/modules/game/lib/shrapnel';
 
 export interface MatchViewsParams extends SeatViewsShared {
-  /** The match as it starts: who plays, on what, and where each stands. */
+  /** What the match is made of, and the level it is played on. */
+  content: Content;
+  level: Level;
+  /**
+   * The match as it starts: who plays, and where each stands. Who comes in later is drawn from
+   * the first frame she is in.
+   */
   frame: MatchFrame;
   /** The model of the player in each seat: `null` draws the capsule. */
   playerModel(seat: number): CharacterModel | null;
   /**
    * What is drawn of a game that has more than players in it (`engine/gameViews.ts`: the enemies,
-   * their bolts, the pieces of what a laser cut), round the player whose page it is. Nothing
-   * unless given, and then none of it is loaded.
+   * their bolts, the pieces of what a laser cut), round the player whose page it is, who plays
+   * from the start. Nothing unless given, and then none of it is loaded.
    */
   more?: (player: PlayerView) => MoreViews;
   /**
@@ -66,13 +75,13 @@ export interface SeatViews {
  * (`dispose`).
  */
 export interface MatchViews {
-  /** Each seat's, seat 0 first. */
-  seats: readonly SeatViews[];
+  /** Each seat's, seat 0 first: none for one nobody has been in yet. */
+  seats: readonly (SeatViews | undefined)[];
   /** Everyone's rockets in flight. */
   rockets: RocketView;
   /**
    * Draw `frame`, seen from `camera`. The players are first: the one whose page it is places the
-   * camera that follows her.
+   * camera that follows her. While she is not in the match, it looks at the level's spawn.
    */
   sync(frame: MatchFrame, camera: THREE.Camera): void;
   dispose(): void;
@@ -81,10 +90,17 @@ export interface MatchViews {
 /** What a frame is drawn from: the match's, and each seat's with the camera it is seen from. */
 interface Drawing {
   frame: MatchFrame;
-  seats: readonly GameFrame[];
+  /** `null` for a seat nobody is in: nothing of hers is drawn. */
+  seats: readonly (GameFrame | null)[];
   /** The seat whose page it is. */
-  hers: GameFrame;
+  hers: GameFrame | null;
   camera: THREE.Camera;
+}
+
+/** A seat somebody is in, or has been: her character and her shots, and what they are made with. */
+interface SeatBody extends ReturnType<typeof createBodyViews> {
+  seat: number;
+  params: SeatViewsParams;
 }
 
 /** One thing drawn in its turn, by the name it is timed under. */
@@ -108,29 +124,28 @@ const SHRAPNEL_STREAK: Pick<ShotStyle, 'width' | 'length'> = { width: 0.03, leng
  */
 export function createMatchViews(
   scene: THREE.Scene,
-  { frame: first, playerModel, more, meter = null, ...shared }: MatchViewsParams,
+  { content, level, frame: first, playerModel, more, meter = null, ...shared }: MatchViewsParams,
 ): MatchViews {
-  const [{ setup }] = first.seats;
-  const { content, level } = setup;
-  const { crowd, lights, glows = false } = shared;
+  const { follow, crowd, lights, glows = false } = shared;
+  const bodyOf = (seat: number, { setup, state, yours }: SeatFrame): SeatBody => {
+    const params = { ...shared, setup, state, yours, playerModel: playerModel(seat) };
+
+    return { seat, params, ...createBodyViews(scene, params) };
+  };
+  const squadOf = ({ params, player }: SeatBody) => createSquadViews(scene, params, player);
+  const muzzleOf = ({ params, player }: SeatBody) => createMuzzleViews(scene, params, player);
   // In the order they have always been made: what is see-through and as far off as another is
-  // drawn in the order it was made.
-  const made = first.seats.map((seat, index) => ({
-    ...shared,
-    setup: seat.setup,
-    state: seat.state,
-    yours: seat.yours,
-    playerModel: playerModel(index),
-  }));
-  const bodies = made.map((params) => createBodyViews(scene, params));
-  const players = bodies.map(({ player }) => player);
-  const { foes, bolts, pieces } = more?.(players[first.you]) ?? NO_MORE;
-  const squads = made.map((params, seat) => createSquadViews(scene, params, players[seat]));
+  // drawn in the order it was made. Each list has a seat's at the same place, in the order they
+  // came in.
+  const bodies = first.seats.flatMap((frame, seat) => (frame ? [bodyOf(seat, frame)] : []));
+  const her = bodies.find(({ seat }) => seat === first.you);
+  const { foes, bolts, pieces } = (her && more?.(her.player)) ?? NO_MORE;
+  const squads = bodies.map(squadOf);
   // Rockets in flight, drawn as the launcher that fired each says.
   const rockets = createRocketView(scene, { weapons: content.weapons, lights });
   // Grenades, where the physics engine's world has them.
   const grenades = createGrenadeView(scene, { weapons: content.weapons });
-  const muzzles = made.map((params, seat) => createMuzzleViews(scene, params, players[seat]));
+  const muzzles = bodies.map(muzzleOf);
   // The salvo she charges or sends: its circle on the ground, and the arc to it. Or the arc of the
   // grenade she is about to throw.
   const targeting = createTargetingView(scene, { weapons: content.weapons, ground: level });
@@ -150,8 +165,15 @@ export function createMatchViews(
   // The backblasts behind the tubes that fire rockets: a flash, then fire, smoke and dust.
   const backblasts = createBackblastView(scene, { blocks: level.blocks });
 
+  /** What the camera looks at while she is not in the match. */
+  const standIn = new THREE.Object3D();
+  standIn.position.set(level.spawn.x, level.spawn.y, level.spawn.z);
+
   /** A view of `seat`'s, drawn from her game. */
-  const hersIn = (seat: number) => (view: NamedView) => turnOf(view, ({ seats }) => seats[seat]);
+  const hersIn =
+    ({ seat }: SeatBody) =>
+    (view: NamedView) =>
+      turnOf(view, ({ seats }) => seats[seat]);
   /** A view of a game of one, drawn from the game of the player whose page it is. */
   const ofGame = (view: NamedView) => turnOf(view, ({ hers }) => hers);
 
@@ -159,14 +181,14 @@ export function createMatchViews(
    * Everything drawn, in the order it is drawn: the players first. Each by the name it is timed
    * under where the views are timed apart (`ViewMeter`).
    */
-  const turns: Turn[] = [
-    ...players.map((player, seat) => hersIn(seat)(['player', player])),
+  const inOrder = (): Turn[] => [
+    ...bodies.map((body) => hersIn(body)(['player', body.player])),
     ...foes.map(ofGame),
-    ...squads.map(({ drones }, seat) => hersIn(seat)(drones)),
-    ...bodies.flatMap(({ shots }, seat) => shots.map(hersIn(seat))),
+    ...bodies.map((body, index) => hersIn(body)(squads[index].drones)),
+    ...bodies.flatMap((body) => body.shots.map(hersIn(body))),
     // The enemies' bolts and the drones' shots are shots as hers are: timed with them.
     ...bolts.map(ofGame),
-    ...squads.flatMap(({ shots }, seat) => shots.map(hersIn(seat))),
+    ...bodies.flatMap((body, index) => squads[index].shots.map(hersIn(body))),
     {
       name: 'rockets',
       draw: ({ frame: { shared: now, owed, elapsed }, camera }) =>
@@ -187,14 +209,18 @@ export function createMatchViews(
     },
     {
       name: 'targeting',
-      draw: ({ hers: { state: now, alpha, elapsed }, camera }) =>
-        targeting.sync({
-          targeting: now.targeting,
-          before: now.before.targeting,
-          alpha,
-          elapsed,
-          camera,
-        }),
+      draw: ({ hers, camera }) => {
+        if (hers) {
+          const { state: now, alpha, elapsed } = hers;
+          targeting.sync({
+            targeting: now.targeting,
+            before: now.before.targeting,
+            alpha,
+            elapsed,
+            camera,
+          });
+        }
+      },
       dispose: () => targeting.dispose(),
     },
     {
@@ -213,8 +239,12 @@ export function createMatchViews(
     },
     {
       name: 'plantSpot',
-      draw: ({ hers: { state: now, alpha } }) =>
-        plantSpot.sync({ targeting: now.targeting, before: now.before.targeting, alpha }),
+      draw: ({ hers }) => {
+        if (hers) {
+          const { state: now, alpha } = hers;
+          plantSpot.sync({ targeting: now.targeting, before: now.before.targeting, alpha });
+        }
+      },
       dispose: () => plantSpot.dispose(),
     },
     {
@@ -241,17 +271,50 @@ export function createMatchViews(
       dispose: () => backblasts.dispose(),
     },
     ...pieces.map(ofGame),
-    ...squads.map(({ beam }, seat) => hersIn(seat)(beamFrom(players[seat], beam))),
-    ...muzzles.flatMap((views, seat) => views.map(hersIn(seat))),
+    ...bodies.map((body, index) => hersIn(body)(beamFrom(body.player, squads[index].beam))),
+    ...bodies.flatMap((body, index) => muzzles[index].map(hersIn(body))),
   ];
+  let turns = inOrder();
+
+  const seats: (SeatViews | undefined)[] = [];
+  const named = ({ seat, player }: SeatBody, index: number) => {
+    seats[seat] = { player, beam: squads[index].beam };
+  };
+  bodies.forEach(named);
+
+  /** Make the views of who has come in since the last frame, and hide who has left. */
+  function seat(frame: MatchFrame) {
+    const came = frame.seats.flatMap((one, index) =>
+      one && !seats[index] ? [bodyOf(index, one)] : [],
+    );
+    for (const body of came) {
+      squads.push(squadOf(body));
+      muzzles.push(muzzleOf(body));
+      named(body, bodies.push(body) - 1);
+    }
+    if (came.length > 0) {
+      turns = inOrder();
+    }
+    // Her view shows her again as it draws her, if it does.
+    seats.forEach((views, index) => {
+      if (views && !frame.seats[index]) {
+        views.player.root.visible = false;
+      }
+    });
+  }
 
   return {
-    seats: players.map((player, seat) => ({ player, beam: squads[seat].beam })),
+    seats,
     rockets,
 
     sync(frame, camera) {
-      const seats = frame.seats.map((seat) => ({ ...seat, camera }));
-      const drawing: Drawing = { frame, seats, hers: seats[frame.you], camera };
+      seat(frame);
+      const drawn = frame.seats.map((one) => one && { ...one, camera });
+      const hers = drawn[frame.you] ?? null;
+      if (!hers) {
+        follow.place({ character: standIn, frameTime: frame.real, snap: true });
+      }
+      const drawing: Drawing = { frame, seats: drawn, hers, camera };
       for (const turn of turns) {
         meter?.begin();
         turn.draw(drawing);
@@ -267,7 +330,19 @@ export function createMatchViews(
   };
 }
 
-/** `view`'s turn, drawn from the game `from` picks of the frame. */
-function turnOf([name, view]: NamedView, from: (drawing: Drawing) => GameFrame): Turn {
-  return { name, draw: (drawing) => view.sync(from(drawing)), dispose: () => view.dispose() };
+/** `view`'s turn, drawn from the game `from` picks of the frame: not in a frame it is not in. */
+function turnOf(
+  [name, view]: NamedView,
+  from: (drawing: Drawing) => GameFrame | null | undefined,
+): Turn {
+  return {
+    name,
+    draw(drawing) {
+      const frame = from(drawing);
+      if (frame) {
+        view.sync(frame);
+      }
+    },
+    dispose: () => view.dispose(),
+  };
 }

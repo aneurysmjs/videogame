@@ -135,8 +135,21 @@ export function createPlayerView(
     fire: (recoil) => characterView.fire(recoil),
     wielding: () => drawn.key,
 
-    sync({ state: now, setup: on, alpha, elapsed, real, owed, yours: followed, respawned: cut }) {
+    sync({
+      state: now,
+      setup: on,
+      alpha,
+      elapsed,
+      real,
+      owed,
+      yours: followed,
+      respawned: cut,
+      arrived,
+    }) {
       const { player, vitals } = now;
+      if (arrived) {
+        character.rotation.y = player.facing;
+      }
       // A switch: the weapon in her hands goes down, and at the bottom the one picked takes its
       // place and comes up. Drawn from the rules' switch, which never reads this.
       drawn = drawnSwitch(now, { carried: on.carried, switches: switchesAt(on), ahead: owed });
