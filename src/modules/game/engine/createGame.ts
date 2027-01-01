@@ -6,7 +6,7 @@ import type { MakeDrawer } from '@/modules/game/engine/drawer';
 import { createDrawnCamera } from '@/modules/game/engine/drawnCamera';
 import { createFollowCamera, type Sight } from '@/modules/game/engine/followCamera';
 import type { Sliceable, SolidPiece } from '@/modules/game/engine/fragments';
-import type { FrameView, GameFrame, MakeOverlay } from '@/modules/game/engine/frame';
+import type { FrameView, MakeOverlay } from '@/modules/game/engine/frame';
 import { createFrameStats } from '@/modules/game/engine/frameStats';
 import { createGameViews } from '@/modules/game/engine/gameViews';
 import { createHudReports, type HudEvents } from '@/modules/game/engine/hudReports';
@@ -61,6 +61,7 @@ import { type EnemyMode, spawningTypes } from '@/modules/game/lib/enemies';
 import { type GamePorts, stepGame } from '@/modules/game/lib/game';
 import { inHand } from '@/modules/game/lib/inventory';
 import type { Look } from '@/modules/game/lib/look';
+import { frameOfGame } from '@/modules/game/lib/matchFrame';
 import { tiltWithin } from '@/modules/game/lib/mouse';
 import { wrapAngle } from '@/modules/game/lib/orbit';
 import type { ProbesDrawn } from '@/modules/game/lib/probes';
@@ -757,21 +758,19 @@ export function createGame(
 
     // What answers the player (the camera) goes by real time; what the game does (the bodies,
     // the beam, the pieces) by game time, so it slows and stops with the game.
-    const frame: GameFrame = {
+    const frame = frameOfGame({
       state,
       setup,
-      tuning: setup.tuning,
+      respawned,
       alpha,
       elapsed,
       real,
       owed: clock.owed,
-      respawned,
-      camera,
       step: stepsRun,
-    };
+    });
     stats?.syncBegins();
-    views.sync(frame);
-    overlay?.sync(frame);
+    views.sync(frame, camera);
+    overlay?.sync({ ...frame.seats[frame.you], camera });
     // Every view has said what would throw light: the pool lights what its rule picks.
     meter?.begin();
     lightPool.light(camera.getWorldPosition(eye));

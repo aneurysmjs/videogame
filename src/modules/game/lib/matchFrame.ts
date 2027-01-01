@@ -43,6 +43,8 @@ export interface SeatFrame extends FrameTimes {
   setup: GameSetup;
   /** `setup.tuning`. */
   tuning: Tuning;
+  /** Whether this is the page of the player in the seat: the camera follows her. */
+  yours: boolean;
   /** She came back in a step of this frame: the camera behind her cuts to her. */
   respawned: boolean;
 }
@@ -108,6 +110,7 @@ export function matchFrameOf({
         state: gameOfSeat(match, seat),
         setup: played,
         tuning: played.tuning,
+        yours: seat === you,
         respawned: respawned && seat === you,
       };
     }),
@@ -127,7 +130,7 @@ export function frameOfGame({ state, setup, respawned, ...times }: GameFramePara
     ...times,
     you: 0,
     // Her game as it is: taken apart and put together again, it would be the same one.
-    seats: [{ ...times, state, setup, tuning: setup.tuning, respawned }],
+    seats: [{ ...times, state, setup, tuning: setup.tuning, yours: true, respawned }],
     shared: matchOfGame(state).shared,
   };
 }

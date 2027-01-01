@@ -38,8 +38,10 @@ export interface PlayerViewParams {
   weaponModels: WeaponModels;
   /** Where her files come from, counted by the loading bar. */
   store: AssetStore;
-  /** The camera behind her: placed each frame, once she is. */
+  /** The camera behind the player whose page this is: placed each frame, once she is. */
   follow: FollowCamera;
+  /** Whether that is her, as the game starts: the camera is cut to her. */
+  yours: boolean;
   /**
    * Whether her suit's lights are drawn for a bloom to spread (`Drawer.glows`). Not unless told.
    */
@@ -56,9 +58,9 @@ interface PlacePlayerParams {
 }
 
 /**
- * The player as a frame draws her: her character placed between the last two steps and drawn,
- * then the camera placed behind her (the views after this one read it), then how she fares (a
- * hit's flash, going down).
+ * A player as a frame draws her: her character placed between the last two steps and drawn, then,
+ * if this is her page, the camera placed behind her (the views after the players' read it), then
+ * how she fares (a hit's flash, going down).
  */
 export interface PlayerView extends FrameView {
   /** Her model's root, where the frame has her: what the camera follows, and her drones circle. */
@@ -72,13 +74,13 @@ export interface PlayerView extends FrameView {
 }
 
 /**
- * Draw the player in `scene`, and put the camera behind her: at once, where the game starts her,
+ * Draw a player in `scene`, and put the camera behind her if this is her page: at once, where the game starts her,
  * then once a frame (`sync`). Every weapon she carries is fetched now, so none is drawn without
  * its model as she first takes it up; those she does not carry never are.
  */
 export function createPlayerView(
   scene: THREE.Scene,
-  { setup, state, model, weaponModels, store, follow, glows = false }: PlayerViewParams,
+  { setup, state, model, weaponModels, store, follow, yours, glows = false }: PlayerViewParams,
 ): PlayerView {
   /** How she holds `carried`, and with which model: what her view draws it with. */
   const lookOf = ({ hold, design, weapon }: CarriedWeapon): WeaponLook => ({
@@ -120,10 +122,12 @@ export function createPlayerView(
     turnCharacter(character, player.facing, frameTime);
   }
 
-  // Where the game starts her, the camera cut to her.
+  // Where the game starts her, the camera cut to her if it follows her.
   character.rotation.y = state.player.facing;
   place({ state, alpha: 1, frameTime: 0 });
-  follow.place({ character, frameTime: 0, snap: true });
+  if (yours) {
+    follow.place({ character, frameTime: 0, snap: true });
+  }
 
   return {
     root: character,
@@ -131,7 +135,7 @@ export function createPlayerView(
     fire: (recoil) => characterView.fire(recoil),
     wielding: () => drawn.key,
 
-    sync({ state: now, setup: on, alpha, elapsed, real, owed, respawned: cut }) {
+    sync({ state: now, setup: on, alpha, elapsed, real, owed, yours: followed, respawned: cut }) {
       const { player, vitals } = now;
       // A switch: the weapon in her hands goes down, and at the bottom the one picked takes its
       // place and comes up. Drawn from the rules' switch, which never reads this.
@@ -158,15 +162,19 @@ export function createPlayerView(
         swings: throws,
         gone: thrownAway(on, { key: drawn.key, weapons: now.weapons }),
       });
-      follow.place({ character, frameTime: real, snap: cut });
+      if (followed) {
+        follow.place({ character, frameTime: real, snap: cut });
+      }
       // Down, the model's death clip shows it; without one, the body squashes and fades.
       const collapse =
         vitals.downFor === null || characterView.hasDeath()
           ? 0
           : Math.min(1, vitals.downFor / PLAYER_COLLAPSE);
       setCharacterCondition(character, vitals.hurt / VITALS.hurtFlash, collapse);
-      if (collapse > 0) {
-        setCharacterOpacity(character, Math.min(characterOpacity(follow.distance()), 1 - collapse));
+      // The camera has faded her as it comes up close: another player it leaves as she is.
+      const seen = followed ? characterOpacity(follow.distance()) : 1;
+      if (collapse > 0 || !followed) {
+        setCharacterOpacity(character, Math.min(seen, 1 - collapse));
       }
     },
 

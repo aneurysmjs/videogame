@@ -99,15 +99,22 @@ describe('matchFrameOf', () => {
     });
   });
 
-  it('says whose page it is came back, and nobody else', () => {
+  it('says whose page it is, and that she came back, and nobody else', () => {
     const { setup, match } = twoFiring(1);
     const cut = (respawned: boolean) =>
-      matchFrameOf({ ...TIMES, match, setup, you: 1, respawned }).seats.map(
-        (seat) => seat.respawned,
-      );
+      matchFrameOf({ ...TIMES, match, setup, you: 1, respawned }).seats.map((seat) => [
+        seat.yours,
+        seat.respawned,
+      ]);
 
-    expect(cut(true)).toEqual([false, true]);
-    expect(cut(false)).toEqual([false, false]);
+    expect(cut(true)).toEqual([
+      [false, false],
+      [true, true],
+    ]);
+    expect(cut(false)).toEqual([
+      [false, false],
+      [true, false],
+    ]);
   });
 });
 

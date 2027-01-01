@@ -19,6 +19,7 @@ import { STEP } from '@/modules/game/lib/clock';
 import type { EnemyMode } from '@/modules/game/lib/enemies';
 import { type GamePorts, stepGame } from '@/modules/game/lib/game';
 import { inHand } from '@/modules/game/lib/inventory';
+import { frameOfGame } from '@/modules/game/lib/matchFrame';
 import { shotsInFlight } from '@/modules/game/lib/stats';
 import type { GameSetup } from '@/modules/game/lib/step/setup';
 import { createGameState, type GameState } from '@/modules/game/lib/step/state';
@@ -207,7 +208,11 @@ function createGuest(
     },
 
     sync(frame) {
-      views.sync({ ...frame, state, setup, tuning: setup.tuning, respawned: false });
+      const { alpha, elapsed, real, owed, step: run, camera } = frame;
+      views.sync(
+        frameOfGame({ state, setup, respawned: false, alpha, elapsed, real, owed, step: run }),
+        camera,
+      );
     },
 
     state: () => state,
