@@ -39,9 +39,12 @@ describe('createNameTags', () => {
     tags.place(0, { root, height: 1.7, seated: true, connected: true });
     tags.place(1, { root, height: 2.4, seated: true, connected: true });
 
-    const [lower, higher] = (shown() as HTMLElement[]).map(({ style }) => style.transform);
-    expect(lower).not.toBe('');
-    expect(higher).not.toBe(lower);
+    // Down the page from its top: the taller one's tag is nearer it.
+    const down = (shown() as HTMLElement[]).map(({ style }) =>
+      Number(/translate3?d?\([^,]+, ?(-?[\d.]+)px/.exec(style.transform)?.[1]),
+    );
+    expect(down.every(Number.isFinite)).toBe(true);
+    expect(down[1]).toBeLessThan(down[0]);
   });
 
   it('hides one with no label, one not drawn, and one behind the camera', () => {
