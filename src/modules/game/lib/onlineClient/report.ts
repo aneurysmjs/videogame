@@ -6,7 +6,7 @@ import {
   REPORT_BOUNDS,
   type ReportMessage,
 } from '@/modules/game/lib/online/protocol';
-import type { Correction, CorrectionKind } from '@/modules/game/lib/onlineClient/prediction';
+import type { Correction } from '@/modules/game/lib/onlineClient/prediction';
 
 /**
  * What a page saw of its match, gathered between two reports to the game server: the frames it
@@ -66,6 +66,7 @@ export interface ReportWindow {
   menu: number;
   rules: Tally;
   network: Tally;
+  match: Tally;
   /** Where and when the largest of `network` came, or `null` for none. */
   networkAt: Moment | null;
   snaps: number;
@@ -107,6 +108,7 @@ export function startReport({ at, hidden }: StartReportParams): ReportWindow {
     menu: 0,
     rules: NO_TALLY,
     network: NO_TALLY,
+    match: NO_TALLY,
     networkAt: null,
     snaps: 0,
     ahead: null,
@@ -222,8 +224,7 @@ export interface CorrectionNote {
 export function corrected(window: ReportWindow, { correction, at }: CorrectionNote): ReportWindow {
   const { kind, size, snapped, position, pending } = correction;
   const was = window[kind];
-  const tally: Record<CorrectionKind, Tally> = { rules: window.rules, network: window.network };
-  tally[kind] = { count: was.count + 1, largest: Math.max(was.largest, size) };
+  const tally = { [kind]: { count: was.count + 1, largest: Math.max(was.largest, size) } };
   const largest = kind === 'network' && (window.networkAt === null || size > was.largest);
 
   return {
@@ -323,6 +324,7 @@ export function reportOf(window: ReportWindow, at: number): ReportMade {
     menu: bounded(window.menu, REPORT_BOUNDS.count),
     rules: sentTally(window.rules),
     network: sentTally(window.network),
+    match: sentTally(window.match),
     networkAt: window.networkAt === null ? null : sentMoment(window.networkAt, window.since),
     snaps: bounded(window.snaps, REPORT_BOUNDS.count),
     aheadMs: boundedMs(window.ahead),

@@ -13,7 +13,7 @@ import { isServerCharacter } from '@/modules/game/lib/online/roomCodes';
  * | `PLAY_SERVER_CHARACTER` | The character every room code it makes starts with: one of the 32 codes are made from. Required. |
  * | `PLAY_ALLOWED_ORIGINS` | The pages that may open a socket, comma-separated, each as a browser sends it (`https://videogame.jero.dev`). Unset: none. A socket with no `Origin` (not a browser) is let in. |
  * | `PORT` | Where it listens: 4002 unless set. |
- * | `PLAY_MAX_ROOMS` | The most rooms at once (`ROOM_LIMIT` unless set): half the ceiling the load test found. |
+ * | `PLAY_MAX_ROOMS` | The most rooms at once (`ROOM_LIMIT` unless set): what the load test found it holds. |
  * | `CLIENT_IP_HEADER` | Behind a proxy, the header it sets to the address it was connected from (`X-Real-IP`): the limits per address count by it. Unset: the socket's own address. |
  */
 
@@ -24,12 +24,12 @@ export const MIN_SECRET_BYTES = 32;
 export const DEFAULT_PORT = 4002;
 
 /**
- * The most rooms at once unless `PLAY_MAX_ROOMS` says otherwise: half the ceiling the load test
- * measured in a container the droplet's size (the multiplayer plan's decision 13). That was 150
- * rooms of two, on arm64, in December 2026: filled fast, the server took 150 and held them with
- * its ticks on time, and memory, not the core, stopped it there. Measure again before raising it.
+ * The most rooms at once unless `PLAY_MAX_ROOMS` says otherwise. Since the server steps the whole
+ * match, a room costs many times what it did (movement alone: 75 rooms), so this is low until the
+ * droplet itself has been measured: in a container of its size, on a laptop's faster core, 8 rooms
+ * of two firing took under a third of it in January 2027. Measure again before raising it.
  */
-export const ROOM_LIMIT = 75;
+export const ROOM_LIMIT = 4;
 
 /** A server's id, as the API takes it: 1 to 32 lowercase letters, digits and dashes. */
 const SERVER_ID = /^[a-z0-9][a-z0-9-]{0,31}$/;

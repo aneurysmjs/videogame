@@ -501,9 +501,12 @@ src/modules/game/
     online/     # a match online, the rules the site and the game server share (`server/`):
                 #   protocol.ts (every message, read with zod: readClientMessage,
                 #   readServerMessage, encodeMessage, CLOSE_CODES), room.ts (a room's seats
-                #   and its step: takeSeat, dropSeat, returnToSeat, leaveSeat, queueSeatInput,
-                #   stepRoom, rosterOf, welcomeOf; TICK_RATE), inputQueue.ts (a seat's
-                #   inputs: its cushion, the drain, catching up after a stall), spawns.ts,
+                #   and its step, the whole match's: takeSeat, dropSeat, returnToSeat,
+                #   leaveSeat, queueSeatInput, stepRoom, rosterOf, welcomeOf; TICK_RATE),
+                #   playerInput.ts (an input as the step reads it, for the server and the
+                #   page: gameInputOf, stillInput, withPresses), soundness.ts (isSound,
+                #   allFinite), inputQueue.ts (a seat's inputs: its cushion, the drain,
+                #   catching up after a stall), spawns.ts,
                 #   roomCodes.ts (freshRoomCode, isServerCharacter), versions.ts (the rules and
                 #   content hashes a hello carries: rulesFiles, rulesHash, contentHash,
                 #   isServerEntry), interpolation.ts (the site's alone: CLIENT_ONLY)
@@ -518,9 +521,9 @@ src/modules/game/
                 #   character, stepped at once by each input as the server steps her and set
                 #   right by each state: predictInput, takeState, fadeGap, drawnPlayer,
                 #   predictStep, predictionSetup; PREDICTION; corrections by kind, the small
-                #   ones drawn away slowly), remoteFrame.ts (a frame of the server's match: a
-                #   seat as a match starts her, her movement filled in: startRemoteMatch,
-                #   remoteFrameOf), report.ts (what the page tells the server
+                #   ones drawn away slowly), remoteFrame.ts (a frame of the server's match, from
+                #   its states and the seats' loadouts: startRemoteMatch, remoteFrameOf),
+                #   report.ts (what the page tells the server
                 #   for its log: startReport, frameDrawn, inputSent, visibilityChanged,
                 #   corrected, pongHeard, stateRead, socketOpened, reportOf; REPORT_EVERY,
                 #   REPORT_FLOOR), lag.ts (a
@@ -540,10 +543,11 @@ src/modules/game/
                    #   what it caused told), the physics engine fetched, pause, slow motion and
                    #   the setters that change a game going on; no WebGL, so tests run it
     remoteSource.ts # createRemoteSource: a match the server steps (online): her input sent each
-                   #   step (onInput) and her prediction stepped by it (prediction.ts), the
-                   #   others from the states through the interpolation buffer, and the frame
-                   #   filled in round them (remoteFrame.ts); what the server says (welcome,
-                   #   state), what the page is told (onFrame, onCorrection, onMark),
+                   #   step (onInput) and her movement predicted from it (prediction.ts), the
+                   #   rest from the states through the interpolation buffer (remoteFrame.ts),
+                   #   each event played once as its moment is drawn; what the server says
+                   #   (welcome, state, roster), what the page is told (onFrame, onCorrection,
+                   #   onMark),
                    #   PredictionStats; no WebGL, so tests run it against the server's own room
     nameTags.ts    # createNameTags: a name as text over each of the others' heads, online
     lightPool.ts   # createLightPool: the lights a game throws (a beam's, a flame's, a
@@ -632,9 +636,9 @@ src/modules/game/
                    #   kind (a model's skinned meshes, a prop's copies, the grenades' shells),
                    #   so the shadow pass looks no program up again between kinds
     createOnlineGame.ts # a match online: the match engine on the server's match
-                   #   (remoteSource.ts), a match's views, and name tags over the others
-                   #   (nameTags.ts); the OnlineGame handle (welcome, state, setLabels,
-                   #   setActive, play, bufferDepth, predictionStats, dispose)
+                   #   (remoteSource.ts), a match's views, the sound, the scope and the HUD's
+                   #   reports, and name tags over the others (nameTags.ts); the OnlineGame
+                   #   handle (welcome, state, roster, setLabels, setActive, play, bufferDepth, predictionStats, dispose)
     stage.ts       # createStage: what draws (a Drawer, made by the MakeDrawer it is given:
                    #   today's unless given, and whatever is given on a tier that is
                    #   classicOnly; the shadows and their map (lightingOf), the pixel ratio

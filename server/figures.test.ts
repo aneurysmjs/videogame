@@ -31,6 +31,7 @@ const REPORT: ReportMessage = {
   menu: 7,
   rules: [0, 0],
   network: [4, 12.34],
+  match: [0, 0],
   networkAt: { ms: 2310, x: -13.3, y: 0, z: -13.4, pending: 21 },
   snaps: 1,
   aheadMs: 183,

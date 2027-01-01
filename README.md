@@ -90,9 +90,10 @@ it is open, and checks 5 and 7 use it.
 5. **A player's position is the server's.** In A's DevTools: Network, then WS, then the `play`
    socket, then Messages. If it is not listed, DevTools was opened after the match started:
    reload the page, which joins the room again. What the page sends (up arrows) is `hello`,
-   `input` and `ping`. An `input` holds keys and angles (`forward`, `strafe`, `turn`, `jump`,
-   `yaw`, `pointing`), never a position, so a page has none to lie about. Positions only come
-   down, in `state`.
+   `input`, `ping` and, every 5 s, `report`. An `input` holds her keys, her trigger and where she
+   looks (`forward`, `strafe`, `turn`, `jump`, `yaw`, `run`, `trigger`, `aim`, `pick`, …), never
+   where she is, what she hit or how she fares, so a page has none of it to lie about. Those only
+   come down, in `state`.
 6. **Nobody walks through a wall.** Walk A into a block or the yard's edge and keep pushing: she
    stops, and B sees her stop in the same place. Two players pass through each other, as planned.
 7. **Leaving, or losing the connection, is shown to the other and breaks nothing.** After each
@@ -108,6 +109,21 @@ it is open, and checks 5 and 7 use it.
    - **Closing the tab.** Join again from A, then close A's tab: B says "… left" within a second
      or two. If A's page was busy as it closed, its word may not get out: B then says "… is
      reconnecting", and "… left" half a minute later.
+
+### Trying the weapons
+
+Before joining, pick a loadout for each: the lobby's "Change loadout". Two different ones show more.
+
+1. **Each has her own.** The bar in the corner lists her weapons and rounds. Fire, hold the trigger,
+   change weapon (1, 2, Q), reload (R), run (Shift): the other browser sees each. Her shot leaves a
+   round trip after the click, more on a slow network; her steps do not wait.
+2. **Nothing one fires touches the other.** Shoot at her, or send a rocket at her feet: her health
+   stays as it was.
+3. **Her own blasts do.** Plant a C4 at her feet (hold, looking down, and let go) and set it off
+   (F): she goes down, loses her drones, and is back at her own place a few seconds later, full of
+   health. The other browser sees all of it, and its player plays on.
+4. **A seat changes hands.** One leaves, and another account joins with other weapons, or as the
+   other character: both draw right at once.
 
 Single-player, on the home page, plays as it did. The same room's link opened in a second tab of
 the same account moves the match there, and the first tab says so.
@@ -136,7 +152,9 @@ shows what it adds. Then, in a match:
   single-player, however long the round trip. The other browser sees her that much later.
 - **Corrections.** An admin's readout shows "Ahead" (how far her character is ahead of the
   server's answer, about the round trip) and the corrections the server made, counted apart:
-  "Corrected, rules" should stay at 0, or under a centimetre; "Corrected, network" counts the
+  "Corrected, rules" should stay at 0, or under a centimetre; "Corrected, match" counts what her
+  page cannot know before the server says it: her own blast throwing her, her going down and her
+  coming back; "Corrected, network" counts the
   inputs that came late, held up by the network or by a page that stalled. The phone profile's
   rough patches make them often, up to a metre or so after a long one; a frame that stalls
   makes a few, of a step each (10 cm at a run), drawn away over 0.3 s.

@@ -6,9 +6,12 @@
 // those files first; rooms of two filled step by step. A third container (alpine, no Node) reads the
 // server's cgroup from outside it. Run it with Docker running:
 //
-//   pnpm server:build && pnpm server:load [--steps 50,100,150] [--hold 60] [--all] [--out <dir>]
+//   pnpm server:build && pnpm server:load [--steps 1,2,4] [--hold 60] [--all] [--out <dir>]
 //
-// --memory 256m tries another cap, and --server-cpu and --client-cpus other cores: a GitHub runner has
+// The clients walk and fire everything there is to carry. --stall 8 has one player of each room stop
+// reading for the first 8 s of each hold, so what the server keeps for them counts in the peak.
+//
+// --memory 384m tries another cap, and --server-cpu and --client-cpus other cores: a GitHub runner has
 // four, and is the droplet's amd64 (.github/workflows/play-container.yml).
 //
 // The long run is one step of one room, held for 30 minutes: pnpm server:load --steps 1 --hold 1800
@@ -50,8 +53,8 @@ const BUNDLES = fileURLToPath(new URL('../dist/play/', import.meta.url));
 /** The image's recipe, built from the bundles' folder alone. */
 const DOCKERFILE = fileURLToPath(new URL('../server/Dockerfile', import.meta.url));
 
-/** The droplet's memory for the server, and no swap: 128 MB unless `--memory` says otherwise. */
-const MEMORY = '128m';
+/** The server's cap on the droplet (compose.yml), and no swap, unless `--memory` says otherwise. */
+const MEMORY = '256m';
 
 /** What the server is called by inside the network, and its port there. */
 const ALIAS = 'play';
@@ -114,6 +117,7 @@ const SAMPLER = String.raw`
 some() { awk '$1 == "some" { sub("total=", "", $5); print $5 }' "$1" 2>/dev/null || echo null; }
 while :; do
   awk -v current="$(cat "$1/memory.current")" \
+      -v peak="$(cat "$1/memory.peak" 2>/dev/null || echo null)" \
       -v cpu="$(awk '$1 == "usage_usec" { print $2 }' "$1/cpu.stat")" \
       -v oom="$(awk '$1 == "oom_kill" { print $2 }' "$1/memory.events")" \
       -v hitmax="$(awk '$1 == "max" { print $2 }' "$1/memory.events")" \
@@ -128,7 +132,7 @@ while :; do
     $1 == "workingset_refault_file" { refault = $2 }
     $1 == "pgmajfault" { majfault = $2 }
     END {
-      printf "{\"current\":%s,\"anon\":%s,\"file\":%s,\"mapped\":%s,\"sock\":%s,", current, anon, file, mapped, sock
+      printf "{\"current\":%s,\"peak\":%s,\"anon\":%s,\"file\":%s,\"mapped\":%s,\"sock\":%s,", current, peak, anon, file, mapped, sock
       printf "\"refault\":%s,\"majfault\":%s,\"hitMax\":%s,\"oomKill\":%s,\"cpu\":%s,", refault, majfault, hitmax, oom, cpu
       printf "\"cpuWait\":%s,\"memWait\":%s,\"ioWait\":%s,\"irq\":%s}\n", cpuwait, memwait, iowait, irq
     }' "$1/memory.stat" || exit 0
@@ -152,6 +156,8 @@ interface Sample {
   t: number;
   /** Memory charged to the container, bytes: Node's program among it, once the server read it. */
   current: number;
+  /** The most it has been since the container started, its warm-up included; null: not kept. */
+  peak: number | null;
   anon: number;
   file: number;
   /** File pages mapped into the server's process: Node's program, mostly. */
@@ -347,10 +353,11 @@ function tearDown(names: Names): void {
 
 const { values } = parseArgs({
   options: {
-    steps: { type: 'string', default: '25,50,75,100,125,150,200,250,300,350' },
+    steps: { type: 'string', default: '1,2,4,6,8' },
     hold: { type: 'string', default: '60' },
     settle: { type: 'string', default: '5' },
     every: { type: 'string' },
+    stall: { type: 'string', default: '0' },
     'server-cpu': { type: 'string', default: '1' },
     'client-cpus': { type: 'string', default: '2-9' },
     memory: { type: 'string', default: MEMORY },
@@ -374,7 +381,7 @@ for (const file of droplet ? ['client.mjs'] : ['server.mjs', 'client.mjs']) {
 }
 const steps = values.steps.split(',').map(Number);
 if (steps.some((rooms) => !Number.isInteger(rooms) || rooms < 1)) {
-  fail('Usage: pnpm server:load [--steps 50,100,150] [--hold 60] [--all] [--out <dir>]');
+  fail('Usage: pnpm server:load [--steps 1,2,4] [--hold 60] [--all] [--out <dir>]');
 }
 if (droplet) {
   if (!values.url) {
@@ -583,7 +590,7 @@ try {
     );
     await waitForHealth(`http://127.0.0.1:${TUNNEL_PORT}/health`);
   }
-  // Idle, with Node's program read: the plan's 88 MB.
+  // Idle, with Node's program read and its rules warmed up.
   await sleep(10_000);
   if (samples.length === 0) {
     throw new Error(`No sample of the server's cgroup: is it at ${cgroup}?`);
@@ -597,6 +604,7 @@ try {
   line({
     event: 'idle',
     memoryMb: mb(idle.current),
+    peakMb: idle.peak === null ? null : mb(idle.peak),
     anonMb: mb(idle.anon),
     fileMb: mb(idle.file),
     mappedMb: mb(idle.mapped),
@@ -620,6 +628,8 @@ try {
     values.settle,
     '--workers',
     values.workers,
+    '--stall',
+    values.stall,
     '--all',
     ...(values.every ? ['--every', values.every] : []),
     ...(values.origin ? ['--origin', values.origin] : []),
@@ -723,7 +733,7 @@ try {
     rooms: ceiling?.rooms ?? 0,
     connections: Number(ceiling?.rooms ?? 0) * 2,
     oomKilled,
-    peakMemoryMb: mb(Math.max(...samples.map((each) => each.current))),
+    peakMemoryMb: mb(Math.max(...samples.map((each) => Math.max(each.current, each.peak ?? 0)))),
   });
   process.stderr.write(
     ceiling

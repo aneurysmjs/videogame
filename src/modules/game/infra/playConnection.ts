@@ -1,6 +1,8 @@
 import type { PlayTicket } from '@/modules/game/infra/play.types';
 import { type PlayDestination, requestPlayTicket } from '@/modules/game/infra/playTickets';
 import { PLAY_VERSIONS } from '@/modules/game/infra/playVersions';
+import type { Loadout } from '@/modules/game/lib/content';
+import { asksAnything } from '@/modules/game/lib/online/playerInput';
 import {
   type CloseReason,
   encodeMessage,
@@ -14,7 +16,6 @@ import {
   type Versions,
   type WelcomeMessage,
 } from '@/modules/game/lib/online/protocol';
-import { asksToMove } from '@/modules/game/lib/online/room';
 import { inputFor, type StepControls } from '@/modules/game/lib/onlineClient/inputs';
 import {
   EMPTY_METER,
@@ -173,6 +174,8 @@ export interface PlayConnectionParams {
   uid: string;
   /** Make a room on a level, or join one by its code. */
   destination: PlayDestination;
+  /** What she asks to play with: what she plays is in `welcome`, which says if it was refused. */
+  loadout: Loadout;
   events?: PlayConnectionEvents;
 }
 
@@ -209,7 +212,7 @@ const encoder = new TextEncoder();
  * Browser-only (WebSocket). Everything it starts is stopped by `dispose()`, which leaves the room.
  */
 export function createPlayConnection(
-  { uid, destination, events = {} }: PlayConnectionParams,
+  { uid, destination, loadout, events = {} }: PlayConnectionParams,
   deps: PlayConnectionDeps = BROWSER_DEPS,
 ): PlayConnection {
   const { now } = deps;
@@ -442,8 +445,8 @@ export function createPlayConnection(
         open(
           ticket.url,
           going.room === null
-            ? { ...base, ticket: ticket.ticket, room: null, level: going.level }
-            : { ...base, ticket: ticket.ticket, room: going.room },
+            ? { ...base, ticket: ticket.ticket, loadout, room: null, level: going.level }
+            : { ...base, ticket: ticket.ticket, loadout, room: going.room },
         );
       },
       (failure: unknown) => {
@@ -492,7 +495,7 @@ export function createPlayConnection(
       const { t: _input, at: _at, ...sent } = read.message;
       report = inputSent(report, {
         seq,
-        moving: asksToMove(sent),
+        moving: asksAnything(sent),
         menu: controls.menu === true,
       });
 

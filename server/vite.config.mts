@@ -48,7 +48,10 @@ export default defineConfig(async ({ mode }): Promise<UserConfig> => {
       target: 'esnext',
       minify: false,
       sourcemap: false,
-      rolldownOptions: { output: { entryFileNames: bundle.file, format: 'es' } },
+      // One file: the physics engine is loaded with `import()`, which would be a file of its own.
+      rolldownOptions: {
+        output: { entryFileNames: bundle.file, format: 'es', codeSplitting: false },
+      },
     },
   };
 });

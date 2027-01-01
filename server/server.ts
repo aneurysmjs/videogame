@@ -4,7 +4,10 @@ import type { AddressInfo } from 'node:net';
 import { monitorEventLoopDelay, performance, PerformanceObserver } from 'node:perf_hooks';
 import type { Duplex } from 'node:stream';
 import { type RawData, type WebSocket, WebSocketServer } from 'ws';
+import type { RapierModule } from '@/modules/game/engine/physicsWorld';
+import type { Loadout } from '@/modules/game/lib/content';
 import type { InputUse } from '@/modules/game/lib/online/inputQueue';
+import { asksAnything } from '@/modules/game/lib/online/playerInput';
 import {
   CLOSE_CODES,
   type CloseReason,
@@ -23,7 +26,6 @@ import {
   type Versions,
 } from '@/modules/game/lib/online/protocol';
 import {
-  asksToMove,
   createRoom,
   dropSeat,
   leaveSeat,
@@ -34,7 +36,9 @@ import {
   type RoomStep,
   rosterOf,
   seatOf,
+  type SeatTaken,
   stepRoom,
+  type StepRoomParams,
   TICK_RATE,
   takeSeat,
   welcomeOf,
@@ -79,6 +83,7 @@ import {
 } from './rates';
 import { ROOM_SEATS } from './setups';
 import { checkTicket, type TicketClaims } from './tickets';
+import { createRoomWorlds, type RoomWorlds } from './worlds';
 
 /**
  * The game server: sockets, rooms and the one loop that ticks them all. Every rule of a room is
@@ -90,10 +95,12 @@ import { checkTicket, type TicketClaims } from './tickets';
  * - **One loop ticks every room**, each inside its own guard: a room whose step throws is closed
  *   alone with `room_failed`, and the others keep ticking.
  * - **A room's state is encoded once a tick**, and the same bytes go to every seat.
+ * - **A room has a physics world for each seat** (`worlds.ts`), in WebAssembly's memory, which
+ *   nothing collects: freed with the room, however it ends, and made again for a seat that is.
  * - **It sheds load before it falls behind**: while ticks run late it takes no new rooms
  *   (`server_full`), and matches already playing carry on.
- * - **Every buffer per connection has a ceiling**: a frame (2 KB), the input queue (8), what waits
- *   to be sent (256 KB: past it, states are skipped, and after 5 s of that, `too_slow`).
+ * - **Every buffer per connection has a ceiling**: a frame (2 KB), the input queue (2 s), what
+ *   waits to be sent (1.5 MB, about 6 s of states: past it, states are skipped, and after 5 s of that, `too_slow`).
  * - **It stops cleanly**: `stop()` takes no new sockets and closes every one with 1012.
  * - **It writes what each seat's page saw** (the plan's Phase 8): a line for each `report` the page
  *   sends, beside the server's own figures for the same inputs (`arrivals.ts`, `figures.ts`); each
@@ -171,7 +178,7 @@ export interface Limits {
 export const LIMITS: Limits = {
   waiting: 50,
   perAddress: 4,
-  backlog: 256 * 1024,
+  backlog: 1_500_000,
   catchUp: 5,
   flood: FLOOD,
   joins: JOINS,
@@ -191,13 +198,15 @@ export interface PlayServerParams {
   versions: Versions;
   /** What a room is played on, by level (`roomSetups`). */
   setups: ReadonlyMap<string, RoomSetup>;
+  /** The physics engine, started (`loadPhysics`): every room's worlds are made with it. */
+  rapier: RapierModule;
   log: Log;
   timing?: Partial<Timing>;
   limits?: Partial<Limits>;
   /** The time in milliseconds since 1970, for when tickets end. */
   clock?: () => number;
   /** How a room is stepped: `stepRoom`, unless a test makes one fail. */
-  step?: (room: Room, setup: RoomSetup) => RoomStep;
+  step?: (room: Room, params: StepRoomParams) => RoomStep;
 }
 
 export interface ListenParams {
@@ -333,6 +342,7 @@ interface Conn {
 interface LiveRoom {
   room: Room;
   setup: RoomSetup;
+  worlds: RoomWorlds;
   conns: (Conn | null)[];
   /** Each seat's `resume` token, fresh on each `welcome`; `null` once the seat is free. */
   resumes: (string | null)[];
@@ -434,8 +444,8 @@ function freshToken(): string {
 }
 
 /** The input an `input` message carries, without its kind or when it was sent. */
-function inputOf({ seq, forward, strafe, turn, jump, yaw, pointing }: InputMessage): PlayerInput {
-  return { seq, forward, strafe, turn, jump, yaw, pointing };
+function inputOf({ t: _input, at: _at, ...input }: InputMessage): PlayerInput {
+  return input;
 }
 
 /** A message's frame as text. */
@@ -525,6 +535,7 @@ export function createPlayServer({
   config,
   versions,
   setups,
+  rapier,
   log,
   timing: timingGiven = {},
   limits: limitsGiven = {},
@@ -671,7 +682,8 @@ export function createPlayServer({
   /** Free seat `index`, as its player left or did not come back in time: `why`, in its line. */
   const freeSeat = (live: LiveRoom, index: number, why: SeatEnd): void => {
     endSeat(live, index, why);
-    live.room = leaveSeat(live.room, index);
+    live.room = leaveSeat(live.room, { seat: index, setup: live.setup });
+    live.worlds.renew(index);
     live.conns[index] = null;
     live.resumes[index] = null;
     live.droppedAt[index] = null;
@@ -726,9 +738,15 @@ export function createPlayServer({
     closeConn(conn, { code: CLOSE_CODES[reason], reason, fate });
   };
 
+  /** Forget `live`: its code is free, and so is its physics worlds' memory. */
+  const forget = (live: LiveRoom): void => {
+    rooms.delete(live.room.code);
+    live.worlds.free();
+  };
+
   /** Close every connection of `live` with `reason`, and forget the room. */
   const closeRoom = (live: LiveRoom, reason: 'room_closed' | 'room_failed'): void => {
-    rooms.delete(live.room.code);
+    forget(live);
     for (const conn of live.conns) {
       if (conn) {
         refuse(conn, reason, 'keep');
@@ -765,7 +783,11 @@ export function createPlayServer({
   };
 
   /** `conn` seated in `live` at `index`: its `welcome`, a fresh `resume` token, and the roster. */
-  const welcome = (conn: Conn, { live, index }: SeatRef, returning: boolean): void => {
+  const welcome = (
+    conn: Conn,
+    { live, index }: SeatRef,
+    { returning, refused }: Pick<SeatTaken, 'returning' | 'refused'>,
+  ): void => {
     const resume = freshToken();
     live.conns[index] = conn;
     live.resumes[index] = resume;
@@ -778,13 +800,19 @@ export function createPlayServer({
         ? { ...stay, connections: stay.connections + 1 }
         : { since: now(), connections: 1, counts: QUIET_MINUTE, recent: [] };
     conn.seat = { live, index };
-    send(conn, welcomeOf(live.room, { seat: index, returning, resume }));
+    send(conn, welcomeOf(live.room, { seat: index, returning, refused, resume }));
     sendRoster(live, conn);
-    log('seated', { conn: conn.id, room: live.room.code, seat: index, returning });
+    log('seated', { conn: conn.id, room: live.room.code, seat: index, returning, refused });
   };
 
+  interface SeatingParams {
+    claims: TicketClaims;
+    /** What her page asks to play with. */
+    loadout: Loadout;
+  }
+
   /** Seat `claims`' player in `live`: her own seat back, or a free one. */
-  const seat = (conn: Conn, live: LiveRoom, claims: TicketClaims): void => {
+  const seat = (conn: Conn, live: LiveRoom, { claims, loadout }: SeatingParams): void => {
     const held = seatOf(live.room, claims.sub);
     if (held !== null) {
       const old = live.conns[held];
@@ -796,6 +824,7 @@ export function createPlayServer({
     const taken = takeSeat(live.room, {
       account: claims.sub,
       name: claims.handle,
+      loadout,
       setup: live.setup,
     });
     if (!taken) {
@@ -803,10 +832,10 @@ export function createPlayServer({
       return;
     }
     live.room = taken.room;
-    welcome(conn, { live, index: taken.seat }, taken.returning);
+    welcome(conn, { live, index: taken.seat }, taken);
   };
 
-  const makeRoom = (conn: Conn, claims: TicketClaims, level: string): void => {
+  const makeRoom = (conn: Conn, level: string, seating: SeatingParams): void => {
     const setup = setups.get(level);
     if (!setup) {
       // The page has the same content (its hash matched), so it never names a level the server
@@ -825,10 +854,11 @@ export function createPlayServer({
       refuse(conn, 'server_full', 'keep');
       return;
     }
-    vacate(claims.sub);
+    vacate(seating.claims.sub);
     const live: LiveRoom = {
-      room: createRoom({ code, level, seats: ROOM_SEATS }),
+      room: createRoom({ code, setup, seats: ROOM_SEATS }),
       setup,
+      worlds: createRoomWorlds(rapier, { setup, seats: ROOM_SEATS }),
       conns: Array.from({ length: ROOM_SEATS }, () => null),
       resumes: Array.from({ length: ROOM_SEATS }, () => null),
       droppedAt: Array.from({ length: ROOM_SEATS }, () => null),
@@ -841,10 +871,11 @@ export function createPlayServer({
     };
     rooms.set(code, live);
     log('room-made', { room: code, level });
-    seat(conn, live, claims);
+    seat(conn, live, seating);
   };
 
-  const joinRoom = (conn: Conn, claims: TicketClaims, code: string): void => {
+  const joinRoom = (conn: Conn, code: string, seating: SeatingParams): void => {
+    const { claims } = seating;
     const live = rooms.get(code);
     if (!live) {
       refuse(conn, 'room_not_found', 'keep');
@@ -857,7 +888,7 @@ export function createPlayServer({
       }
       vacate(claims.sub);
     }
-    seat(conn, live, claims);
+    seat(conn, live, seating);
   };
 
   const resume = (conn: Conn, hello: ResumeHello): void => {
@@ -879,7 +910,7 @@ export function createPlayServer({
     }
     settle(live, index);
     live.room = returnToSeat(live.room, index);
-    welcome(conn, { live, index }, true);
+    welcome(conn, { live, index }, { returning: true, refused: false });
   };
 
   const greet = (conn: Conn, hello: HelloMessage): void => {
@@ -917,9 +948,9 @@ export function createPlayServer({
     }
     usedTickets.set(claims.jti, claims.exp);
     if (hello.room === null) {
-      makeRoom(conn, claims, hello.level);
+      makeRoom(conn, hello.level, { claims, loadout: hello.loadout });
     } else {
-      joinRoom(conn, claims, hello.room);
+      joinRoom(conn, hello.room, { claims, loadout: hello.loadout });
     }
   };
 
@@ -943,7 +974,7 @@ export function createPlayServer({
         const input = inputOf(message);
         const arrival = inputArrived(conn.arrivals, { sent: message.at, read: conn.heardAt });
         conn.arrivals = arrival.arrivals;
-        foldSeat(live, index, (fold) => inputRead(fold, { arrival, moving: asksToMove(input) }));
+        foldSeat(live, index, (fold) => inputRead(fold, { arrival, moving: asksAnything(input) }));
         live.room = queueSeatInput(live.room, { seat: index, input });
       }
     } else if (message.t === 'report') {
@@ -1192,7 +1223,7 @@ export function createPlayServer({
   const tickRoom = (live: LiveRoom): void => {
     let stepped: RoomStep;
     try {
-      stepped = step(live.room, live.setup);
+      stepped = step(live.room, { setup: live.setup, bodies: live.worlds.bodies });
     } catch (error) {
       log('room-failed', {
         room: live.room.code,
@@ -1212,6 +1243,7 @@ export function createPlayServer({
     });
     for (const event of stepped.events) {
       totals.resets += 1;
+      live.worlds.renew(event.seat);
       log('reset', { room: live.room.code, ...event });
     }
     live.room.seats.forEach((_, index) => settle(live, index));
@@ -1272,7 +1304,7 @@ export function createPlayServer({
       const connected = live.conns.some((conn) => conn !== null);
       live.emptySince = connected ? null : (live.emptySince ?? at);
       if (live.emptySince !== null && at - live.emptySince >= timing.emptyRoom) {
-        rooms.delete(live.room.code);
+        forget(live);
         endSeats(live, 'room_empty');
         log('room-gone', { room: live.room.code, why: 'empty' });
       }
@@ -1437,8 +1469,8 @@ export function createPlayServer({
       }
       for (const live of rooms.values()) {
         endSeats(live, 'restarting');
+        forget(live);
       }
-      rooms.clear();
       const finish = (): void => {
         clearInterval(waiting);
         for (const conn of conns) {

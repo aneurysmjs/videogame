@@ -8,13 +8,19 @@ rests on, is the API repo's `docs/engineering/two-player-online-multiplayer.md`.
 signed-in player a ticket for one room on one server (`infra/playTickets.ts`); the page opens a
 socket to that server and sends the ticket in its `hello`.
 
+- **What it runs is the match single-player runs**: `stepMatch` (`lib/match.ts`), for a room's two
+  seats at once: movement, weapons, health, drones, and what flies, with the physics engine
+  (Rapier, `engine/physicsWorld.ts`), one small world a seat (`worlds.ts`). Nothing one player
+  fires touches the other. What everyone has goes to every page in each state, and the match's
+  events with it, once for all. A free seat is stepped as a stand-in nobody is sent.
 - **What it shares with the site is the rules**: `lib/online/` (the protocol, the room and its
-  step, the spawns, the room codes, the versions) and the content (`infra/content.ts`). Nothing of
-  the engine, React, three.js or the browser. `server/imports.test.ts` holds the line: `server/`
-  imports values only from `node:*`, `ws`, zod, its own files, the server's files of
-  `lib/online/` (`isServerEntry`) and the content, and every file of `lib/` the server runs is
-  one the `rules` hash covers (`rulesFiles`). So a change to the rules the server runs is a new
-  version, and an old page and a new server refuse each other (`version_mismatch`) rather than
+  step, the spawns, the room codes, the versions), the match they step, `engine/physicsWorld.ts`
+  and the content (`infra/content.ts`). Nothing else of the engine, nor React, three.js or the
+  browser. `server/imports.test.ts` holds the line: `server/` imports values only from `node:*`,
+  `ws`, zod, its own files, the server's files of `lib/online/` (`isServerEntry`), the physics
+  world and the content, and every file the server runs is one the `rules` hash covers
+  (`rulesFiles`), which takes Rapier's version from the lockfile too. So a change to the rules the
+  server runs is a new version, and an old page and a new server refuse each other (`version_mismatch`) rather than
   play by two sets of rules.
 - **Its files**: `main.ts` (reads the settings, starts, stops on SIGTERM), `config.ts` (the
   settings, checked: `readConfig`), `server.ts` (`createPlayServer`: the sockets, the checks,
@@ -26,8 +32,10 @@ socket to that server and sends the ticket in its `hello`.
   `arrivals.ts` (`inputArrived`: how each input's arrival compares with when its page sent it),
   `figures.ts` (what the log says of a seat: its round trips, its inputs' arrivals and its page's
   reports, added up for a report, a minute and a stay), `loop.ts` (`startTickLoop`: 60 ticks a
-  second on `performance.now`, catching up at most 5 and dropping the rest), `setups.ts` (each
-  level's spawns and speed), `log.ts` (one JSON object a line), `client.ts` and `clientMain.ts`
+  second on `performance.now`, catching up at most 5 and dropping the rest), `setups.ts` (what
+  a room is played on, for each level), `worlds.ts` (a room's physics worlds: in WebAssembly's
+  memory, which nothing frees but the server), `warm.ts` (the rules played by bots before it
+  listens, below), `bots.ts` (players at random, for that and for the scripted client), `log.ts` (one JSON object a line), `client.ts` and `clientMain.ts`
   (the scripted client: `try`, `load` and `slow`), `vite.config.mts`, `Dockerfile`,
   `compose.yml`, `nginx-play.sh` (nginx's `/play` on the droplet, below), `.env.example`, and
   `ticket-example.json`, a byte-for-byte copy of the API's `crates/play/ticket-example.json`:
@@ -59,10 +67,21 @@ socket to that server and sends the ticket in its `hello`.
   `PLAY_SERVER_ID` (the id the API's `PLAY_SERVER_ID` names), `PLAY_SERVER_CHARACTER` (the
   character its room codes start with, `isServerCharacter`), `PLAY_ALLOWED_ORIGINS` (the pages
   that may open a socket, comma-separated, as a browser sends them; a socket with no `Origin` is
-  let in), `PORT` (4002), `PLAY_MAX_ROOMS` (`ROOM_LIMIT` in `config.ts`, half the load test's
-  ceiling, unless set) and `CLIENT_IP_HEADER` (as the API's: `X-Real-IP` behind nginx). Locally
+  let in), `PORT` (4002), `PLAY_MAX_ROOMS` (`ROOM_LIMIT` in `config.ts` unless set: what the load
+  test found the droplet holds) and `CLIENT_IP_HEADER` (as the API's: `X-Real-IP` behind nginx). Locally
   they come from `server/.env` (`--env-file-if-exists`), which git ignores; only
   `server/.env.example` is committed.
+- **It warms up before it listens** (`warm.ts`): 7,200 ticks of matches between bots that fire
+  everything there is to carry, about half a second on a recent Mac. Code run for the first time is
+  compiled as it runs: a match's first tick took half a second, and the compiling takes far more
+  memory for a moment than playing does. So both are over before anyone plays, and a server whose
+  memory is too low for it never listens: the deploy's smoke test fails, not a match. The log's
+  `warmed` line says the ticks, the time and the memory after it.
+- **What a page sends is never trusted.** An aim that is not finite is refused with its message;
+  its direction is made one metre long as it is read (`lib/online/playerInput.ts`); the rate of
+  fire, the magazine and the reach are the step's. A loadout she may not play becomes her
+  character's own, and `welcome` says so (`loadoutRefused`). A player with a number that breaks is
+  put back at her spawn, with a fresh weapon and an empty physics world.
 - **It logs one JSON object a line**, never a ticket, a resume token, the secret, an account, a
   handle or an address: what each line says, and how to read it, is "Its log", below.
   `GET /health` on the same port says its load: rooms, sockets, whether it takes new rooms, its
@@ -82,8 +101,10 @@ socket to that server and sends the ticket in its `hello`.
   `server/.env.example`, `pnpm server:build`, `pnpm server:start` and `pnpm dev:local`.
   `pnpm server:client` tries the server alone, with no API and no browser.
 - **Its container** is `server/Dockerfile` (`node:26-slim` and the one file) and
-  `server/compose.yml`: 128 MB with no swap, Node's heap 64 MB, port 4002 on loopback, nginx in
-  front, its log in the system's journal. It runs on the droplet: "Deploying", below.
+  `server/compose.yml`: 256 MB with no swap (`PLAY_MEMORY` sets another), Node's heap 64 MB, port 4002
+  on loopback, nginx in front, its log in the system's journal. Node runs with `--liftoff-only`:
+  V8's second compiler, making the physics engine's WebAssembly faster, takes over 100 MB for a
+  moment, and the cap would have to hold it for good. It runs on the droplet: "Deploying", below.
 
 ## Its log
 
@@ -230,7 +251,7 @@ Deploying one never restarts the other.
     the way back is Amplify's auto-build on again ([hosting.md](hosting.md)).
 
   **Settings only**: the server reads its settings when it starts, and a push deploys only when
-  the build changed. So a changed variable or secret (`PLAY_MAX_ROOMS`, say) reaches it when the
+  the build changed. So a changed variable or secret (`PLAY_MAX_ROOMS` or `PLAY_MEMORY`, say) reaches it when the
   workflow is run by hand with `force` (Actions → Game server → Run workflow). When the droplet
   runs this build already, that run skips the checks and `publish`, and `deploy` starts the image
   the droplet holds again, with no pull, after checking it carries this build's label. It needs
@@ -245,7 +266,9 @@ Deploying one never restarts the other.
   site came first: from the server's restart until Amplify publishes, about two minutes, an open
   page of the old site that starts a match is refused with `version_mismatch` ("A new version of
   the game is out. Reload the page to play…", which goes on to say to wait two minutes if it comes
-  again), and a reload helps once the site is out. A deploy that fails leaves both as they were.
+  again), and a reload helps once the site is out. A deploy that fails before it starts
+  the new container leaves both as they were. One whose smoke test fails has already stopped the old
+  server: nobody plays online until the next deploy, of a fix, a revert, or a setting (`PLAY_MEMORY`).
 
 - **What it needs**, in the repository's settings (Settings → Secrets and variables → Actions),
   never in a file:
@@ -260,6 +283,7 @@ Deploying one never restarts the other.
   | `PLAY_SERVER_CHARACTER` | variable           | `N`                                                                                                                                         |
   | `PLAY_ALLOWED_ORIGINS`  | variable           | `https://videogame.jero.dev,https://www.videogame.jero.dev`                                                                                 |
   | `PLAY_MAX_ROOMS`        | variable, optional | The room limit, when it is not the build's `ROOM_LIMIT`.                                                                                    |
+  | `PLAY_MEMORY`           | variable, optional | The container's memory, when it is not `compose.yml`'s 256 MB: megabytes, written `384m`.                                                   |
   | `AWS_SITE_ROLE_ARN`     | variable           | The ARN of the AWS role the site's job signs in as (below). A variable: the ARN alone grants nothing.                                       |
 
 - **The site's AWS role**, created once in IAM (Amplify's app is in us-east-1):
@@ -354,9 +378,10 @@ its artifact (`play-container-<run id>`).
 `.github/workflows/play-runs.yml` runs by hand only, from a GitHub runner, through nginx as a
 player's socket comes. `what` picks the run:
 
-- **`load`** is the plan's brief load test: rooms of two, at 75, 100, 125 and 150 rooms, five
-  minutes each, about 25 minutes and 10 GB in all. Never above 150: 300 sockets are 600 of the
-  768 connections nginx has.
+- **`load`** is the plan's brief load test: rooms of two whose players walk and fire, at 1, 2, 3,
+  4 and 6 rooms, five minutes each, about half an hour in all, stopping at the first that fails.
+  Each room sends about 0.5 MB a second. Never above 150: 300 sockets are 600 of the 768
+  connections nginx has.
 - **`long`** is one room of two for 3 h 55 m, under a room's four-hour life. It reads memory and
   late ticks each minute (`--every 60`), and the cgroup each second.
 - **`slow`** (`client.mjs slow`) is two players, one of whom stops reading her socket after

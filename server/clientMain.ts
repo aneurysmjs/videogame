@@ -1,16 +1,10 @@
 import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { parseArgs } from 'node:util';
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
+import { CONTENT } from '@/modules/game/infra/content';
 import type { ServerMessage, Versions, WelcomeMessage } from '@/modules/game/lib/online/protocol';
-import {
-  connect,
-  drive,
-  type Driver,
-  helloWith,
-  randomWalk,
-  type ScriptedClient,
-  ticketFor,
-} from './client';
+import { botLoadouts, randomWalk } from './bots';
+import { connect, drive, type Driver, helloWith, type ScriptedClient, ticketFor } from './client';
 import { LOOP_RESOLUTION, loopDelayMs } from './rates';
 import type { Health } from './server';
 
@@ -19,15 +13,18 @@ import type { Health } from './server';
  * `dist/play/client.mjs`. It signs its own tickets with the server's secret, so it needs no API.
  *
  *   pnpm server:client [--url ws://127.0.0.1:4002/play] [--seconds 10] [--origin <page>]
- *     Two players: one makes a room on yard, the other joins it by its code, and both walk at
- *     random, a line a second saying where each stands. For trying the server alone.
+ *     Two players: one makes a room on yard, the other joins it by its code, and both walk and
+ *     fire at random, a line a second saying where each stands. For trying the server alone.
  *
  *   node dist/play/client.mjs load --url <ws> --health <http> --steps 25,50 --hold 60 --workers 4
  *       [--origin <page>] [--address-header X-Load-Address]
  *     The load test's clients (scripts/play-load.mts runs them in a container of their own, or on
  *     a runner against the droplet): rooms of two filled step by step, each pair from an address
- *     of its own, in `--address-header` (X-Real-IP unless given), every player walking at random;
+ *     of its own, in `--address-header` (X-Real-IP unless given), every player walking and
+ *     firing at random;
  *     after each step has settled, the server's counts over the hold, a JSON line a step.
+ *     With `--stall 8`, the first player of each room reads nothing for the hold's first 8 s: what
+ *     the server keeps for them to read is then in its memory's peak.
  *
  *   node dist/play/client.mjs slow --url <ws> [--origin <page>] [--after 10] [--seconds 600]
  *     A player who stops reading: two players walk, and after `--after` seconds Ana stops reading
@@ -69,6 +66,9 @@ function settingsFrom({ url, origin, addressHeader }: SettingsFromParams): Setti
   return { url, secret, server, versions: __PLAY_VERSIONS__, origin, addressHeader };
 }
 
+/** What the bots carry, turn by turn: between them, every weapon and every drone. */
+const LOADOUTS = botLoadouts(CONTENT);
+
 const isWelcome = (message: ServerMessage): message is WelcomeMessage => message.t === 'welcome';
 const isEnding = (message: ServerMessage): boolean => message.t === 'error';
 
@@ -86,15 +86,19 @@ export interface Pair {
   room: string;
 }
 
-/** Ana makes a room, and Ben joins it by its code, both from the pair's own address. */
+/** Ana makes a room, and Ben joins it by its code, both from the pair's own address, both armed. */
 async function openPair({ settings, pair, level = 'yard', keep }: PairParams): Promise<Pair> {
   const address = `10.${(pair >> 16) & 255}.${(pair >> 8) & 255}.${pair & 255}`;
   const { url, secret, server, versions, origin, addressHeader } = settings;
-  const seat = async (account: string, room: string | null): Promise<[ScriptedClient, string]> => {
+  const seat = async (
+    account: string,
+    { room, plays }: { room: string | null; plays: number },
+  ): Promise<[ScriptedClient, string]> => {
+    const loadout = LOADOUTS[plays % LOADOUTS.length];
     const client = connect({ url, origin, address, addressHeader, keep });
     await client.opened;
     const ticket = ticketFor({ secret, server, account, handle: account, room });
-    client.send(helloWith({ versions, ticket, room, level }));
+    client.send(helloWith({ versions, ticket, room, level, loadout }));
     const answer = await client.next((message) => isWelcome(message) || isEnding(message), 10_000);
     if (!isWelcome(answer)) {
       client.close();
@@ -103,8 +107,8 @@ async function openPair({ settings, pair, level = 'yard', keep }: PairParams): P
 
     return [client, answer.room];
   };
-  const [ana, room] = await seat(`pair${pair}-ana`, null);
-  const [ben] = await seat(`pair${pair}-ben`, room);
+  const [ana, room] = await seat(`pair${pair}-ana`, { room: null, plays: pair * 2 });
+  const [ben] = await seat(`pair${pair}-ben`, { room, plays: pair * 2 + 1 });
 
   return { ana, ben, room };
 }
@@ -179,7 +183,7 @@ async function tryIt(): Promise<void> {
 }
 
 /** What the load test's main thread asks a worker, and what the worker answers. */
-type ToWorker = OpenPairs | AskCounts | StopWorker;
+type ToWorker = OpenPairs | AskCounts | StallHalf | StopWorker;
 type FromWorker = PairsOpened | WorkerCounts;
 
 interface OpenPairs {
@@ -189,6 +193,12 @@ interface OpenPairs {
 
 interface AskCounts {
   kind: 'counts';
+}
+
+/** The first player of each room stops reading for `ms`, and goes on sending her inputs. */
+interface StallHalf {
+  kind: 'stall';
+  ms: number;
 }
 
 interface StopWorker {
@@ -224,6 +234,7 @@ function runWorker({ settings }: WorkerSetup): void {
     return;
   }
   const clients: ScriptedClient[] = [];
+  const firsts: ScriptedClient[] = [];
   const driver: Driver = drive();
   const delay = monitorEventLoopDelay({ resolution: LOOP_RESOLUTION });
   delay.enable();
@@ -249,6 +260,7 @@ function runWorker({ settings }: WorkerSetup): void {
                 closed += 1;
               });
             }
+            firsts.push(ana);
             opened += 1;
           } catch (error) {
             failed.push(error instanceof Error ? error.message : String(error));
@@ -271,6 +283,11 @@ function runWorker({ settings }: WorkerSetup): void {
         client.counts.longestGap = 0;
       }
       delay.reset();
+    } else if (message.kind === 'stall') {
+      for (const client of firsts) {
+        client.socket.pause();
+        setTimeout(() => client.socket.resume(), message.ms);
+      }
     } else {
       driver.stop();
       for (const client of clients) {
@@ -346,6 +363,7 @@ async function load(): Promise<void> {
       every: { type: 'string' },
       workers: { type: 'string', default: '4' },
       batch: { type: 'string', default: '10' },
+      stall: { type: 'string', default: '0' },
       all: { type: 'boolean', default: false },
       origin: { type: 'string' },
       'address-header': { type: 'string' },
@@ -400,6 +418,10 @@ async function load(): Promise<void> {
         ? longest
         : toReport + REPORT_EVERY * Math.floor((longest - toReport) / REPORT_EVERY);
     line({ event: 'hold', phase: 'start', rooms });
+    const stall = Number(values.stall) * 1000;
+    if (stall > 0) {
+      pool.workers.forEach((worker) => worker.postMessage({ kind: 'stall', ms: stall }));
+    }
     let after = before;
     let clientsAfter = clientsBefore;
     while (performance.now() - began < hold) {

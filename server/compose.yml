@@ -27,7 +27,7 @@ services:
       PLAY_SERVER_CHARACTER: ${PLAY_SERVER_CHARACTER:?set PLAY_SERVER_CHARACTER}
       # The pages that may open a socket, comma-separated. Unset: no browser can play.
       PLAY_ALLOWED_ORIGINS: ${PLAY_ALLOWED_ORIGINS-}
-      # The room limit: the build's (half the load test's ceiling) unless set.
+      # The room limit: the build's (`ROOM_LIMIT`, config.ts) unless set.
       PLAY_MAX_ROOMS: ${PLAY_MAX_ROOMS-}
       PORT: '4002'
       # Behind nginx every socket comes from 127.0.0.1, and the player's own address is in this
@@ -37,9 +37,10 @@ services:
     ports:
       - '127.0.0.1:4002:4002'
     # The droplet has no swap: memory and memory plus swap are the same, so the cap is real. The
-    # cap counts Node's own program too (the plan's Hosting), and Node's heap is 64 MB (Dockerfile).
-    mem_limit: 128m
-    memswap_limit: 128m
+    # cap counts Node's own program and the physics engine too, and Node's heap is 64 MB
+    # (Dockerfile). PLAY_MEMORY sets another, from the load test's figures.
+    mem_limit: ${PLAY_MEMORY:-256m}
+    memswap_limit: ${PLAY_MEMORY:-256m}
     stop_grace_period: 10s
     # Asked with bash's /dev/tcp, not a second Node: the cap holds every process in the container,
     # and one more Node would take about 12 MB of what the server needs near its ceiling.

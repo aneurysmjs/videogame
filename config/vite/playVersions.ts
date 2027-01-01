@@ -11,16 +11,18 @@ import type * as VersionsModule from '../../src/modules/game/lib/online/versions
  * (`server/vite.config.mts`) does it now; the site's does it in Phase 4 of the multiplayer plan,
  * with this same function, so the two builds of one commit agree.
  *
- * - **`rules`** is `rulesHash` over every file of `lib/` but the tests, as they are on disk: the
- *   walk through their imports picks the ones the server runs.
+ * - **`rules`** is `rulesHash` over every file of `lib/` but the tests, as they are on disk, and the
+ *   engine's physics world: the walk through their imports picks the ones the server runs. The
+ *   physics engine's version is the lockfile's.
  * - **`content`** is `contentHash` over the shipped content, as the game loads it.
  *
  * Both functions import through `@/`, which no Vite 8 config loader resolves. So they are loaded
  * with Vite's `runnerImport`, given the alias, as Phase 2 found works.
  */
 
-/** Where `lib/` is, under the project's root. */
-const LIB = join('src', 'modules', 'game', 'lib');
+/** Where the game and its `lib/` are, under the project's root. */
+const GAME = join('src', 'modules', 'game');
+const LIB = join(GAME, 'lib');
 
 /**
  * Every file of `lib/` but the tests, by its path under it (`online/room.ts`), with its text: what
@@ -35,6 +37,19 @@ export function readLibSources(root: string): Record<string, string> {
   return Object.fromEntries(
     paths.map((path) => [path.split(sep).join('/'), readFileSync(join(lib, path), 'utf8')]),
   );
+}
+
+/** The physics engine's package, as the lockfile's first list (the project's own) has it. */
+const PHYSICS = /^ {6}'@dimforge\/rapier3d-compat':\n {8}specifier: .+\n {8}version: (\S+)$/m;
+
+/** The version of the physics engine the project at `root` is locked to. */
+export function physicsVersion(root: string): string {
+  const version = PHYSICS.exec(readFileSync(join(root, 'pnpm-lock.yaml'), 'utf8'))?.[1];
+  if (!version) {
+    throw new Error('pnpm-lock.yaml names no version of the physics engine: no rules version.');
+  }
+
+  return version;
 }
 
 /** The `rules` and `content` versions of the project at `root`, as its files are now. */
@@ -54,7 +69,16 @@ export async function playVersions(root: string): Promise<Versions> {
   ]);
 
   return {
-    rules: versions.module.rulesHash(readLibSources(root)),
+    rules: versions.module.rulesHash({
+      sources: {
+        ...readLibSources(root),
+        [versions.module.SERVER_ENGINE]: readFileSync(
+          join(root, GAME, versions.module.SERVER_ENGINE),
+          'utf8',
+        ),
+      },
+      physics: physicsVersion(root),
+    }),
     content: versions.module.contentHash(content.module.CONTENT),
   };
 }

@@ -11,9 +11,11 @@ import { canonicalJson, hash64 } from '@/modules/game/lib/contentVersion';
  *   `welcome`, after `hello` has been checked.
  * - **`rules`**: a hash of the rules' source files the server runs. `contentVersion` covers no
  *   code: not the movement's constants, nor `stepPlayer`. It covers the files of `lib/` the
- *   server imports, found by walking their imports from the server's side of `lib/online/`, so a
- *   change to the enemies, the laser or the sounds is no new version, and ends no match. The walk
- *   follows imports, so it cannot be forgotten when a file starts to import another.
+ *   server imports, found by walking their imports from the server's side of `lib/online/`: most of
+ *   the step, since the server steps the whole match. What only draws or sounds is no new version,
+ *   and ends no match. The walk follows imports, so it cannot be forgotten when a file starts to
+ *   import another. Two things outside `lib/` are in it by name: the engine's physics world
+ *   (`SERVER_ENGINE`), and the version of the physics engine itself.
  *
  * Both are worked out the same way by the site's build and the server's: `rulesHash` from the
  * files' text as each build reads them from disk, and `contentHash` from the content each ships.
@@ -31,16 +33,23 @@ export function contentHash(content: Content): string {
  */
 export const CLIENT_ONLY: ReadonlySet<string> = new Set(['online/interpolation.ts']);
 
+/**
+ * The one file outside `lib/` whose code the server runs: the physics engine's world, which moves
+ * what the launchers fire. By its path in the game's module, as `rulesFiles` names it.
+ */
+export const SERVER_ENGINE = 'engine/physicsWorld.ts';
+
 /** Where `lib/` is, as the files import it. */
 const LIB = '@/modules/game/lib/';
 
-/** Whether `path` (under `lib/`, as `online/room.ts`) is one the walk starts from. */
+/** Whether `path` (under `lib/`, as `online/room.ts`, or `SERVER_ENGINE`) starts the walk. */
 export function isServerEntry(path: string): boolean {
   return (
-    path.startsWith('online/') &&
-    path.endsWith('.ts') &&
-    !path.endsWith('.test.ts') &&
-    !CLIENT_ONLY.has(path)
+    path === SERVER_ENGINE ||
+    (path.startsWith('online/') &&
+      path.endsWith('.ts') &&
+      !path.endsWith('.test.ts') &&
+      !CLIENT_ONLY.has(path))
   );
 }
 
@@ -108,8 +117,8 @@ export function valueImportsOf(path: string, text: string): string[] {
 /**
  * The files the rules hash covers: every server entry of `sources` (`isServerEntry`) and every
  * file of `lib/` they import that runs, and every file that imports, sorted. `sources` holds every
- * file of `lib/` by its path under it (`physics.ts`, `online/room.ts`), with its text. A file
- * imported but missing from them stops it: a hash that left one out would be wrong unseen.
+ * file of `lib/` by its path under it (`physics.ts`, `online/room.ts`), and `SERVER_ENGINE`, with
+ * its text. A file imported but missing from them stops it: a hash that left one out would be wrong unseen.
  */
 export function rulesFiles(sources: Readonly<Record<string, string>>): string[] {
   const covered = new Set<string>();
@@ -130,7 +139,18 @@ export function rulesFiles(sources: Readonly<Record<string, string>>): string[] 
   return [...covered].sort();
 }
 
-/** The `rules` version: a hash of the covered files (`rulesFiles`), each by its path and text. */
-export function rulesHash(sources: Readonly<Record<string, string>>): string {
-  return hash64(JSON.stringify(rulesFiles(sources).map((path) => [path, sources[path]])));
+export interface RulesParams {
+  sources: Readonly<Record<string, string>>;
+  /** The physics engine's version, as the lockfile has it: its code is no file of ours. */
+  physics: string;
+}
+
+/**
+ * The `rules` version: a hash of the covered files (`rulesFiles`), each by its path and text, and
+ * the physics engine's version.
+ */
+export function rulesHash({ sources, physics }: RulesParams): string {
+  const files = rulesFiles(sources).map((path) => [path, sources[path]]);
+
+  return hash64(JSON.stringify([...files, ['physics', physics]]));
 }

@@ -1,6 +1,9 @@
 // @vitest-environment node
-import { afterEach, describe, expect, it } from 'vitest';
-import { TEST_LEVEL, TEST_TUNING } from '@/modules/game/lib/fixtures';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { loadPhysics, type RapierModule } from '@/modules/game/engine/physicsWorld';
+import type { Loadout } from '@/modules/game/lib/content';
+import { TEST_CONTENT } from '@/modules/game/lib/fixtures';
+import { defaultLoadout } from '@/modules/game/lib/loadout';
 import {
   CLOSE_CODES,
   type ServerMessage,
@@ -8,8 +11,7 @@ import {
   type Versions,
   type WelcomeMessage,
 } from '@/modules/game/lib/online/protocol';
-import { type RoomSetup, stepRoom } from '@/modules/game/lib/online/room';
-import { spawnsOf } from '@/modules/game/lib/online/spawns';
+import { type RoomSetup, roomSetupOf, stepRoom } from '@/modules/game/lib/online/room';
 import { connect, helloWith, inputAt, reportAt, type ScriptedClient, ticketFor } from './client';
 import type { PlayConfig } from './config';
 import {
@@ -31,11 +33,15 @@ const SECRET = 'a-secret-of-thirty-two-bytes-for-tests';
 const SERVER = 'test1';
 const VERSIONS: Versions = { rules: '0123456789abcdef', content: 'fedcba9876543210' };
 const LEVEL = 'test-level';
-const SETUP: RoomSetup = {
-  level: TEST_LEVEL,
-  spawns: spawnsOf(TEST_LEVEL, 2),
-  speed: TEST_TUNING.characters['test-player'].speed,
-};
+const SETUP: RoomSetup = roomSetupOf(TEST_CONTENT, LEVEL);
+/** What everyone asks to play with unless a test says otherwise: the test player's own. */
+const LOADOUT = defaultLoadout(TEST_CONTENT.characters[0]);
+
+let rapier: RapierModule;
+
+beforeAll(async () => {
+  rapier = await loadPhysics();
+});
 
 const CONFIG: PlayConfig = {
   secret: SECRET,
@@ -86,6 +92,7 @@ async function start({
     config: { ...CONFIG, ...config },
     versions: VERSIONS,
     setups,
+    rapier,
     log: (event, fields = {}) => lines.push({ event, ...fields }),
     timing: { housekeeping: 10, ...timing },
     // A shed rule no stall trips: on a starved CPU, late ticks would refuse a test's Create.
@@ -137,11 +144,12 @@ interface SayHelloParams {
   /** The room the ticket names, when not the one asked for. */
   ticketRoom?: string | null;
   ticket?: string;
+  loadout?: Loadout;
 }
 
 function sayHello(
   client: ScriptedClient,
-  { account, room, handle = null, ticketRoom, ticket }: SayHelloParams,
+  { account, room, handle = null, ticketRoom, ticket, loadout = LOADOUT }: SayHelloParams,
 ): void {
   const signed =
     ticket ??
@@ -152,7 +160,7 @@ function sayHello(
       handle,
       room: ticketRoom === undefined ? room : ticketRoom,
     });
-  client.send(helloWith({ versions: VERSIONS, ticket: signed, room, level: LEVEL }));
+  client.send(helloWith({ versions: VERSIONS, ticket: signed, room, level: LEVEL, loadout }));
 }
 
 const isWelcome = (message: ServerMessage): message is WelcomeMessage => message.t === 'welcome';
@@ -220,10 +228,10 @@ describe('two players', () => {
 
     expect(room).toMatch(/^T[2-9A-HJ-NP-Z]{5}$/);
     expect(anaWelcome).toMatchObject({
-      v: 3,
+      v: 4,
       level: LEVEL,
       you: 0,
-      seats: [{ name: 'Ana_G', connected: true }, null],
+      seats: [{ name: 'Ana_G', connected: true, loadout: LOADOUT }, null],
       tickRate: 60,
       sendRate: 60,
       returning: false,
@@ -231,8 +239,8 @@ describe('two players', () => {
     expect(benWelcome).toMatchObject({
       you: 1,
       seats: [
-        { name: 'Ana_G', connected: true },
-        { name: null, connected: true },
+        { name: 'Ana_G', connected: true, loadout: LOADOUT },
+        { name: null, connected: true, loadout: LOADOUT },
       ],
       returning: false,
     });
@@ -241,8 +249,8 @@ describe('two players', () => {
     expect(roster).toEqual({
       t: 'roster',
       seats: [
-        { name: 'Ana_G', connected: true },
-        { name: null, connected: true },
+        { name: 'Ana_G', connected: true, loadout: LOADOUT },
+        { name: null, connected: true, loadout: LOADOUT },
       ],
     });
     expect(ben.unread).toEqual([]);
@@ -298,8 +306,23 @@ describe('two players', () => {
     expect((await ben.closed).code).toBe(1000);
     expect(await ana.next((message) => message.t === 'roster')).toEqual({
       t: 'roster',
-      seats: [{ name: 'Ana_G', connected: true }, null],
+      seats: [{ name: 'Ana_G', connected: true, loadout: LOADOUT }, null],
     });
+  });
+});
+
+describe('a loadout', () => {
+  it('she may not have is refused: her character’s own, told in her welcome and to the others', async () => {
+    const server = await start();
+    const ana = await open(server);
+    const lie: Loadout = { ...LOADOUT, weapons: ['no-such-weapon'] };
+    const welcome = await seated(ana, { account: 'ana', room: null, loadout: lie });
+    const ben = await open(server);
+    const other = await seated(ben, { account: 'ben', room: welcome.room });
+
+    expect(welcome).toMatchObject({ loadoutRefused: true, seats: [{ loadout: LOADOUT }, null] });
+    expect(other).toMatchObject({ loadoutRefused: false });
+    expect(other.seats[0]).toMatchObject({ loadout: LOADOUT });
   });
 });
 
@@ -323,14 +346,14 @@ describe('dropping and returning', () => {
     expect(dropped).toEqual({
       t: 'roster',
       seats: [
-        { name: 'Ana_G', connected: true },
-        { name: null, connected: false },
+        { name: 'Ana_G', connected: true, loadout: LOADOUT },
+        { name: null, connected: false, loadout: LOADOUT },
       ],
     });
     expect((await newestState(ana)).seats[1]).toMatchObject({ connected: false });
 
     const back = await open(server, { address: '198.51.100.2' });
-    back.send({ t: 'hello', v: 3, ...VERSIONS, resume: benWelcome.resume, room });
+    back.send({ t: 'hello', v: 4, ...VERSIONS, resume: benWelcome.resume, room });
     const welcome = (await back.next(isWelcome)) as WelcomeMessage;
 
     expect(welcome).toMatchObject({ you: 1, returning: true });
@@ -347,7 +370,7 @@ describe('dropping and returning', () => {
     ben.socket.terminate();
     await ana.next((message) => message.t === 'roster' && message.seats[1] === null, 2000);
     const late = await open(server);
-    late.send({ t: 'hello', v: 3, ...VERSIONS, resume: benWelcome.resume, room });
+    late.send({ t: 'hello', v: 4, ...VERSIONS, resume: benWelcome.resume, room });
 
     expect(await refusedAs(late)).toEqual({
       code: CLOSE_CODES.unauthorized,
@@ -496,7 +519,7 @@ describe('tickets', () => {
 
     expect(await client.next(isWelcome)).toMatchObject({
       you: 0,
-      seats: [{ name: null, connected: true }, null],
+      seats: [{ name: null, connected: true, loadout: LOADOUT }, null],
     });
   });
 
@@ -653,7 +676,7 @@ describe('what a client sends', () => {
     const health = await server.health();
 
     expect(from && to && Math.hypot(to.x - from.x, to.z - from.z)).toBeLessThanOrEqual(
-      SETUP.speed * seconds + 0.01,
+      SETUP.tuning.characters[LOADOUT.character].speed * seconds + 0.01,
     );
     // Two inputs a tick only to make up a tick she waited: on a starved CPU a burst can land late,
     // and she waits for it.

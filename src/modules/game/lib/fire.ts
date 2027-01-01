@@ -8,7 +8,7 @@ import type { Trigger } from '@/modules/game/lib/shooting';
  * hers, whatever it fires (`pullTrigger`): the step reads the trigger through the mode of the
  * weapon in her hand, once a step, and learns whether it asks for a shot now and what is kept for
  * later; whether the weapon may fire is its lifecycle's (`lib/weaponState.ts`), and what a shot
- * is, each kind's (`stepShooting`, `fireRocket`, `launchGrenade`, the laser's beam). After each
+ * is, each kind's (`fireShot`, `fireRocket`, `launchGrenade`, the laser's beam). After each
  * shot it waits the seconds its rate leaves between two (`intervalOf`).
  *
  * In an enemy's hands the mode means nothing (when it fires is its own: `EnemyTuning.fireInterval`,

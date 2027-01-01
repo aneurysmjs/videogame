@@ -1,21 +1,28 @@
+import { characterTuningOf } from '@/modules/game/lib/character';
 import { STEP } from '@/modules/game/lib/clock';
-import { applyControls } from '@/modules/game/lib/controls';
+import { applyControls, headingToward } from '@/modules/game/lib/controls';
 import type { Vec3 } from '@/modules/game/lib/level';
 import { INTERPOLATION } from '@/modules/game/lib/online/interpolation';
-import type { PlayerInput, SeatState } from '@/modules/game/lib/online/protocol';
-import { isSound, type RoomSetup } from '@/modules/game/lib/online/room';
-import { type SpawnLevel, spawnsOf } from '@/modules/game/lib/online/spawns';
+import { gameInputOf } from '@/modules/game/lib/online/playerInput';
+import type { PlayerInput, SentExplosion, SentSeat } from '@/modules/game/lib/online/protocol';
+import { isSound } from '@/modules/game/lib/online/soundness';
 import { createPlayerState, type PlayerState, stepPlayer } from '@/modules/game/lib/physics';
+import { type MatchSetup, seatSetupOf } from '@/modules/game/lib/step/matchSetup';
+import { crosshairPoint } from '@/modules/game/lib/step/readouts';
+import type { GameSetup } from '@/modules/game/lib/step/setup';
+import { isAlive } from '@/modules/game/lib/vitals';
 
 /**
  * Her own character in an online match, predicted: moved at once by each input the page sends,
  * with the very step the server will take, and set right by each state the server sends back. Pure,
  * and the site's alone (decision 24): the server never imports it, so no version covers it.
  *
- * - **Each input steps her at once** (`predictInput`), as `stepSeat` in `lib/online/room.ts`
- *   will step her when the input reaches the server: `applyControls`, then `stepPlayer` against
- *   the room's blocks at the shipped speed, then back to her spawn if a number broke. The input
- *   is the one the server reads, so both sides start from the same digits.
+ * - **Each input steps her at once** (`predictInput`), as the match's step will (`steer` and
+ *   `stepHer`, `lib/step/parts/her.ts`) when the input reaches the server: her heading, to what
+ *   the crosshair is on, then her move against the level's blocks, running or walking, then back
+ *   to her spawn if a number broke. The input is the one the server reads, so both sides start
+ *   from the same digits. Her weapon is not predicted, nor what it does to her: whether she is up,
+ *   and the circle of a salvo she turns to, are as the newest state has them (`Footing`).
  * - **Each state is the server's answer** (`takeState`). It used every input up to its `ack`:
  *   those are dropped, and the rest are stepped again on top of the state. What that moves her by
  *   is a correction.
@@ -24,7 +31,8 @@ import { createPlayerState, type PlayerState, stepPlayer } from '@/modules/game/
  *   a gap of its own that fades over 0.3 s, so a late input's step of 10 cm shows less; that gap
  *   holds `small` at most, and the rest goes into the first. Under `tolerance` it is the last
  *   digits, and taken silently; past `snapDistance` she is moved at once.
- * - **Two kinds are counted apart.** If `ack` went on exactly as the tick did, the server used
+ * - **Three kinds are counted apart.** What the match did to her and she does not predict (a blast
+ *   of her own threw her, she went down, she came back) is the match's. Of the rest, if `ack` went on exactly as the tick did, the server used
  *   each input once, in order, and a correction means the rules disagree: the client's step is
  *   not the server's, or its walls are not. Otherwise an input came late (the network held it, or
  *   the page's frame came late). The server waits for a late input, so her path stays the one
@@ -51,8 +59,11 @@ export const PREDICTION = {
   ahead: 60,
 } as const;
 
-/** Why a correction came: the rules disagreed, or an input was late, or dropped. */
-export type CorrectionKind = 'rules' | 'network';
+/**
+ * Why a correction came: the rules disagreed, or an input was late, or dropped, or the match did to
+ * her what her page does not predict.
+ */
+export type CorrectionKind = 'rules' | 'network' | 'match';
 
 /** The corrections of one kind: how many, and the largest, in metres. */
 export interface CorrectionCount {
@@ -63,6 +74,7 @@ export interface CorrectionCount {
 export interface Corrections {
   rules: CorrectionCount;
   network: CorrectionCount;
+  match: CorrectionCount;
 }
 
 /** One correction, as a state made it. */
@@ -85,7 +97,18 @@ interface Answer {
   ack: number | null;
 }
 
+/** What her step reads of the match, as the newest state has it: nothing here is predicted. */
+export interface Footing {
+  /** Whether she is up: down, she neither moves nor turns. */
+  alive: boolean;
+  /** The circle of a salvo she charges or sends, which she turns to; `null` for none. */
+  salvoAt: Vec3 | null;
+}
+
+const ON_HER_FEET: Footing = { alive: true, salvoAt: null };
+
 export interface Prediction {
+  footing: Footing;
   /** The newest state taken, or `null` before the first. */
   answer: Answer | null;
   /** Inputs sent that the newest state had not used yet, oldest first. */
@@ -106,13 +129,14 @@ const ZERO: Vec3 = { x: 0, y: 0, z: 0 };
 const NONE: CorrectionCount = { count: 0, largest: 0 };
 
 export const START_PREDICTION: Prediction = {
+  footing: ON_HER_FEET,
   answer: null,
   pending: [],
   player: null,
   before: null,
   gap: ZERO,
   smallGap: ZERO,
-  corrections: { rules: NONE, network: NONE },
+  corrections: { rules: NONE, network: NONE, match: NONE },
 };
 
 /**
@@ -123,56 +147,62 @@ export function restartPrediction(prediction: Prediction): Prediction {
   return { ...START_PREDICTION, corrections: prediction.corrections };
 }
 
-export interface PredictionSetupParams {
-  level: SpawnLevel;
-  /** How many seats the room has: its `welcome`'s list. */
-  seats: number;
-  /** How fast she runs: the first character's shipped tuning's (`defaultCharacter`). */
+/** What she is predicted on: the level, where she comes back, and how fast she runs and walks. */
+export interface PredictionSetup extends Pick<GameSetup, 'level'> {
+  spawn: Vec3;
   speed: number;
+  walkSpeed: number;
 }
 
-/** What the room is played on, worked out as the game server's `roomSetups` works it out. */
-export function predictionSetup({ level, seats, speed }: PredictionSetupParams): RoomSetup {
-  return { level, spawns: spawnsOf(level, seats), speed };
+/** What the player in `seat` of `match` is predicted on. */
+export function predictionSetupOf(match: MatchSetup, seat: number): PredictionSetup {
+  const { speed, walkSpeed } = characterTuningOf(seatSetupOf(match, seat));
+
+  return { level: match.shared.level, spawn: match.seats[seat].spawn, speed, walkSpeed };
 }
 
 export interface PredictStepParams {
   input: PlayerInput;
-  setup: RoomSetup;
-  /** Her seat: where she goes back to if a number breaks. */
-  seat: number;
+  setup: PredictionSetup;
+  footing?: Footing;
 }
 
+/** No one to aim at: online there are no enemies, and no player's shot meets another. */
+const NOBODY = { enemies: [] };
+
 /**
- * One step of her, as `stepSeat` in `lib/online/room.ts` takes it on the server, with the same
- * calls and the same arguments: a test holds the two to the same digits.
+ * One step of her, as the match's step moves her for the same input (`lib/step/parts/her.ts`), with
+ * the same calls and the same arguments: a test holds the two to the same digits.
  */
 export function predictStep(
   player: PlayerState,
-  { input, setup, seat }: PredictStepParams,
+  { input: sent, setup, footing: { alive, salvoAt } = ON_HER_FEET }: PredictStepParams,
 ): PlayerState {
-  const controlled = applyControls(input, {
-    aim: { cameraYaw: input.yaw, heading: player.facing },
-    pointing: input.pointing,
-    dt: STEP,
-  });
+  const { level } = setup;
+  const { intent, cameraYaw, aim, run } = gameInputOf(sent);
+  const pointedAt = alive ? (salvoAt ?? crosshairPoint({ level }, NOBODY, aim)) : null;
+  const controlled = applyControls(
+    alive ? intent : { forward: 0, strafe: 0, turn: intent.turn, jump: false },
+    {
+      aim: { cameraYaw, heading: player.facing },
+      pointing: pointedAt && headingToward(player.position, pointedAt),
+      dt: STEP,
+    },
+  );
   const next = stepPlayer(player, {
     input: controlled.move,
-    level: setup.level,
+    level,
     dt: STEP,
-    speed: setup.speed,
+    speed: run ? setup.speed : setup.walkSpeed,
   });
 
-  return isSound(next, setup.level)
-    ? next
-    : createPlayerState(setup.spawns[seat] ?? setup.spawns[0]);
+  return isSound(next, level) ? next : createPlayerState(setup.spawn);
 }
 
 export interface PredictInputParams {
   /** The input as sent: as the server reads it. */
   input: PlayerInput;
-  setup: RoomSetup;
-  seat: number;
+  setup: PredictionSetup;
 }
 
 /**
@@ -182,7 +212,7 @@ export interface PredictInputParams {
  */
 export function predictInput(
   prediction: Prediction,
-  { input, setup, seat }: PredictInputParams,
+  { input, setup }: PredictInputParams,
 ): Prediction {
   const pending = [...prediction.pending, input];
   const { player } = prediction;
@@ -194,7 +224,7 @@ export function predictInput(
     ...prediction,
     pending,
     before: player,
-    player: predictStep(player, { input, setup, seat }),
+    player: predictStep(player, { input, setup, footing: prediction.footing }),
   };
 }
 
@@ -205,17 +235,17 @@ interface Replayed {
 
 interface ReplayParams {
   inputs: readonly PlayerInput[];
-  setup: RoomSetup;
-  seat: number;
+  setup: PredictionSetup;
+  footing: Footing;
 }
 
 /** `player` stepped by each of `inputs` in turn, and her state a step before the end. */
-function replay(player: PlayerState, { inputs, setup, seat }: ReplayParams): Replayed {
+function replay(player: PlayerState, { inputs, setup, footing }: ReplayParams): Replayed {
   let before = player;
   let now = player;
   for (const input of inputs) {
     before = now;
-    now = predictStep(now, { input, setup, seat });
+    now = predictStep(now, { input, setup, footing });
   }
 
   return { player: now, before };
@@ -223,6 +253,26 @@ function replay(player: PlayerState, { inputs, setup, seat }: ReplayParams): Rep
 
 function length(v: Vec3): number {
   return Math.hypot(v.x, v.y, v.z);
+}
+
+/** Metres past a blast's edge that still count as in it: her body, and the step she moved in it. */
+const BLAST_MARGIN = 2;
+
+interface ThrownParams {
+  blasts: readonly Pick<SentExplosion, 'at' | 'radius' | 'age'>[];
+  /** Where the state has her. */
+  position: Vec3;
+  /** Ticks since the state before it that was taken. */
+  ticks: number;
+}
+
+/** Whether a blast that went off in the last `ticks` may have thrown her. */
+function wasThrown({ blasts, position, ticks }: ThrownParams): boolean {
+  return blasts.some(
+    ({ at, radius, age }) =>
+      age < (ticks - 0.5) * STEP &&
+      Math.hypot(at.x - position.x, at.y - position.y, at.z - position.z) <= radius + BLAST_MARGIN,
+  );
 }
 
 /** Why the server's answer moved on from `from` to `to`: the kind of any correction it makes. */
@@ -275,12 +325,12 @@ function counted(corrections: Corrections, { kind, size }: Correction): Correcti
 
 export interface TakeStateParams {
   /** Her seat as the state carries it. */
-  seat: SeatState;
+  seat: Pick<SentSeat, 'ack' | 'player' | 'vitals' | 'salvo'>;
   /** The state's tick. */
   tick: number;
-  setup: RoomSetup;
-  /** Her seat's index. */
-  index: number;
+  /** The blasts going off in the state, everyone's. */
+  blasts?: ThrownParams['blasts'];
+  setup: PredictionSetup;
 }
 
 export interface StateTaken {
@@ -297,7 +347,7 @@ export interface StateTaken {
  */
 export function takeState(
   prediction: Prediction,
-  { seat, tick, setup, index }: TakeStateParams,
+  { seat, tick, blasts = [], setup }: TakeStateParams,
 ): StateTaken {
   const { answer } = prediction;
   if (answer !== null && tick <= answer.tick) {
@@ -306,13 +356,18 @@ export function takeState(
   const { ack } = seat;
   const pending =
     ack === null ? prediction.pending : prediction.pending.filter((input) => input.seq > ack);
+  const footing: Footing = {
+    alive: isAlive(seat.vitals),
+    salvoAt: seat.salvo.phase === 'idle' ? null : seat.salvo.center,
+  };
   const replayed = replay(seat.player, {
     inputs: pending.slice(0, PREDICTION.ahead),
     setup,
-    seat: index,
+    footing,
   });
   const next: Prediction = {
     ...prediction,
+    footing,
     answer: { tick, ack },
     pending,
     player: replayed.player,
@@ -335,8 +390,11 @@ export function takeState(
   // Past `PREDICTION.ahead`, the inputs she was predicted by stopped short of the newest: the
   // step this state lets in is one the answer came too late for, not one the rules disagree on.
   const late = prediction.pending.length > PREDICTION.ahead;
+  const byMatch =
+    footing.alive !== prediction.footing.alive ||
+    wasThrown({ blasts, position: seat.player.position, ticks: tick - (answer?.tick ?? tick) });
   const correction: Correction = {
-    kind: late ? 'network' : kindOf(answer, { tick, ack }),
+    kind: byMatch ? 'match' : late ? 'network' : kindOf(answer, { tick, ack }),
     size,
     snapped,
     position: was.position,

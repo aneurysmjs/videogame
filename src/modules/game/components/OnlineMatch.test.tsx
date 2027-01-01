@@ -1,5 +1,6 @@
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { toast } from 'sonner';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { OnlineMatch } from '@/modules/game/components/OnlineMatch';
 import type { CreateOnlineGameParams } from '@/modules/game/engine/createOnlineGame';
@@ -10,8 +11,15 @@ import type {
 } from '@/modules/game/infra/playConnection';
 import type { PlayDestination } from '@/modules/game/infra/playTickets';
 import { QUALITY_STORAGE_KEY, saveQualityTier } from '@/modules/game/infra/quality.storage';
-import type { RosterSeat, StateMessage, WelcomeMessage } from '@/modules/game/lib/online/protocol';
-import type { StepControls } from '@/modules/game/lib/onlineClient/inputs';
+import type { Loadout } from '@/modules/game/lib/content';
+import {
+  PROTOCOL_VERSION,
+  type RosterSeat,
+  type StateMessage,
+  type WelcomeMessage,
+} from '@/modules/game/lib/online/protocol';
+import { NOTHING_PRESSED, type StepControls } from '@/modules/game/lib/onlineClient/inputs';
+import { testState } from '@/modules/game/lib/onlineClient/testStates';
 import { QUALITIES } from '@/modules/game/lib/quality';
 
 const NO_STATS: NetStats = {
@@ -49,6 +57,7 @@ const game = vi.hoisted(() => ({
   params: null as CreateOnlineGameParams | null,
   welcome: vi.fn<(message: WelcomeMessage) => void>(),
   state: vi.fn<(message: StateMessage) => void>(),
+  roster: vi.fn<(seats: readonly (RosterSeat | null)[]) => void>(),
   setLabels: vi.fn<(labels: readonly (string | null)[]) => void>(),
   setActive: vi.fn<(active: boolean) => void>(),
   play: vi.fn<() => void>(),
@@ -60,6 +69,7 @@ vi.mock('@/modules/game/engine/createOnlineGame', () => ({
     return {
       welcome: game.welcome,
       state: game.state,
+      roster: game.roster,
       setLabels: game.setLabels,
       setActive: game.setActive,
       play: game.play,
@@ -69,6 +79,7 @@ vi.mock('@/modules/game/engine/createOnlineGame', () => ({
         corrections: {
           rules: { count: 1, largest: 0.0003 },
           network: { count: 3, largest: 0.1012 },
+          match: { count: 2, largest: 1.5 },
         },
       }),
       dispose: game.dispose,
@@ -79,12 +90,13 @@ vi.mock('@/modules/game/engine/createOnlineGame', () => ({
 /** What the page says when a match cannot be drawn. */
 const CANNOT_START = 'The game couldn’t start. Your browser may not support WebGL.';
 
-const ANA: RosterSeat = { name: 'ana', connected: true };
-const BEN: RosterSeat = { name: 'ben', connected: true };
+const PICK: Loadout = { character: 'player', weapons: ['laser', 'compact-gun'], drones: [] };
+const ANA: RosterSeat = { name: 'ana', connected: true, loadout: PICK };
+const BEN: RosterSeat = { name: 'ben', connected: true, loadout: PICK };
 
 const WELCOME: WelcomeMessage = {
   t: 'welcome',
-  v: 3,
+  v: PROTOCOL_VERSION,
   room: 'L2345A',
   level: 'yard',
   seats: [ANA, null],
@@ -93,6 +105,7 @@ const WELCOME: WelcomeMessage = {
   tickRate: 60,
   sendRate: 60,
   returning: false,
+  loadoutRefused: false,
   resume: 'token',
 };
 
@@ -126,7 +139,13 @@ function match({
     onLobby: vi.fn<() => void>(),
   };
   const view = render(
-    <OnlineMatch uid="u1" destination={destination} detailed={detailed} {...props} />,
+    <OnlineMatch
+      uid="u1"
+      loadout={PICK}
+      destination={destination}
+      detailed={detailed}
+      {...props}
+    />,
   );
   return { ...props, view };
 }
@@ -137,13 +156,17 @@ async function seat(welcome: WelcomeMessage = WELCOME) {
     events().onStatus?.({ kind: 'playing' });
     events().onWelcome?.(welcome);
   });
-  await screen.findByText('Click to look around');
+  await screen.findByText('Click to play');
 }
 
 describe('OnlineMatch', () => {
   it('connects for the player, to the room asked for', () => {
     match({ destination: { room: 'L2345A' } });
-    expect(net.params).toMatchObject({ uid: 'u1', destination: { room: 'L2345A' } });
+    expect(net.params).toMatchObject({
+      uid: 'u1',
+      destination: { room: 'L2345A' },
+      loadout: PICK,
+    });
     expect(screen.getByText('Connecting…')).toBeInTheDocument();
   });
 
@@ -166,12 +189,12 @@ describe('OnlineMatch', () => {
   it('hands the states to the game, and the game’s inputs to the connection', async () => {
     match();
     await seat();
-    const state: StateMessage = { t: 'state', tick: 101, seats: [null, null] };
+    const state: StateMessage = testState(101, [null, null]);
     events().onState?.(state);
     const controls: StepControls = {
-      intent: { forward: 1, strafe: 0, turn: 0, jump: false },
+      ...NOTHING_PRESSED,
       yaw: 0,
-      pointing: null,
+      aim: { origin: { x: 0, y: 2, z: 0 }, direction: { x: 0, y: 0, z: -1 }, near: 1 },
     };
     game.params?.events?.onInput?.(controls);
 
@@ -204,10 +227,52 @@ describe('OnlineMatch', () => {
     expect(screen.getByText('ben left')).toBeInTheDocument();
   });
 
+  it('tells the game who sits where as it changes, before it tags them', async () => {
+    match();
+    await seat();
+    act(() => events().onRoster?.([ANA, BEN]));
+
+    expect(game.roster).toHaveBeenCalledExactlyOnceWith([ANA, BEN]);
+    expect(game.roster.mock.invocationCallOrder[0]).toBeLessThan(
+      game.setLabels.mock.invocationCallOrder.at(-1) ?? 0,
+    );
+  });
+
+  it('shows her health and the weapons the server has her play, as the game reports them', async () => {
+    match();
+    await seat({
+      ...WELCOME,
+      seats: [{ ...ANA, loadout: { ...PICK, weapons: ['compact-gun', 'c4'] } }, null],
+    });
+
+    const weapons = within(screen.getByRole('list', { name: 'Weapons' }));
+    expect(weapons.getAllByRole('listitem')).toHaveLength(2);
+    expect(weapons.queryByText(/laser/i)).not.toBeInTheDocument();
+    act(() => game.params?.events?.onHealthRetuned?.(61));
+    expect(screen.getByText('61')).toBeInTheDocument();
+    act(() => game.params?.events?.onPlayerHealth?.(0));
+    expect(screen.getByText(/You’re down/)).toBeInTheDocument();
+    // No enemies online: no score.
+    expect(screen.queryByText(/Enemies/)).not.toBeInTheDocument();
+  });
+
+  it('says so when the server did not allow her loadout, and not otherwise', async () => {
+    const warning = vi.spyOn(toast, 'warning');
+    match();
+    await seat();
+    expect(warning).not.toHaveBeenCalled();
+
+    act(() => events().onWelcome?.({ ...WELCOME, loadoutRefused: true }));
+    expect(warning).toHaveBeenCalledExactlyOnceWith(
+      'The server didn’t allow your loadout, so you play this character’s own.',
+    );
+    warning.mockRestore();
+  });
+
   it('calls a player without a handle by their seat', async () => {
     match();
     await seat();
-    act(() => events().onRoster?.([ANA, { name: null, connected: true }]));
+    act(() => events().onRoster?.([ANA, { ...BEN, name: null }]));
     expect(game.setLabels).toHaveBeenLastCalledWith([null, 'Player 2']);
   });
 
@@ -285,6 +350,7 @@ describe('OnlineMatch', () => {
     expect(readout.getByText('175 ms')).toBeInTheDocument();
     expect(readout.getByText('1, largest 0.03 cm')).toBeInTheDocument();
     expect(readout.getByText('3, largest 10.12 cm')).toBeInTheDocument();
+    expect(readout.getByText('2, largest 150.00 cm')).toBeInTheDocument();
   });
 
   it('shows a player only the round trip', async () => {

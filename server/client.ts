@@ -1,22 +1,24 @@
 import WebSocket from 'ws';
+import { CONTENT } from '@/modules/game/infra/content';
+import type { Loadout } from '@/modules/game/lib/content';
 import {
   type ClientMessage,
   encodeMessage,
   type InputMessage,
-  type PlayerInput,
   PROTOCOL_VERSION,
   readServerMessage,
   type ReportMessage,
   type ServerMessage,
   type Versions,
 } from '@/modules/game/lib/online/protocol';
+import { botLoadouts, type Walk } from './bots';
 import { signTicket, type TicketClaims } from './tickets';
 
 /**
  * A scripted client of the game server: a socket that speaks the protocol, for the tests with real
  * sockets, for trying the server alone (`pnpm server:client`), and for the load test. It reads the
  * server's messages with the site's own reader (`readServerMessage`), and walks a player about at
- * random, 60 inputs a second, as a page would send them.
+ * random, firing what she carries, 60 inputs a second, as a page would send them (`bots.ts`).
  */
 
 export interface ScriptedClientParams {
@@ -237,13 +239,23 @@ export interface HelloParams {
   /** The room to join, or `null` to make one on `level`. */
   room: string | null;
   level?: string;
+  /** What she asks to play with: the first bot's unless given. */
+  loadout?: Loadout;
 }
 
+const [FIRST_LOADOUT] = botLoadouts(CONTENT);
+
 /** The `hello` that makes a room (with `room: null`) or joins one. */
-export function helloWith({ versions, ticket, room, level = 'yard' }: HelloParams): ClientMessage {
+export function helloWith({
+  versions,
+  ticket,
+  room,
+  level = 'yard',
+  loadout = FIRST_LOADOUT,
+}: HelloParams): ClientMessage {
   return room === null
-    ? { t: 'hello', v: PROTOCOL_VERSION, ...versions, ticket, room: null, level }
-    : { t: 'hello', v: PROTOCOL_VERSION, ...versions, ticket, room };
+    ? { t: 'hello', v: PROTOCOL_VERSION, ...versions, ticket, room: null, level, loadout }
+    : { t: 'hello', v: PROTOCOL_VERSION, ...versions, ticket, room, loadout };
 }
 
 /**
@@ -262,7 +274,13 @@ export function inputAt(
     turn: 0,
     jump: false,
     yaw: 0,
-    pointing: null,
+    run: true,
+    trigger: { held: false, pressed: false, released: false },
+    aim: { origin: { x: 0, y: 2, z: 3 }, direction: { x: 0, y: 0, z: -1 }, near: 3 },
+    pick: null,
+    swap: false,
+    reload: false,
+    detonate: false,
     at: Math.round(performance.now()),
     ...change,
   };
@@ -290,6 +308,7 @@ export function reportAt(
     menu: 0,
     rules: [0, 0],
     network: [0, 0],
+    match: [0, 0],
     networkAt: null,
     snaps: 0,
     aheadMs: null,
@@ -300,60 +319,6 @@ export function reportAt(
     marks: 0,
     markMs: null,
     ...change,
-  };
-}
-
-/** A small seeded random source (mulberry32): the same walk for the same seed. */
-export function seededRandom(seed: number): () => number {
-  let state = seed >>> 0;
-
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
-    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
-    return ((mixed ^ (mixed >>> 14)) >>> 0) / 2 ** 32;
-  };
-}
-
-/** A walk at random: each call is the next step's input. */
-export type Walk = () => PlayerInput;
-
-/**
- * A player walking about at random: she keeps a direction for half a second to two seconds, then
- * picks another, turns now and then, and jumps about every two seconds. Angles are sent wrapped to
- * within a turn, as the site sends them.
- */
-export function randomWalk(seed: number): Walk {
-  const random = seededRandom(seed);
-  const pick = (): -1 | 0 | 1 => (Math.floor(random() * 3) - 1) as -1 | 0 | 1;
-  let seq = 0;
-  let yaw = random() * 2 * Math.PI - Math.PI;
-  let forward = pick();
-  let strafe = pick();
-  let turn: -1 | 0 | 1 = 0;
-  let keep = 0;
-
-  return () => {
-    if (keep <= 0) {
-      forward = pick();
-      strafe = pick();
-      turn = random() < 0.3 ? pick() : 0;
-      keep = 30 + Math.floor(random() * 90);
-    }
-    keep -= 1;
-    yaw += (random() - 0.5) * 0.05;
-    yaw = yaw > Math.PI ? yaw - 2 * Math.PI : yaw <= -Math.PI ? yaw + 2 * Math.PI : yaw;
-    seq += 1;
-
-    return {
-      seq,
-      forward,
-      strafe,
-      turn,
-      jump: random() < 1 / 120,
-      yaw,
-      pointing: random() < 0.5 ? null : yaw,
-    };
   };
 }
 

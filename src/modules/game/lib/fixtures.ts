@@ -21,6 +21,7 @@ import type { HitscanTuning } from '@/modules/game/lib/hitscan';
 import type { SwitchTuning } from '@/modules/game/lib/inventory';
 import { at, block, cover, type Level, pillar } from '@/modules/game/lib/level';
 import type { MagazineTuning } from '@/modules/game/lib/magazine';
+import type { PlayerInput } from '@/modules/game/lib/online/protocol';
 import type { PlantTuning } from '@/modules/game/lib/planted';
 import type { RecoilTuning } from '@/modules/game/lib/recoil';
 import { type LauncherTuning, launcherSettingsOf } from '@/modules/game/lib/rockets';
@@ -1223,3 +1224,22 @@ export const TEST_WIELDERS: Record<string, CarriedWeapon> = {
     ]),
   ),
 };
+
+/**
+ * An online input but for its place in the sequence: no key pressed, the camera's yaw 0, and the
+ * aim straight down at the level's middle, from above it.
+ */
+export const TEST_INPUT: Omit<PlayerInput, 'seq'> = Object.freeze({
+  forward: 0,
+  strafe: 0,
+  turn: 0,
+  jump: false,
+  yaw: 0,
+  run: true,
+  trigger: { held: false, pressed: false, released: false },
+  aim: { origin: { x: 0, y: 20, z: 0 }, direction: { x: 0, y: -1, z: 0 }, near: 0 },
+  pick: null,
+  swap: false,
+  reload: false,
+  detonate: false,
+});

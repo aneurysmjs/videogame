@@ -1,9 +1,16 @@
 import { z } from 'zod';
+import type { Backblasts } from '@/modules/game/lib/backblast';
+import type { Loadout } from '@/modules/game/lib/content';
+import type { Explosion, Explosions } from '@/modules/game/lib/explosions';
+import type { WeaponKey } from '@/modules/game/lib/inventory';
 import { ROOM_CODE_SHAPE } from '@/modules/game/lib/online/roomCodes';
-import type { PlayerState } from '@/modules/game/lib/physics';
+import type { Trigger } from '@/modules/game/lib/shooting';
+import type { AimRay } from '@/modules/game/lib/step/input';
+import type { MatchEvent } from '@/modules/game/lib/step/matchEvents';
+import type { FiredBySeat, SeatState } from '@/modules/game/lib/step/matchState';
 
 /**
- * The online game's protocol, version 3: JSON text frames over one WebSocket, with full names.
+ * The online game's protocol, version 4: JSON text frames over one WebSocket, with full names.
  * What each side sends, and the readers that check every message that arrives. The server
  * (Phase 3) reads what clients send with `readClientMessage`; the site (Phase 4) reads what the
  * server sends with `readServerMessage`. The plan is `docs/engineering/two-player-online-
@@ -17,10 +24,16 @@ import type { PlayerState } from '@/modules/game/lib/physics';
  *
  * Version 3 (the plan's Phase 9) adds to each `report` where and when its largest network
  * correction came, and how many times the player marked a glitch (key G), from when.
+ *
+ * Version 4 (Phase 4 of the several players plan, `docs/engineering/several-players-in-the-rules.md`
+ * there) is the whole match, which the server now steps: an `input` carries the trigger, the aim and
+ * the weapon keys; a `hello` carries the loadout she picked, and the `welcome` and the roster what
+ * each seat plays; a `state` carries each seat's whole part of the match, what everyone has fired,
+ * the blasts going off, and what the tick caused (its events).
  */
 
 /** The protocol's version: `hello`'s and `welcome`'s `v`. */
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 
 /**
  * The most a client's frame may hold, in bytes. The server closes a socket that sends a longer
@@ -29,11 +42,27 @@ export const PROTOCOL_VERSION = 3;
 export const MAX_CLIENT_FRAME = 2048;
 
 /**
- * The most an angle (`yaw`, `pointing`) may be, either way: a full turn. The client sends angles
- * in (-π, π] (`wrapAngle`, `headingToward`); the margin keeps a client that does not wrap one
+ * The most an angle (`yaw`) may be, either way: a full turn. The client sends angles
+ * in (-π, π] (`wrapAngle`); the margin keeps a client that does not wrap one
  * from being taken for a broken one, and anything past it is nonsense.
  */
 export const ANGLE_LIMIT = 2 * Math.PI;
+
+/** What an input's aim may be, and how much a loadout may name: past it, a broken client. */
+export const INPUT_BOUNDS = {
+  /** Where the camera is, in metres either way: a level is some tens of metres across. */
+  origin: 1_000,
+  /** How far past the camera the aim starts, in metres. */
+  near: 100,
+  /**
+   * The least and the most the aim's direction may measure. The page sends a unit vector, and the
+   * server makes it one again (`gameInputOf`): this only refuses one that points nowhere.
+   */
+  direction: { least: 0.1, most: 10 },
+  /** The ids a loadout's list may hold, and the letters of each. Her rules allow far fewer. */
+  slots: 16,
+  id: 64,
+} as const;
 
 /** The most a ping's `at` may be: milliseconds since the page opened, for 30 years. */
 export const MAX_PING_AT = 1e12;
@@ -67,8 +96,8 @@ export const LEVEL_SHAPE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 export type Axis = -1 | 0 | 1;
 
 /**
- * What a player asks of one step: everything `applyControls` reads, and its place in the
- * player's sequence. Never where she is.
+ * What a player asks of one step: what the step reads of her (`GameInput`, which `gameInputOf`
+ * makes of it), and its place in her sequence. Never where she is, nor what she hits.
  */
 export interface PlayerInput {
   /** One more than the last input's. The server ignores one that goes backwards. */
@@ -80,8 +109,18 @@ export interface PlayerInput {
   jump: boolean;
   /** The camera's yaw as the step began, before its `turn`: the server applies the turn. */
   yaw: number;
-  /** The heading toward what the crosshair is on (`headingToward`), or `null` for none. */
-  pointing: number | null;
+  /** The run key is held. */
+  run: boolean;
+  /** The left button, as the page's step read it. */
+  trigger: Required<Trigger>;
+  /** The line from her camera through the crosshair. */
+  aim: AimRay;
+  /** The weapon key pressed since the last step, or `null`. */
+  pick: WeaponKey | null;
+  /** Q, R and F, each pressed since the last step. */
+  swap: boolean;
+  reload: boolean;
+  detonate: boolean;
 }
 
 /** The versions a client and a server must share, or the server closes with `version_mismatch`. */
@@ -102,12 +141,16 @@ export interface MakeRoomHello extends HelloBase {
   ticket: string;
   room: null;
   level: string;
+  /** What she would play with: the server checks it (`playedLoadout`). */
+  loadout: Loadout;
 }
 
 /** Join the room `room`, with a ticket for it. */
 export interface JoinRoomHello extends HelloBase {
   ticket: string;
   room: string;
+  /** What she would play with. A seat she holds already keeps the one she has. */
+  loadout: Loadout;
 }
 
 /** Return to a seat held in `room`, with the `resume` token its `welcome` gave. */
@@ -182,6 +225,8 @@ export interface ReportMessage {
   /** What the server's states set right of her, by why (`lib/onlineClient/prediction.ts`). */
   rules: CorrectionTally;
   network: CorrectionTally;
+  /** …and what the match did to her that she does not predict: a blast's throw, going down. */
+  match: CorrectionTally;
   /** Where and when the largest of the network's corrections came, or `null` for none. */
   networkAt: CorrectionMoment | null;
   /** Corrections too far to draw away: she was moved at once. */
@@ -211,6 +256,8 @@ export interface RosterSeat {
   /** The player's handle, or `null` for none ("Player 2"). */
   name: string | null;
   connected: boolean;
+  /** What its player plays with: who she is, her weapons and her drones. */
+  loadout: Loadout;
 }
 
 /** After a good `hello`. */
@@ -233,24 +280,48 @@ export interface WelcomeMessage {
   sendRate: number;
   /** Whether this is a return to a seat you held. */
   returning: boolean;
+  /**
+   * Whether the loadout you asked for is not one you may play: you play your seat's in `seats`,
+   * the character's own, instead.
+   */
+  loadoutRefused: boolean;
   /** The token that returns you to this seat, within 30 s of a drop. */
   resume: string;
 }
 
+/**
+ * A seat's part of the match as a `state` carries it: all of it but where its last step began,
+ * which is the state before, and what its drones stopped of the enemies' fire: there are none.
+ */
+export type SentPlayer = Omit<SeatState, 'before' | 'interceptions'>;
+
 /** A seat as a `state` carries it. */
-export interface SeatState {
+export interface SentSeat extends SentPlayer {
   connected: boolean;
   /** The `seq` of the input the last step used, or `null` before the first. */
   ack: number | null;
-  player: PlayerState;
 }
 
-/** Every tick: the whole room, so any state can be skipped or lost without harm. */
-export interface StateMessage {
+/** An explosion without whom it could reach: that is for a debug view no page online has. */
+export type SentExplosion = Omit<Explosion, 'among'>;
+
+/** What everyone has in the world, by seat, and the blasts still drawn. */
+export interface SentWorld extends FiredBySeat {
+  explosions: Omit<Explosions, 'going'> & { going: readonly SentExplosion[] };
+  backblasts: Backblasts;
+}
+
+/**
+ * Every tick: the whole room, so any state can be skipped or lost without harm but for its events
+ * (a sound, a flash): what matters of them is in the state too.
+ */
+export interface StateMessage extends SentWorld {
   t: 'state';
   tick: number;
   /** Every seat, `null` where it is free. */
-  seats: (SeatState | null)[];
+  seats: (SentSeat | null)[];
+  /** What this tick caused, in the order it happened, everyone's: each page hears them itself. */
+  events: readonly MatchEvent[];
 }
 
 /** Whenever someone joins, leaves, drops or returns: every seat, the whole list each time. */
@@ -319,6 +390,26 @@ export const REPORT_BOUNDS = {
 
 const axis = z.union([z.literal(-1), z.literal(0), z.literal(1)]);
 const angle = z.number().min(-ANGLE_LIMIT).max(ANGLE_LIMIT);
+const { origin: farthest, near: nearest, direction: pointed, slots, id: letters } = INPUT_BOUNDS;
+const place = z.number().min(-farthest).max(farthest);
+const part = z.number().min(-pointed.most).max(pointed.most);
+const aimRay = z.strictObject({
+  origin: z.strictObject({ x: place, y: place, z: place }),
+  direction: z.strictObject({ x: part, y: part, z: part }).refine(({ x, y, z: along }) => {
+    const size = Math.hypot(x, y, along);
+
+    return size >= pointed.least && size <= pointed.most;
+  }),
+  near: z.number().min(0).max(nearest),
+});
+const weaponKey = z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]);
+const ids = z.array(z.string().max(letters)).max(slots);
+/** A loadout by its shape alone: whether she may play it is the room's to say (`takeSeat`). */
+const loadout: z.ZodType<Loadout> = z.strictObject({
+  character: z.string().max(letters),
+  weapons: ids,
+  drones: ids,
+});
 /** A hash as a build makes it: compared, not parsed, so another length is a mismatch, not a bug. */
 const version = z.string().regex(/^[0-9a-z]{1,64}$/);
 const roomCode = z.string().regex(ROOM_CODE_SHAPE);
@@ -332,8 +423,14 @@ const helloBase = {
 };
 
 const clientMessage: z.ZodType<ClientMessage> = z.union([
-  z.strictObject({ ...helloBase, ticket, room: z.null(), level: z.string().regex(LEVEL_SHAPE) }),
-  z.strictObject({ ...helloBase, ticket, room: roomCode }),
+  z.strictObject({
+    ...helloBase,
+    ticket,
+    room: z.null(),
+    level: z.string().regex(LEVEL_SHAPE),
+    loadout,
+  }),
+  z.strictObject({ ...helloBase, ticket, room: roomCode, loadout }),
   z.strictObject({ ...helloBase, resume, room: roomCode }),
   z.strictObject({
     t: z.literal('input'),
@@ -343,7 +440,13 @@ const clientMessage: z.ZodType<ClientMessage> = z.union([
     turn: axis,
     jump: z.boolean(),
     yaw: angle,
-    pointing: angle.nullable(),
+    run: z.boolean(),
+    trigger: z.strictObject({ held: z.boolean(), pressed: z.boolean(), released: z.boolean() }),
+    aim: aimRay,
+    pick: weaponKey.nullable(),
+    swap: z.boolean(),
+    reload: z.boolean(),
+    detonate: z.boolean(),
     at: z.number().min(0).max(MAX_PING_AT),
   }),
   z.strictObject({ t: z.literal('ping'), at: z.number().min(0).max(MAX_PING_AT) }),
@@ -370,6 +473,7 @@ const reportMessage: z.ZodType<ReportMessage> = z.strictObject({
   menu: count,
   rules: tally,
   network: tally,
+  match: tally,
   networkAt: moment.nullable(),
   snaps: count,
   aheadMs: ms.nullable(),
@@ -391,13 +495,39 @@ const playerState = z.object({
   airTime: z.number(),
   airJumps: z.int().min(0),
 });
-const rosterSeat = z.object({ name: z.string().nullable(), connected: z.boolean() }).nullable();
+const rosterSeat = z
+  .object({
+    name: z.string().nullable(),
+    connected: z.boolean(),
+    loadout: z.object({
+      character: z.string(),
+      weapons: z.array(z.string()),
+      drones: z.array(z.string()),
+    }),
+  })
+  .nullable();
+/**
+ * A seat of a state. Her movement is read whole, since her page steps on from it; of the rest only
+ * that it is there: sixty times a second, and the two sides run the same rules (`sameVersions`).
+ */
+const sentSeat = z.looseObject({
+  connected: z.boolean(),
+  ack: z.int().min(0).nullable(),
+  player: playerState,
+  heading: z.number(),
+  vitals: z.looseObject({ health: z.number() }),
+  armed: weaponKey,
+  weapons: z.looseObject({}),
+  drones: z.array(z.looseObject({})),
+});
+const inFlight = z.looseObject({});
+const going = z.looseObject({ going: z.array(z.looseObject({})) });
 const tick = z.int().min(0);
 const rate = z.number().positive().max(1000);
 
 // The server's messages are read as objects, not strict ones: a later server may add to them
 // (a team for each seat, scores, the flags) without changing what is there.
-const serverMessage: z.ZodType<ServerMessage> = z.discriminatedUnion('t', [
+const serverMessage = z.discriminatedUnion('t', [
   z.object({
     t: z.literal('welcome'),
     v: z.literal(PROTOCOL_VERSION),
@@ -409,16 +539,19 @@ const serverMessage: z.ZodType<ServerMessage> = z.discriminatedUnion('t', [
     tickRate: rate,
     sendRate: rate,
     returning: z.boolean(),
+    loadoutRefused: z.boolean(),
     resume,
   }),
   z.object({
     t: z.literal('state'),
     tick,
-    seats: z.array(
-      z
-        .object({ connected: z.boolean(), ack: z.int().min(0).nullable(), player: playerState })
-        .nullable(),
-    ),
+    seats: z.array(sentSeat.nullable()),
+    rockets: z.array(inFlight),
+    grenades: z.array(inFlight),
+    planted: z.array(inFlight),
+    explosions: going,
+    backblasts: going,
+    events: z.array(z.looseObject({ kind: z.string() })),
   }),
   z.object({ t: z.literal('roster'), seats: z.array(rosterSeat).min(1) }),
   z.object({ t: z.literal('pong'), at: z.number() }),
@@ -426,7 +559,8 @@ const serverMessage: z.ZodType<ServerMessage> = z.discriminatedUnion('t', [
     t: z.literal('error'),
     code: z.enum(Object.keys(CLOSE_CODES) as [CloseReason, ...CloseReason[]]),
   }),
-]);
+  // What a state's loose objects hold is the server's own `MatchState`, whose types say it.
+]) as unknown as z.ZodType<ServerMessage>;
 
 const BAD_MESSAGE: ReadRefusal = { ok: false, reason: 'bad_message' };
 const VERSION_MISMATCH: ReadRefusal = { ok: false, reason: 'version_mismatch' };

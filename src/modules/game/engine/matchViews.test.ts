@@ -15,11 +15,13 @@ import { levelOf } from '@/modules/game/lib/content';
 import { TEST_CONTENT, TEST_HER_FOUR, TEST_TUNING } from '@/modules/game/lib/fixtures';
 import { stepMatch } from '@/modules/game/lib/match';
 import { type FrameTimes, matchFrameOf } from '@/modules/game/lib/matchFrame';
+import { momentAt } from '@/modules/game/lib/online/interpolation';
 import {
   type RemotePlayer,
   remoteFrameOf,
   startRemoteMatch,
 } from '@/modules/game/lib/onlineClient/remoteFrame';
+import { TEST_LOADOUT, testSeat, testState } from '@/modules/game/lib/onlineClient/testStates';
 import { createPlayerState } from '@/modules/game/lib/physics';
 import type { GameInput } from '@/modules/game/lib/step/input';
 import { createMatchSetup } from '@/modules/game/lib/step/matchSetup';
@@ -201,11 +203,32 @@ describe('createMatchViews', () => {
 
   it('makes a player’s views as she comes in, hides her as she leaves, and never makes them twice', () => {
     const { scene, follow, crowd } = playing(0);
-    const match = startRemoteMatch({ content: TEST_CONTENT, level: 'test-level', seats: 2 });
+    const match = startRemoteMatch({
+      content: TEST_CONTENT,
+      level: 'test-level',
+      loadouts: [TEST_LOADOUT, TEST_LOADOUT],
+    });
     const frameOf = (players: readonly (RemotePlayer | null)[]) =>
-      remoteFrameOf(match, { ...TIMES, players, you: 0, cut: false });
+      remoteFrameOf(match, {
+        ...TIMES,
+        moment: momentAt(
+          {
+            states: [
+              testState(
+                1,
+                [0, 1].map((seat) => players[seat] && testSeat(players[seat].player)),
+              ),
+            ],
+          },
+          1,
+        ),
+        players,
+        you: 0,
+        cut: false,
+      });
     const at = (x: number, facing = 0): RemotePlayer => ({
       player: { ...createPlayerState({ x, y: 0, z: 0 }), facing },
+      jumped: false,
       arrived: true,
     });
     const views = createMatchViews(scene, {

@@ -12,8 +12,10 @@ interface PlayerHudProps {
   hud: Latest<HudState>;
   /** All of her health: her character's, as tuned now. */
   maxHealth: number;
-  /** How many enemies have gone down. */
-  enemiesDown: Latest<number>;
+  /** How many enemies have gone down; without it, in a match with none, no score is shown. */
+  enemiesDown?: Latest<number>;
+  /** What the page shows over her health, in the same corner (an online match's room). */
+  above?: ReactNode;
   /** What else the game shows under her health and the score (her interceptors' ammo). */
   children?: ReactNode;
 }
@@ -24,7 +26,7 @@ interface PlayerHudProps {
  * back or a robot going down draws this again and nothing else: not the game view, not the
  * editor beside it.
  */
-export const PlayerHud: FC<PlayerHudProps> = ({ hud, maxHealth, enemiesDown, children }) => {
+export const PlayerHud: FC<PlayerHudProps> = ({ hud, maxHealth, enemiesDown, above, children }) => {
   const { t } = useTranslation();
   const { health, hits } = useLatest(hud);
 
@@ -32,8 +34,9 @@ export const PlayerHud: FC<PlayerHudProps> = ({ hud, maxHealth, enemiesDown, chi
     <>
       <DamageFlash hits={hits} />
       <div className="absolute top-4 left-4 flex flex-col items-start gap-2">
+        {above}
         <HealthBar health={health} max={maxHealth} />
-        <EnemiesDown count={enemiesDown} />
+        {enemiesDown && <EnemiesDown count={enemiesDown} />}
         {children}
       </div>
       {health === 0 && (

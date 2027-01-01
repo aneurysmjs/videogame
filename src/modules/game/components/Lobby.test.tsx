@@ -6,11 +6,34 @@ import { Lobby } from '@/modules/game/components/Lobby';
 function lobby(initialCode?: string) {
   const onCreate = vi.fn<() => void>();
   const onJoin = vi.fn<(code: string) => void>();
-  render(<Lobby initialCode={initialCode} onCreate={onCreate} onJoin={onJoin} />);
-  return { onCreate, onJoin };
+  const onChangeLoadout = vi.fn<() => void>();
+  render(
+    <Lobby
+      initialCode={initialCode}
+      loadout={{
+        character: 'player',
+        weapons: ['compact-gun', 'c4'],
+        drones: ['sentinel', 'sentinel'],
+      }}
+      onChangeLoadout={onChangeLoadout}
+      onCreate={onCreate}
+      onJoin={onJoin}
+    />,
+  );
+  return { onCreate, onJoin, onChangeLoadout };
 }
 
 describe('Lobby', () => {
+  it('says what she plays with, and lets her change it', async () => {
+    const { onChangeLoadout } = lobby();
+    const hers = screen.getByRole('region', { name: 'Your loadout' });
+    expect(hers).toHaveTextContent(/Assault rifle and C4/);
+    expect(hers).toHaveTextContent(/×2/);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Change loadout' }));
+    expect(onChangeLoadout).toHaveBeenCalledOnce();
+  });
+
   it('creates a room', async () => {
     const { onCreate } = lobby();
     await userEvent.click(screen.getByRole('button', { name: 'Create a room' }));

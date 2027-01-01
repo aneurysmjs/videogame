@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { TEST_INPUT } from '@/modules/game/lib/fixtures';
 import {
   ANGLE_LIMIT,
   CLOSE_CODES,
   type ClientMessage,
   encodeMessage,
+  INPUT_BOUNDS,
   MAX_CLIENT_FRAME,
   PROTOCOL_VERSION,
   readClientMessage,
@@ -15,18 +17,25 @@ import {
 } from '@/modules/game/lib/online/protocol';
 
 const VERSIONS = { rules: '0123456789abcdef', content: 'fedcba9876543210' };
-const MAKE = { t: 'hello', v: 3, ...VERSIONS, ticket: 'a.b.c', room: null, level: 'yard' };
-const JOIN = { t: 'hello', v: 3, ...VERSIONS, ticket: 'a.b.c', room: 'K7QF3M' };
-const RESUME = { t: 'hello', v: 3, ...VERSIONS, resume: 'r3sume-token', room: 'K7QF3M' };
+const LOADOUT = { character: 'player', weapons: ['compact-gun'], drones: ['medic', 'medic'] };
+const MAKE = {
+  t: 'hello',
+  v: 4,
+  ...VERSIONS,
+  ticket: 'a.b.c',
+  room: null,
+  level: 'yard',
+  loadout: LOADOUT,
+};
+const JOIN = { t: 'hello', v: 4, ...VERSIONS, ticket: 'a.b.c', room: 'K7QF3M', loadout: LOADOUT };
+const RESUME = { t: 'hello', v: 4, ...VERSIONS, resume: 'r3sume-token', room: 'K7QF3M' };
 const INPUT = {
+  ...TEST_INPUT,
   t: 'input',
   seq: 1042,
   forward: 1,
-  strafe: 0,
-  turn: 0,
-  jump: false,
   yaw: 1.5708,
-  pointing: 0.42,
+  aim: { origin: { x: 1, y: 2.5, z: -3 }, direction: { x: 0.6, y: 0, z: -0.8 }, near: 3.2 },
   at: 88213,
 };
 
@@ -45,6 +54,7 @@ const REPORT: ReportMessage = {
   menu: 0,
   rules: [0, 0],
   network: [4, 12.34],
+  match: [1, 40.5],
   networkAt: { ms: 2310, x: -13.3, y: 0, z: -13.4, pending: 21 },
   snaps: 0,
   aheadMs: 183,
@@ -56,6 +66,8 @@ const REPORT: ReportMessage = {
   markMs: 2600,
 };
 
+const ORIGIN = { x: 1, y: 2.5, z: -3 };
+const AHEAD = { x: 0.6, y: 0, z: -0.8 };
 const PLAYER = {
   position: { x: 1, y: 0, z: -2.5 },
   velocity: { x: 0, y: 0, z: 0 },
@@ -67,21 +79,38 @@ const PLAYER = {
 };
 const WELCOME = {
   t: 'welcome',
-  v: 3,
+  v: 4,
   room: 'K7QF3M',
   level: 'yard',
-  seats: [{ name: 'Ana_G', connected: true }, null],
+  seats: [{ name: 'Ana_G', connected: true, loadout: LOADOUT }, null],
   you: 0,
   tick: 120,
   tickRate: 60,
   sendRate: 60,
   returning: false,
+  loadoutRefused: false,
   resume: 'r3sume-token',
+};
+const SEAT = {
+  connected: true,
+  ack: 1042,
+  player: PLAYER,
+  heading: 1,
+  vitals: { health: 80 },
+  armed: 1,
+  weapons: {},
+  drones: [],
 };
 const STATE = {
   t: 'state',
   tick: 121,
-  seats: [{ connected: true, ack: 1042, player: PLAYER }, null],
+  seats: [SEAT, null],
+  rockets: [{}, {}],
+  grenades: [{}, {}],
+  planted: [{}, {}],
+  explosions: { going: [], nextId: 1 },
+  backblasts: { going: [], nextId: 1 },
+  events: [{ kind: 'sound', name: 'jump' }],
 };
 
 /** What the client reader makes of `value`, sent as JSON. */
@@ -100,9 +129,9 @@ const MISMATCH = { ok: false, reason: 'version_mismatch' };
 describe('readClientMessage', () => {
   it('reads the plan’s own examples of each message', () => {
     const examples = [
-      '{"t":"hello","v":3,"ticket":"…","rules":"3fa9c2d1","content":"5b0e19a4c2f7d6e8","room":"K7QF3M"}',
-      '{"t":"hello","v":3,"ticket":"…","rules":"3fa9c2d1","content":"5b0e19a4c2f7d6e8","room":null,"level":"yard"}',
-      '{"t":"input","seq":1042,"forward":1,"strafe":0,"turn":0,"jump":false,"yaw":1.5708,"pointing":0.42,"at":88213}',
+      '{"t":"hello","v":4,"ticket":"…","rules":"3fa9c2d1","content":"5b0e19a4c2f7d6e8","room":"K7QF3M","loadout":{"character":"rin","weapons":["c4","compact-gun"],"drones":["sentinel"]}}',
+      '{"t":"hello","v":4,"ticket":"…","rules":"3fa9c2d1","content":"5b0e19a4c2f7d6e8","room":null,"level":"yard","loadout":{"character":"rin","weapons":["c4","compact-gun"],"drones":["sentinel"]}}',
+      '{"t":"input","seq":1042,"forward":1,"strafe":0,"turn":0,"jump":false,"yaw":1.5708,"run":false,"trigger":{"held":false,"pressed":false,"released":false},"aim":{"origin":{"x":1,"y":2.5,"z":-3},"direction":{"x":0.6,"y":0,"z":-0.8},"near":3.2},"pick":null,"swap":false,"reload":false,"detonate":false,"at":88213}',
       '{"t":"ping","at":88213.5}',
       '{"t":"leave"}',
     ];
@@ -196,8 +225,32 @@ describe('readClientMessage', () => {
       { ...INPUT, yaw: '1.5' },
       { ...INPUT, yaw: null },
       { ...INPUT, yaw: ANGLE_LIMIT + 0.001 },
-      { ...INPUT, pointing: -ANGLE_LIMIT - 0.001 },
-      { ...INPUT, pointing: undefined },
+      { ...INPUT, yaw: -ANGLE_LIMIT - 0.001 },
+      { ...INPUT, pointing: 0.4 },
+      { ...INPUT, run: 1 },
+      { ...INPUT, run: undefined },
+      { ...INPUT, trigger: true },
+      { ...INPUT, trigger: { held: true, pressed: true } },
+      { ...INPUT, trigger: { ...INPUT.trigger, held: 'yes' } },
+      { ...INPUT, trigger: { ...INPUT.trigger, rate: 9 } },
+      { ...INPUT, pick: 0 },
+      { ...INPUT, pick: 5 },
+      { ...INPUT, pick: '1' },
+      { ...INPUT, pick: undefined },
+      { ...INPUT, swap: null },
+      { ...INPUT, reload: 1 },
+      { ...INPUT, detonate: undefined },
+      { ...INPUT, aim: null },
+      { ...INPUT, aim: { ...INPUT.aim, origin: { x: 0, y: 0 } } },
+      { ...INPUT, aim: { ...INPUT.aim, origin: { x: 0, y: 0, z: INPUT_BOUNDS.origin + 1 } } },
+      { ...INPUT, aim: { ...INPUT.aim, origin: { x: 0, y: null, z: 0 } } },
+      { ...INPUT, aim: { ...INPUT.aim, near: -1 } },
+      { ...INPUT, aim: { ...INPUT.aim, near: INPUT_BOUNDS.near + 1 } },
+      { ...INPUT, aim: { ...INPUT.aim, hits: [1] } },
+      // An aim that points nowhere, and one far longer than a unit vector.
+      { ...INPUT, aim: { ...INPUT.aim, direction: { x: 0, y: 0, z: 0 } } },
+      { ...INPUT, aim: { ...INPUT.aim, direction: { x: 9, y: 9, z: 9 } } },
+      { ...INPUT, aim: { ...INPUT.aim, direction: { x: 1e9, y: 0, z: 0 } } },
       { ...INPUT, position: { x: 0, y: 0, z: 0 } },
       { ...INPUT, at: undefined },
       { ...INPUT, at: -1 },
@@ -211,12 +264,14 @@ describe('readClientMessage', () => {
 
   it('refuses numbers that are not finite, written as JSON can write them', () => {
     const texts = [
-      '{"t":"input","seq":1,"forward":1,"strafe":0,"turn":0,"jump":false,"yaw":1e999,"pointing":null,"at":1}',
-      '{"t":"input","seq":1,"forward":1,"strafe":0,"turn":0,"jump":false,"yaw":0,"pointing":-1e999,"at":1}',
-      '{"t":"input","seq":1e999,"forward":1,"strafe":0,"turn":0,"jump":false,"yaw":0,"pointing":null,"at":1}',
-      '{"t":"input","seq":1,"forward":1,"strafe":0,"turn":0,"jump":false,"yaw":0,"pointing":null,"at":1e999}',
-      '{"t":"ping","at":1e999}',
-    ];
+      ...['seq', 'yaw', 'at'].map((key) => JSON.stringify({ ...INPUT, [key]: 'X' })),
+      ...['x', 'y', 'z'].flatMap((axis) => [
+        JSON.stringify({ ...INPUT, aim: { ...INPUT.aim, origin: { ...ORIGIN, [axis]: 'X' } } }),
+        JSON.stringify({ ...INPUT, aim: { ...INPUT.aim, direction: { ...AHEAD, [axis]: 'X' } } }),
+      ]),
+      JSON.stringify({ ...INPUT, aim: { ...INPUT.aim, near: 'X' } }),
+      JSON.stringify({ t: 'ping', at: 'X' }),
+    ].flatMap((text) => [text.replace('"X"', '1e999'), text.replace('"X"', '-1e999')]);
     for (const text of texts) {
       expect(JSON.parse(text)).toBeTruthy();
       expect(readClientMessage(text), text).toEqual(BAD);
@@ -224,8 +279,8 @@ describe('readClientMessage', () => {
   });
 
   it('takes angles up to a turn either way, and any seq a number holds exactly', () => {
-    expect(readClient({ ...INPUT, yaw: ANGLE_LIMIT, pointing: -ANGLE_LIMIT }).ok).toBe(true);
-    expect(readClient({ ...INPUT, yaw: -0, pointing: null }).ok).toBe(true);
+    expect(readClient({ ...INPUT, yaw: ANGLE_LIMIT }).ok).toBe(true);
+    expect(readClient({ ...INPUT, yaw: -ANGLE_LIMIT }).ok).toBe(true);
     expect(readClient({ ...INPUT, seq: 0 }).ok).toBe(true);
     expect(readClient({ ...INPUT, seq: Number.MAX_SAFE_INTEGER }).ok).toBe(true);
   });
@@ -354,8 +409,8 @@ describe('readServerMessage', () => {
       {
         t: 'roster',
         seats: [
-          { name: null, connected: false },
-          { name: 'Ben', connected: true },
+          { name: null, connected: false, loadout: LOADOUT },
+          { name: 'Ben', connected: true, loadout: LOADOUT },
         ],
       },
       { t: 'pong', at: 88213.5 },
@@ -370,10 +425,12 @@ describe('readServerMessage', () => {
     const later = {
       ...STATE,
       scores: [3, 1],
-      seats: [{ ...STATE.seats[0], team: 'red' }, null],
     };
 
     expect(readServer(later)).toEqual({ ok: true, message: STATE });
+    // A seat's own may be told more, and the page that does not know of it plays on.
+    const seats = [{ ...SEAT, team: 'red' }, null];
+    expect(readServer({ ...STATE, seats }).ok).toBe(true);
   });
 
   it('refuses a welcome of another protocol version as a mismatch', () => {
@@ -388,8 +445,8 @@ describe('readServerMessage', () => {
       { ...WELCOME, sendRate: 0 },
       { ...WELCOME, room: 'k7qf3m' },
       { ...STATE, tick: 1.5 },
-      { ...STATE, seats: [{ connected: true, ack: 1, player: { ...PLAYER, airJumps: -1 } }] },
-      { ...STATE, seats: [{ connected: true, ack: null, player: { ...PLAYER, grounded: 1 } }] },
+      { ...STATE, seats: [{ ...SEAT, player: { ...PLAYER, airJumps: -1 } }] },
+      { ...STATE, seats: [{ ...SEAT, player: { ...PLAYER, grounded: 1 } }] },
       { t: 'error', code: 'teapot' },
       { t: 'pong' },
       { t: 'hello' },
@@ -409,8 +466,8 @@ describe('readServerMessage', () => {
 });
 
 describe('the protocol', () => {
-  it('is version 3', () => {
-    expect(PROTOCOL_VERSION).toBe(3);
+  it('is version 4', () => {
+    expect(PROTOCOL_VERSION).toBe(4);
   });
 
   it('closes with the plan’s codes, one each, from 4000', () => {
