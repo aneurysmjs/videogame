@@ -165,11 +165,12 @@ export function createRemoteSource({
       still(started, false);
     }
   };
-  document.addEventListener('visibilitychange', onVisibility);
 
   return {
     start(given) {
       started = given;
+      // Not before: an engine that fails to start is never given back, to be disposed.
+      document.addEventListener('visibilitychange', onVisibility);
     },
 
     begins: (timestamp) =>

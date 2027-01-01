@@ -229,6 +229,17 @@ describe('createRemoteSource', () => {
     expect(onInput).toHaveBeenCalledTimes(3);
   });
 
+  it('listens to the page only once started: an engine that fails to start leaves nothing', () => {
+    const listens = vi.spyOn(document, 'addEventListener');
+    onTestFinished(() => listens.mockRestore());
+
+    createRemoteSource({ content: TEST_CONTENT, level: 'test-level', events: {} });
+    expect(listens).not.toHaveBeenCalled();
+
+    online();
+    expect(listens).toHaveBeenCalledWith('visibilitychange', expect.any(Function));
+  });
+
   it('tells the page of each frame as it begins, and of each mark', () => {
     const onFrame = vi.fn<NonNullable<RemoteSourceEvents['onFrame']>>();
     const onMark = vi.fn<NonNullable<RemoteSourceEvents['onMark']>>();
