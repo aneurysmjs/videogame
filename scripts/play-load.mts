@@ -8,6 +8,9 @@
 //
 //   pnpm server:build && pnpm server:load [--steps 50,100,150] [--hold 60] [--all] [--out <dir>]
 //
+// --memory 256m tries another cap, and --server-cpu and --client-cpus other cores: a GitHub runner has
+// four, and is the droplet's amd64 (.github/workflows/play-container.yml).
+//
 // The long run is one step of one room, held for 30 minutes: pnpm server:load --steps 1 --hold 1800
 //
 // Each step prints a JSON line: the clients' counts and the server's (ticks late, states, bytes),
@@ -47,7 +50,7 @@ const BUNDLES = fileURLToPath(new URL('../dist/play/', import.meta.url));
 /** The image's recipe, built from the bundles' folder alone. */
 const DOCKERFILE = fileURLToPath(new URL('../server/Dockerfile', import.meta.url));
 
-/** The droplet's memory for the server: 128 MB, and no swap. */
+/** The droplet's memory for the server, and no swap: 128 MB unless `--memory` says otherwise. */
 const MEMORY = '128m';
 
 /** What the server is called by inside the network, and its port there. */
@@ -63,6 +66,13 @@ const MAX_ROOMS = '100000';
 
 /** Where Docker Desktop's VM keeps a container's cgroup (cgroup v2, the cgroupfs driver). */
 const CGROUP_ROOT = '/sys/fs/cgroup/docker';
+
+/**
+ * A container's cgroup on this machine: where a Linux host keeps it if it is there, a GitHub
+ * runner's for one; else Docker Desktop's, which is in its VM and can't be looked for from here.
+ */
+const cgroupHere = (id: string): string =>
+  cgroupsOf(id).find((each) => existsSync(each)) ?? `${CGROUP_ROOT}/${id}`;
 
 /** On the droplet: the game server's container. */
 const DROPLET_CONTAINER = 'videogame-play-play-1';
@@ -343,6 +353,7 @@ const { values } = parseArgs({
     every: { type: 'string' },
     'server-cpu': { type: 'string', default: '1' },
     'client-cpus': { type: 'string', default: '2-9' },
+    memory: { type: 'string', default: MEMORY },
     workers: { type: 'string', default: '6' },
     all: { type: 'boolean', default: false },
     out: { type: 'string' },
@@ -496,9 +507,9 @@ try {
         '--cpuset-cpus',
         values['server-cpu'],
         '--memory',
-        MEMORY,
+        values.memory,
         '--memory-swap',
-        MEMORY,
+        values.memory,
         '-e',
         'PLAY_TICKET_SECRET',
         '-e',
@@ -523,7 +534,7 @@ try {
         'cgroup',
         ...cgroupsOf(serverId),
       ])
-    : `${CGROUP_ROOT}/${serverId}`;
+    : cgroupHere(serverId);
   if (!cgroup) {
     throw new Error(`No cgroup for ${container} at ${cgroupsOf(serverId).join(' or ')}`);
   }

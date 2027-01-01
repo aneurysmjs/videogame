@@ -89,7 +89,7 @@ export interface SeatViewsParams extends SeatViewsShared {
 
 /** Her character, and her guns' shots: those in flight, and its tracers. */
 export function createBodyViews(
-  scene: THREE.Scene,
+  scene: THREE.Object3D,
   {
     setup,
     state,
@@ -149,7 +149,7 @@ export interface SquadViews {
 
 /** Her drones and their shots, and her laser's beam, where `player` has her. */
 export function createSquadViews(
-  scene: THREE.Scene,
+  scene: THREE.Object3D,
   { setup: { content, carried }, follow, crowd, lights, random, glows = false }: SeatViewsParams,
   player: PlayerView,
 ): SquadViews {
@@ -221,7 +221,7 @@ export function beamFrom(player: PlayerView, beam: LaserBeamView): NamedView {
 
 /** Her weapon's heat at its muzzle, and the warning laser of one she charges. */
 export function createMuzzleViews(
-  scene: THREE.Scene,
+  scene: THREE.Object3D,
   { setup: { content } }: Pick<SeatViewsParams, 'setup'>,
   player: PlayerView,
 ): NamedView[] {

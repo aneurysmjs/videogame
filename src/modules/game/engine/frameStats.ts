@@ -1,6 +1,7 @@
 import type * as THREE from 'three';
 import type { Drawer } from '@/modules/game/engine/drawer';
 import type { GpuTimer } from '@/modules/game/engine/gpuTimer';
+import { SEAT } from '@/modules/game/engine/matchViews';
 import type { LaserPort } from '@/modules/game/lib/cuttables';
 import type { CutPiece } from '@/modules/game/lib/fragments';
 import type { Lighting } from '@/modules/game/lib/quality';
@@ -96,14 +97,22 @@ export type SceneCounts = Pick<FrameCounts, 'particles' | 'lights'>;
  * The particles drawn and the lights lit in `scene`, of what its views put straight in it: every
  * copy of a mesh drawn in copies (a layer of particles, the laser's sparks), and every light that
  * is on (a blast's, a flame's, the beam's; the level's own are deeper, and always on). Only the
- * scene's own children are looked at, so it costs a frame next to nothing.
+ * scene's own children are looked at, and what each seat holds (`SEAT`), so it costs a frame next
+ * to nothing.
  */
-export function sceneCounts(scene: THREE.Scene): SceneCounts {
+export function sceneCounts(scene: THREE.Object3D): SceneCounts {
   let particles = 0;
   let lights = 0;
 
   for (const child of scene.children) {
     if (!child.visible) {
+      continue;
+    }
+
+    if (child.name === SEAT) {
+      const held = sceneCounts(child);
+      particles += held.particles;
+      lights += held.lights;
       continue;
     }
 

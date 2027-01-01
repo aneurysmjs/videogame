@@ -8,6 +8,7 @@ import {
   type PiecesHeld,
   sceneCounts,
 } from '@/modules/game/engine/frameStats';
+import { SEAT } from '@/modules/game/engine/matchViews';
 import type { LaserPort } from '@/modules/game/lib/cuttables';
 import type { CutPiece } from '@/modules/game/lib/fragments';
 import { lightingOf, QUALITIES } from '@/modules/game/lib/quality';
@@ -420,5 +421,21 @@ describe('sceneCounts', () => {
     scene.add(layer, sparks, hidden, dark, lit, level, new THREE.Mesh());
 
     expect(sceneCounts(scene)).toEqual({ particles: 45, lights: 1 });
+  });
+
+  it('counts what a seat holds, while somebody is in it', () => {
+    const scene = new THREE.Scene();
+    const sparks = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(),
+      new THREE.MeshBasicMaterial(),
+      16,
+    );
+    const seat = new THREE.Group().add(sparks);
+    seat.name = SEAT;
+    scene.add(seat);
+    expect(sceneCounts(scene)).toEqual({ particles: 16, lights: 0 });
+
+    seat.visible = false;
+    expect(sceneCounts(scene)).toEqual({ particles: 0, lights: 0 });
   });
 });

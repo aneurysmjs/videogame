@@ -90,7 +90,8 @@ Node first (below).
   running there instead, through nginx (`--origin`, `--address-header`, at most 150 rooms), with
   the server's `PLAY_TICKET_SECRET` and `PLAY_SERVER_ID` in the environment: the cgroup read
   over SSH and the health through a tunnel. `.github/workflows/play-runs.yml` runs it (see "The
-  game server")
+  game server"). `--memory 256m` tries another cap; `.github/workflows/play-container.yml`
+  runs it in a container on a GitHub runner, on amd64
 - `pnpm server:lag` — a slow network in front of the game server (`scripts/play-lag.mts`): a
   relay on 4002 that passes each connection on to the server on 4012 (`PORT=4012 pnpm
 server:start`), holding the bytes each way and letting them go in order, as TCP does. 150 ms
@@ -134,7 +135,7 @@ server:start`), holding the bytes each way and letting them go in order, as TCP 
     `main` that requires `check` keeps a pull request from merging until it passes.
   - **The game server's workflows are apart from it.** `play.yml` runs the same four again before
     it deploys a new build (not for settings only), so a deploy proves its own build.
-    `play-runs.yml` runs only by hand.
+    `play-runs.yml` and `play-container.yml` run only by hand.
   - **Every action is pinned** to a full commit, with its release in a comment beside it.
     Dependabot (`.github/dependabot.yml`) proposes newer releases once a month, a week after they
     come out, in one pull request that this job checks like any other. `play.yml`'s image actions

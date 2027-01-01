@@ -25,6 +25,7 @@ import type { Level } from '@/modules/game/lib/level';
 import type { MatchFrame, SeatFrame } from '@/modules/game/lib/matchFrame';
 import type { ShotStyle } from '@/modules/game/lib/shooting';
 import { shrapnelTracers } from '@/modules/game/lib/shrapnel';
+import type { GameSetup } from '@/modules/game/lib/step/setup';
 
 export interface MatchViewsParams extends SeatViewsShared {
   /** What the match is made of, and the level it is played on. */
@@ -35,8 +36,8 @@ export interface MatchViewsParams extends SeatViewsShared {
    * the first frame she is in.
    */
   frame: MatchFrame;
-  /** The model of the player in each seat: `null` draws the capsule. */
-  playerModel(seat: number): CharacterModel | null;
+  /** The model of who plays `setup` in a seat: `null` draws the capsule. */
+  playerModel(setup: GameSetup): CharacterModel | null;
   /**
    * What is drawn of a game that has more than players in it (`engine/gameViews.ts`: the enemies,
    * their bolts, the pieces of what a laser cut), round the player whose page it is, who plays
@@ -64,6 +65,8 @@ const NO_MORE: MoreViews = { foes: [], bolts: [], pieces: [] };
 
 /** What the engine asks of a seat's views by name. */
 export interface SeatViews {
+  /** Whether somebody is in the seat as the last frame has it: nothing of hers is drawn if not. */
+  seated(): boolean;
   /** Her: her muzzle flashes and kicks as she fires. */
   player: PlayerView;
   /** Her laser's beam. */
@@ -101,6 +104,21 @@ interface Drawing {
 interface SeatBody extends ReturnType<typeof createBodyViews> {
   seat: number;
   params: SeatViewsParams;
+  /** All of hers that is in the scene, at its origin: shown while she is in the match. */
+  holder: THREE.Group;
+}
+
+/** What everything of a seat's is called in the scene, for whoever looks for it there. */
+export const SEAT = 'seat';
+
+/** Whether what `made` was drawn with still draws who plays `now`: the same character and weapons. */
+function sameLoadout(made: GameSetup, now: GameSetup): boolean {
+  return (
+    made === now ||
+    (made.character.id === now.character.id &&
+      made.carried.length === now.carried.length &&
+      made.carried.every(({ weapon }, key) => weapon.id === now.carried[key]?.weapon.id))
+  );
 }
 
 /** One thing drawn in its turn, by the name it is timed under. */
@@ -128,12 +146,17 @@ export function createMatchViews(
 ): MatchViews {
   const { follow, crowd, lights, glows = false } = shared;
   const bodyOf = (seat: number, { setup, state, yours }: SeatFrame): SeatBody => {
-    const params = { ...shared, setup, state, yours, playerModel: playerModel(seat) };
+    const params = { ...shared, setup, state, yours, playerModel: playerModel(setup) };
+    const holder = new THREE.Group();
+    holder.name = SEAT;
+    scene.add(holder);
 
-    return { seat, params, ...createBodyViews(scene, params) };
+    return { seat, params, holder, ...createBodyViews(holder, params) };
   };
-  const squadOf = ({ params, player }: SeatBody) => createSquadViews(scene, params, player);
-  const muzzleOf = ({ params, player }: SeatBody) => createMuzzleViews(scene, params, player);
+  const squadOf = ({ params, player, holder }: SeatBody) =>
+    createSquadViews(holder, params, player);
+  const muzzleOf = ({ params, player, holder }: SeatBody) =>
+    createMuzzleViews(holder, params, player);
   // In the order they have always been made: what is see-through and as far off as another is
   // drawn in the order it was made. Each list has a seat's at the same place, in the order they
   // came in.
@@ -277,13 +300,41 @@ export function createMatchViews(
   let turns = inOrder();
 
   const seats: (SeatViews | undefined)[] = [];
-  const named = ({ seat, player }: SeatBody, index: number) => {
-    seats[seat] = { player, beam: squads[index].beam };
+  const named = ({ seat, player, holder }: SeatBody, index: number) => {
+    seats[seat] = { seated: () => holder.visible, player, beam: squads[index].beam };
   };
   bodies.forEach(named);
 
-  /** Make the views of who has come in since the last frame, and hide who has left. */
+  /** Let go of the views of the body at `index`, each releasing what it made. */
+  function release(index: number) {
+    const [{ seat, player, shots, holder }] = bodies.splice(index, 1);
+    const [{ drones, shots: droneShots, beam }] = squads.splice(index, 1);
+    const [leaving] = muzzles.splice(index, 1);
+    for (const [, view] of [...shots, drones, ...droneShots, ...leaving]) {
+      view.dispose();
+    }
+    beam.dispose();
+    player.dispose();
+    holder.removeFromParent();
+    seats[seat] = undefined;
+  }
+
+  /**
+   * Make the views of who has come in since the last frame, and hide all of who has left. They are
+   * kept for her return. Another player in her seat is drawn with them too, unless she is another
+   * character or carries other weapons: then they are let go of, and hers are made.
+   */
   function seat(frame: MatchFrame) {
+    let changed = false;
+    for (let index = bodies.length - 1; index >= 0; index--) {
+      const { seat: at, params, holder } = bodies[index];
+      const one = frame.seats[at];
+      holder.visible = Boolean(one);
+      if (one && !sameLoadout(params.setup, one.setup)) {
+        release(index);
+        changed = true;
+      }
+    }
     const came = frame.seats.flatMap((one, index) =>
       one && !seats[index] ? [bodyOf(index, one)] : [],
     );
@@ -292,15 +343,9 @@ export function createMatchViews(
       muzzles.push(muzzleOf(body));
       named(body, bodies.push(body) - 1);
     }
-    if (came.length > 0) {
+    if (changed || came.length > 0) {
       turns = inOrder();
     }
-    // Her view shows her again as it draws her, if it does.
-    seats.forEach((views, index) => {
-      if (views && !frame.seats[index]) {
-        views.player.root.visible = false;
-      }
-    });
   }
 
   return {

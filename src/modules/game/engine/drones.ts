@@ -349,7 +349,7 @@ interface Lit {
  * meshes). So is one the copies have no room for.
  */
 export function createDroneView(
-  scene: THREE.Scene,
+  scene: THREE.Object3D,
   { definitions, crowd, glows = false }: DroneViewParams,
 ): DroneView {
   /** How much brighter than its colour a powered drone's lights are drawn (`engine/glow.ts`). */

@@ -317,8 +317,10 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
       adapting a `createXView` whose own `sync` keeps its parameters. The match's are the rockets,
       grenades, charges and blasts. What she aims is drawn for the player whose page it is, and
       only her view places the camera. The players come first, what leaves a muzzle last. A new
-      thing to draw is a turn in that list. A seat's views are made as somebody is first in it;
-      when she leaves, her character is hidden, and nothing else of hers is drawn again.
+      thing to draw is a turn in that list. A seat's views are made as somebody is first in it,
+      all in one holder in the scene. When she leaves, the holder is hidden, and all of hers with
+      it. Who is in the seat next is drawn with the same views, unless she is another character or
+      carries other weapons: then they are let go of, and hers are made.
     - **What only single-player has is given to those views, not known by them**
       (`createGameViews`, `engine/gameViews.ts`, through `more`): the enemies, their bolts and
       the pieces of a cut.

@@ -79,7 +79,7 @@ export interface PlayerView extends FrameView {
  * its model as she first takes it up; those she does not carry never are.
  */
 export function createPlayerView(
-  scene: THREE.Scene,
+  scene: THREE.Object3D,
   { setup, state, model, weaponModels, store, follow, yours, glows = false }: PlayerViewParams,
 ): PlayerView {
   /** How she holds `carried`, and with which model: what her view draws it with. */

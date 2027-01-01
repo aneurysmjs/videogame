@@ -129,7 +129,7 @@ export interface LaserBeamParams {
  * `Math.random` unless given one that repeats (a benchmark's, so two runs draw the same sparks).
  */
 export function createLaserBeam(
-  scene: THREE.Scene,
+  scene: THREE.Object3D,
   { style = CUTTER, random = Math.random, glows = false, lights = null }: LaserBeamParams = {},
 ): LaserBeamView {
   // A bar along +y, one unit long: scaled to the beam's length and turned along it.
