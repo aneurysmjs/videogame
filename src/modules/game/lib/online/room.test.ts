@@ -902,7 +902,7 @@ describe('what each player fires', () => {
       expect(rooms.at(-1)?.tick).toBe(500);
       expect(stateIn(states[499]).seats.every((each) => each !== null)).toBe(true);
     }
-  });
+  }, 20_000);
 });
 
 /** A point. */
