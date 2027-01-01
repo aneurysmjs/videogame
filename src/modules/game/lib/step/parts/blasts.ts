@@ -1,15 +1,9 @@
-import {
-  addBackblast,
-  ageBackblasts,
-  type Backblasts,
-  backblastWounds,
-} from '@/modules/game/lib/backblast';
+import { addBackblast, type Backblasts, backblastWounds } from '@/modules/game/lib/backblast';
 import type { Mover } from '@/modules/game/lib/bodies';
 import { type Damage, resolveDamage } from '@/modules/game/lib/damage';
 import { type Enemy, throwEnemies } from '@/modules/game/lib/enemies';
 import {
   addExplosion,
-  ageExplosions,
   blastShoves,
   blastWounds,
   type Burst,
@@ -259,6 +253,12 @@ export interface Battlefield {
   fragments: Fragments;
 }
 
+/** What of it the seats share: each seat's hits and bursts go on what the one before it left. */
+export type SharedField = Pick<
+  Battlefield,
+  'enemies' | 'enemiesDown' | 'explosions' | 'backblasts' | 'fragments'
+>;
+
 export interface StepBlastsParams {
   scene: StepScene;
   /** Whom her guns' shots hit in this step, then whom the drones' did. */
@@ -266,7 +266,7 @@ export interface StepBlastsParams {
   droneHits: readonly GunHit[];
   /** The backblasts of the rockets fired in this step: the enemies', then hers. */
   enemyBackblasts: readonly FiredBackblast[];
-  herBackblast: FiredBackblast | null;
+  herBackblasts: readonly FiredBackblast[];
   /**
    * What burst in this step without flying there: a grenade cooked too long in her hand, and the
    * charges she set off.
@@ -286,6 +286,9 @@ function shotDamages(damages: Damage[], hits: readonly GunHit[], from: Vec3): Da
 /**
  * Parts 6 and 7 of the step.
  *
+ * One seat's, whose rockets and grenades `field` has. What is drawn of the last steps' blasts has
+ * aged already, once a step (`ageExplosions`, `ageBackblasts`).
+ *
  * 6. What the player's and the drones' shots hit: each takes its damage off the enemy it hit, all
  *    at once. Those hit come looking where she is.
  * 7. What the launchers fired flies in the physics engine's world (`lib/projectiles.ts`), stepped
@@ -300,7 +303,7 @@ function shotDamages(damages: Damage[], hits: readonly GunHit[], from: Vec3): Da
  */
 export function stepBlasts(
   field: Battlefield,
-  { scene, gunHits, droneHits, enemyBackblasts, herBackblast, herBursts }: StepBlastsParams,
+  { scene, gunHits, droneHits, enemyBackblasts, herBackblasts, herBursts }: StepBlastsParams,
 ): Battlefield {
   const { setup, dt, armoury, bodies, log, me } = scene;
   const { level, untouchable } = setup;
@@ -348,7 +351,7 @@ export function stepBlasts(
   }
   let aftermath: Aftermath = {
     casualties,
-    explosions: ageExplosions(field.explosions, dt),
+    explosions: field.explosions,
     fragments: field.fragments,
   };
   // What burst without flying comes after what flew.
@@ -358,8 +361,8 @@ export function stepBlasts(
   const { explosions, fragments } = aftermath;
   ({ casualties } = aftermath);
 
-  let backblasts = ageBackblasts(field.backblasts, dt);
-  const tubes = herBackblast ? [...enemyBackblasts, herBackblast] : enemyBackblasts;
+  let { backblasts } = field;
+  const tubes = herBackblasts.length > 0 ? [...enemyBackblasts, ...herBackblasts] : enemyBackblasts;
   for (const { cone, tuning: backblast, weapon, by } of tubes) {
     const wounds = backblastWounds({
       cone,

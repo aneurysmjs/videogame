@@ -10,7 +10,7 @@ import { dot, length, sub, unit } from '@/modules/game/lib/vec3';
  * weapon's behaviour, kept apart from what the weapon fires, as a salvo is (`lib/salvo.ts`): the
  * step tells it whether the weapon may fire, and it says how far charged the weapon is and whether
  * it fires in this step (`stepCharge`). What the shot is stays the weapon's (a hitscan's, through
- * `stepShooting`), and so do its round, its cooldown and its reload (`fire`, `lib/weaponState.ts`).
+ * `fireShot`), and so do its round, its cooldown and its reload (`fire`, `lib/weaponState.ts`).
  *
  * Its weapon fires on a `charge` (`lib/fire.ts`), as a salvo's does, and has a `charge` of its own
  * in place of a salvo (`fireProblems`). The two read the trigger the other way round: a salvo goes

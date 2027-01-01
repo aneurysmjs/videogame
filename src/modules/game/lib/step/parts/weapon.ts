@@ -25,7 +25,6 @@ import {
   type WeaponKey,
   type WeaponSwitch,
 } from '@/modules/game/lib/inventory';
-import type { Beam } from '@/modules/game/lib/laser';
 import type { Level, Vec3 } from '@/modules/game/lib/level';
 import { magazineOf } from '@/modules/game/lib/magazine';
 import type { PlayerState } from '@/modules/game/lib/physics';
@@ -40,12 +39,13 @@ import {
 } from '@/modules/game/lib/salvo';
 import {
   EMPTY_SHOTS,
+  fireShot,
+  flyShots,
   muzzleFor,
   scanLine,
   SHOOTING,
   type Shot,
   type Shots,
-  stepShooting,
   type Trigger,
 } from '@/modules/game/lib/shooting';
 import { aimShot, coneNow, rocketShot, sightedShot } from '@/modules/game/lib/step/parts/aim';
@@ -56,6 +56,7 @@ import {
   sounded,
   type StepLog,
   type StepScene,
+  type HerScene,
 } from '@/modules/game/lib/step/parts/scene';
 import { stepHerThrow } from '@/modules/game/lib/step/parts/throw';
 import type { Charging, HerShots } from '@/modules/game/lib/step/state';
@@ -114,6 +115,9 @@ function contextOf(tuned: TunedWeapon, { held, sending, switching }: Holding): W
   };
 }
 
+/** No one hit: what her weapon hits in a step it fires no shot that hits at once. */
+const NO_HITS: readonly HerGunHit[] = Object.freeze([]);
+
 /** The trigger of someone who is down: let go of, whatever the button does. */
 const RELEASED: Trigger = Object.freeze({ held: false, pressed: false });
 
@@ -127,7 +131,7 @@ export interface Arming {
 }
 
 export interface StepArmingParams extends Pick<
-  StepScene,
+  HerScene,
   'setup' | 'input' | 'alive' | 'armoury' | 'dt'
 > {
   /** What the step has caused so far: a pick is one of hers. */
@@ -178,58 +182,63 @@ export function stepArming(
   return { armed, previousArmed, switching, weapons, salvo };
 }
 
-interface FlyHerShotsParams {
-  scene: StepScene;
-  /** The weapon in her hand, by its id. */
-  held: string;
-  /** The shot it fires in this step, if it does. */
-  sent: Shot | null;
+/** One of her guns' shots hit an enemy: which gun's, too. */
+export interface HerGunHit extends GunHit {
+  gun: string;
+}
+
+/** Her guns' shots after a step in flight, and whom they hit in it. */
+export interface HerShotsFlown {
+  shots: HerShots;
+  /** Gun by gun, each taking its gun's damage. */
+  hits: readonly HerGunHit[];
+}
+
+export interface FlyHerShotsParams {
+  scene: Pick<StepScene, 'setup' | 'dt'>;
   /** The enemies up, as they stand now. */
   targets: readonly Target[];
 }
 
-/** Her guns' shots after a step: those in flight, whom they hit, and whether the one in her hand fired. */
-interface HerShotsFlown {
-  shots: HerShots;
-  /** Whom each of her guns' shots hit in this step, and what each takes off: its gun's damage. */
-  hits: GunHit[];
-  /** Where the shot of the gun in her hand went, if it fired. */
-  fired: Vec3 | null;
+/** `targets` hit by `gun`, each taking its `damage`. */
+function hitsOf(gun: TunedWeapon, targets: readonly number[]): HerGunHit[] {
+  return targets.map((target) => ({ gun: gun.id, target, damage: gun.tuning.damage }));
 }
 
 /**
- * Her guns: the shots in flight of each fly as its own say, whichever she holds, and the one in
- * her hand fires `sent`: with a hitscan, its shot hits at once the first thing on its way from
- * her muzzle to what the crosshair is on and beyond, up to its range, among the enemies as they
- * stand now; without, it flies.
+ * Her guns' shots in flight, a step on, each gun's as its own say, whichever she holds. Once a
+ * step, whether she asks anything of it or not: what she fires in it flies from the next.
  */
-function flyHerShots(
+export function flyHerShots(
   flying: HerShots,
-  { scene, held, sent, targets }: FlyHerShotsParams,
+  { scene: { setup, dt }, targets }: FlyHerShotsParams,
 ): HerShotsFlown {
-  const { setup, dt } = scene;
-  const hits: GunHit[] = [];
+  const hits: HerGunHit[] = [];
   const shots: Record<string, Shots> = {};
-  let fired: Vec3 | null = null;
   for (const id of Object.keys(flying)) {
-    const holding = id === held;
     const own = tunedWeaponOf(setup, id);
-    const stepped = stepShooting(flying[id], {
-      shot: holding ? sent : null,
-      level: setup.level,
-      dt,
-      weapon: own.tuning,
-      hitscan: own.hitscan,
-      targets,
-    });
-    shots[id] = stepped.state;
-    fired = holding ? stepped.fired : fired;
-    for (const target of stepped.hits) {
-      hits.push({ target, damage: own.tuning.damage });
+    const flown = flyShots(flying[id], { level: setup.level, dt, weapon: own.tuning, targets });
+    shots[id] = flown.state;
+    if (flown.hits.length > 0) {
+      hits.push(...hitsOf(own, flown.hits));
     }
   }
 
-  return { shots, hits, fired };
+  return { shots, hits };
+}
+
+/**
+ * Whom her guns' shots hit in a step, gun by gun: those in flight, then those that hit at once as
+ * they were fired. An enemy's hurts are summed in this order, and it looks where the first came
+ * from.
+ */
+export function inGunOrder(
+  { shots, hits }: HerShotsFlown,
+  fired: readonly HerGunHit[],
+): readonly HerGunHit[] {
+  return fired.length === 0
+    ? hits
+    : Object.keys(shots).flatMap((gun) => [...hits, ...fired].filter((hit) => hit.gun === gun));
 }
 
 interface ChargeShownParams {
@@ -287,6 +296,7 @@ function chargeShown({
 /** What of the game the weapon in her hand reads and changes. */
 export interface HerWeapons {
   weapons: WeaponStates;
+  /** Her guns' shots, as the step has flown them (`flyHerShots`). */
   shots: HerShots;
   salvo: Salvo;
   rockets: Rockets;
@@ -296,7 +306,7 @@ export interface HerWeapons {
 }
 
 export interface StepHerWeaponParams {
-  scene: StepScene;
+  scene: HerScene;
   /** Her, as the step has moved her. */
   player: PlayerState;
   /** The weapon she has picked, and the switch to it (`stepArming`). */
@@ -307,8 +317,13 @@ export interface StepHerWeaponParams {
   targets: readonly Target[];
   /** Every enemy as it now stands and turns: what a charge she plants sticks to. */
   enemies: readonly Enemy[];
-  /** Her laser's beam as the last step left it: on through that step, it heated the laser. */
-  lastBeam: Beam | null;
+  /**
+   * Her guns' shots as this is the first to fire since: what she fires is rolled from how many
+   * there had been, before this step flew them.
+   */
+  rolledFrom: HerShots;
+  /** Her laser's beam was on as she last asked: on through that step, it heated the laser. */
+  beamWas: boolean;
   /** The charge of the weapon in her hand as the last step left it: what it was locked onto. */
   lastCharge: Charging | null;
 }
@@ -324,8 +339,8 @@ export interface HerWeaponFired extends HerWeapons {
   aim: Vec3 | null;
   /** The charge of the weapon in her hand as this step leaves it. */
   charging: Charging | null;
-  /** Whom her guns' shots hit in this step. */
-  hits: GunHit[];
+  /** Whom her shot hit, if it hit at once. */
+  hits: readonly HerGunHit[];
   /** The backblast of the rocket she fired, if she fired one. */
   backblast: FiredBackblast | null;
   /** The grenade that burst in her hand, cooked too long, if one did. */
@@ -341,12 +356,22 @@ export interface HerWeaponFired extends HerWeapons {
  * (`lib/weaponState.ts`): time passes for every one first, in her hand or not (`update`); the
  * shots the trigger asks of the one in her hand are kept (`ask`); it fires only if its lifecycle
  * says it may (`canFire`), and is told when it did (`fire`); then it reloads, on the key or by
- * itself once empty (`reload`). What a shot is is each weapon's own. Each gun's shots in flight
- * fly as its own say, whichever she holds.
+ * itself once empty (`reload`). What a shot is is each weapon's own. Once for each input of hers:
+ * her guns' shots in flight go on apart, once a step (`flyHerShots`).
  */
 export function stepHerWeapon(
   hers: HerWeapons,
-  { scene, player, arming, held, targets, enemies, lastBeam, lastCharge }: StepHerWeaponParams,
+  {
+    scene,
+    player,
+    arming,
+    held,
+    targets,
+    enemies,
+    rolledFrom,
+    beamWas,
+    lastCharge,
+  }: StepHerWeaponParams,
 ): HerWeaponFired {
   const { setup, input, dt, alive, armoury, bodies, log, me } = scene;
   const { level, world } = setup;
@@ -361,7 +386,7 @@ export function stepHerWeapon(
     heats: armoury.heats,
     handlings: armoury.handlings,
     // Her laser's beam as the last step left it: on through that step, it heated the laser.
-    beam: lastBeam !== null ? (laserOf(setup.carried)?.weapon.id ?? null) : null,
+    beam: beamWas ? (laserOf(setup.carried)?.weapon.id ?? null) : null,
     dt,
   });
   weapons = updated.weapons;
@@ -390,7 +415,7 @@ export function stepHerWeapon(
    */
   const using = contextOf(tuned, {
     held: alive,
-    sending: beaming ? lastBeam !== null : salvo.phase === 'firing',
+    sending: beaming ? beamWas : salvo.phase === 'firing',
     switching: coming,
   });
   // What the trigger asks of it, read through its mode, and its record with the shots asked kept
@@ -485,7 +510,7 @@ export function stepHerWeapon(
   const flying: HerShots =
     gun && !Object.hasOwn(shots, id) ? { ...shots, [id]: EMPTY_SHOTS } : shots;
   /** What her shot's place in its spread and its sideways kick are rolled from: a game replays. */
-  const rolled = [world.seed, (flying[id] ?? EMPTY_SHOTS).nextId];
+  const rolled = [world.seed, (rolledFrom[id] ?? EMPTY_SHOTS).nextId];
   // It goes somewhere within its spread round that line, as wide as her firing, her going and
   // being in the air make it.
   const sent =
@@ -497,8 +522,18 @@ export function stepHerWeapon(
           })
         : aimed
       : null;
-  const flown = flyHerShots(flying, { scene, held: id, sent, targets });
-  if (flown.fired) {
+  // With a hitscan it hits at once the first thing on its way from her muzzle to what the crosshair
+  // is on and beyond, up to its range, among the enemies as they stand now; without, it flies.
+  const shot =
+    sent &&
+    fireShot(flying[id], sent, {
+      level,
+      weapon: tuned.tuning,
+      hitscan: tuned.hitscan,
+      targets,
+    });
+  const shotFired = shot !== null && shot.fired !== null;
+  if (shotFired) {
     // It kicks: her aim climbs and wanders, and its spread grows, for the next shot.
     const gone = fire(kept, using);
     weapons = setWeapon(
@@ -514,7 +549,7 @@ export function stepHerWeapon(
           tuning: tuned.charge,
           hitscan: tuned.hitscan,
           charged,
-          fired: flown.fired !== null,
+          fired: shotFired,
           aimed,
           lock,
           level,
@@ -653,7 +688,7 @@ export function stepHerWeapon(
   // Her laser: its beam is on while the trigger is held and it may fire: from a step it may come on
   // in (its fire rate between two beams), for as long as the trigger is held. Coming on is a shot.
   const beamOn = beaming && pulled.wants && mayFire;
-  if (beamOn && lastBeam === null) {
+  if (beamOn && !beamWas) {
     weapons = setWeapon(weapons, id, fire(kept, using));
   }
   // The weapon is on whatever the trigger is held on, between shots too: up the arc, for grenades.
@@ -665,7 +700,7 @@ export function stepHerWeapon(
     sent?.target ??
     aimed?.target ??
     null;
-  const fired = flown.fired !== null || launched || lobbed;
+  const fired = shotFired || launched || lobbed;
   if (fired) {
     sounded(
       log,
@@ -723,7 +758,7 @@ export function stepHerWeapon(
 
   return {
     weapons,
-    shots: flown.shots,
+    shots: shot ? { ...flying, [id]: shot.state } : flying,
     salvo,
     rockets,
     grenades,
@@ -731,7 +766,7 @@ export function stepHerWeapon(
     targeting: thrown ? thrown.targeting : planting ? planting.targeting : circle,
     aim,
     charging: shownCharge,
-    hits: flown.hits,
+    hits: shot ? hitsOf(tuned, shot.hits) : NO_HITS,
     backblast,
     burst,
     beamOn,

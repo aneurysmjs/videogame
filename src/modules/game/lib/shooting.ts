@@ -391,67 +391,76 @@ export function fireHitscan(
   };
 }
 
-export interface StepShootingParams {
-  /**
-   * The shot to fire in this step, or `null`. Given only when the trigger asks for one and her gun
-   * may fire: when, and what firing does to its cooldown, its shots kept and its magazine, are the
-   * firing engine's and its lifecycle's (`pullTrigger`, `lib/fire.ts`; `canFire`, `fire`,
-   * `lib/weaponState.ts`), not this.
-   */
-  shot: Shot | null;
-  level: Colliders;
-  dt: number;
-  /** What her gun's shots do: how fast those that fly fly. */
-  weapon: WeaponTuning;
-  /**
-   * How far the shot fired reaches if it hits at once (the gun in her hand has a hitscan); `null`:
-   * it flies, at the weapon's speed.
-   */
-  hitscan?: HitscanTuning | null;
-  targets?: readonly Target[];
-}
-
 /** Seconds one of the player's shots flies before it is gone: `SHOOTING.reach` at its speed. */
 export function shotLifetime(weapon: WeaponTuning): number {
   return SHOOTING.reach / weapon.speed;
 }
 
-/** The shooting after a step: her shots, the shot's direction if it fired, the hits. */
-export interface ShootingStep extends FlightStep<Shots> {
+export interface FlyShotsParams {
+  level: Colliders;
+  dt: number;
+  /** What her gun's shots do: how fast those that fly fly. */
+  weapon: WeaponTuning;
+  targets?: readonly Target[];
+}
+
+/**
+ * One fixed step of her gun's shots in flight: they move (`stepFlight`), and the tracers age. Once
+ * a step, whatever her gun fires in it (`fireShot`). Gives the ids of the targets hit.
+ */
+export function flyShots(
+  shots: Shots,
+  { level, dt, weapon, targets = [] }: FlyShotsParams,
+): FlightStep<Shots> {
+  const flown = stepFlight(shots, { level, dt, targets, lifetime: shotLifetime(weapon) });
+
+  return {
+    state: {
+      ...flown.state,
+      tracers: flown.state.tracers
+        .map((tracer) => ({ ...tracer, age: tracer.age + dt }))
+        .filter((tracer) => tracer.age < SHOOTING.tracerLifetime),
+    },
+    hits: flown.hits,
+  };
+}
+
+export interface FireShotParams {
+  level: Colliders;
+  /** What her gun's shots do: how fast those that fly fly. */
+  weapon: WeaponTuning;
+  /**
+   * How far the shot reaches if it hits at once (the gun in her hand has a hitscan); `null`: it
+   * flies, at the weapon's speed.
+   */
+  hitscan?: HitscanTuning | null;
+  targets?: readonly Target[];
+}
+
+/** Her shots with one fired: its direction (`null`: none was), and whom it hit at once. */
+export interface ShotFired extends FlightStep<Shots> {
   fired: Vec3 | null;
 }
 
 /**
- * One fixed step of her gun's own firing: what is in flight moves (`stepFlight`), the tracers age,
- * then `shot` is fired, if there is one: at once with a `hitscan` (`fireHitscan`), else flying at
- * the `weapon`'s speed. Returns the shot's direction when it fired (a shot that points nowhere is
- * not), and the ids of the targets hit: those in flight first, then the shot's own.
+ * Her gun fires `shot`: at once with a `hitscan` (`fireHitscan`), else flying at the `weapon`'s
+ * speed from the next step on. Given only when the trigger asks for one and her gun may fire: when,
+ * and what firing does to its cooldown, its shots kept and its magazine, are the firing engine's
+ * and its lifecycle's (`pullTrigger`, `lib/fire.ts`; `canFire`, `fire`, `lib/weaponState.ts`), not
+ * this. A shot that points nowhere is not fired.
  */
-export function stepShooting(
+export function fireShot(
   shots: Shots,
-  { shot, level, dt, weapon, hitscan = null, targets = [] }: StepShootingParams,
-): ShootingStep {
-  const flown = stepFlight(shots, { level, dt, targets, lifetime: shotLifetime(weapon) });
-  const aged: Shots = {
-    ...flown.state,
-    tracers: flown.state.tracers
-      .map((tracer) => ({ ...tracer, age: tracer.age + dt }))
-      .filter((tracer) => tracer.age < SHOOTING.tracerLifetime),
-  };
+  shot: Shot,
+  { level, weapon, hitscan = null, targets = [] }: FireShotParams,
+): ShotFired {
+  if (hitscan) {
+    const scanned = fireHitscan(shots, shot, { hitscan, level, targets });
 
-  if (shot && hitscan) {
-    const scanned = fireHitscan(aged, shot, { hitscan, level, targets });
-
-    return {
-      state: scanned.state,
-      fired: scanned.direction,
-      hits: [...flown.hits, ...scanned.hits],
-    };
+    return { state: scanned.state, fired: scanned.direction, hits: scanned.hits };
   }
 
-  const launched = shot ? launch(aged, shot, weapon.speed) : null;
+  const launched = launch(shots, shot, weapon.speed);
 
-  return launched?.direction
-    ? { state: launched.state, fired: launched.direction, hits: flown.hits }
-    : { state: aged, fired: null, hits: flown.hits };
+  return { state: launched.state, fired: launched.direction, hits: [] };
 }

@@ -41,7 +41,7 @@ import {
  * `unequipping`), and keeps none of it. A transition its phase does not allow gives back the very
  * record it was given. When the trigger asks for a shot
  * is the firing engine's, by the weapon's mode (`pullTrigger`, `lib/fire.ts`: what it asks is kept
- * here, `ask`); what a shot is, each weapon's own (`stepShooting`, `fireRocket`, `launchGrenade`,
+ * here, `ask`); what a shot is, each weapon's own (`fireShot`, `fireRocket`, `launchGrenade`,
  * `stepSalvo`, the laser's beam): they ask the lifecycle whether the weapon may fire, and tell it
  * when it did.
  */

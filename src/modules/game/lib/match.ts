@@ -1,12 +1,12 @@
-import { characterTuningOf } from '@/modules/game/lib/character';
-import { applyControls, headingToward } from '@/modules/game/lib/controls';
-import { enemyTargets, type PlayerView } from '@/modules/game/lib/enemies';
+import { ageBackblasts } from '@/modules/game/lib/backblast';
+import type { BodiesPort } from '@/modules/game/lib/bodies';
+import type { LaserPort } from '@/modules/game/lib/cuttables';
+import { enemyTargets, type Noise, type PlayerView } from '@/modules/game/lib/enemies';
 import { stepEnemySounds } from '@/modules/game/lib/enemySounds';
+import { ageExplosions } from '@/modules/game/lib/explosions';
 import { type CutPiece, stepFragments } from '@/modules/game/lib/fragments';
-import type { GamePorts } from '@/modules/game/lib/game';
 import { inHand } from '@/modules/game/lib/inventory';
 import { beamEnd } from '@/modules/game/lib/laser';
-import { jumped, stepPlayer } from '@/modules/game/lib/physics';
 import { leftPlanted } from '@/modules/game/lib/planted';
 import { playerId } from '@/modules/game/lib/seats';
 import { clankLoudness, paceClatter } from '@/modules/game/lib/sound';
@@ -14,21 +14,14 @@ import type { GameInput } from '@/modules/game/lib/step/input';
 import type { MatchEvent } from '@/modules/game/lib/step/matchEvents';
 import { type MatchSetup, seatSetupOf } from '@/modules/game/lib/step/matchSetup';
 import type { MatchState, SeatState } from '@/modules/game/lib/step/matchState';
-import { stepBlasts } from '@/modules/game/lib/step/parts/blasts';
+import { type SharedField, stepBlasts } from '@/modules/game/lib/step/parts/blasts';
 import { stepSquad } from '@/modules/game/lib/step/parts/drones';
 import { stepFoes } from '@/modules/game/lib/step/parts/enemies';
-import { stepLaser } from '@/modules/game/lib/step/parts/laser';
-import { stepHerCharges } from '@/modules/game/lib/step/parts/planted';
-import {
-  knocked,
-  sounded,
-  type StepLog,
-  type StepScene,
-} from '@/modules/game/lib/step/parts/scene';
-import { stepSurvival } from '@/modules/game/lib/step/parts/vitals';
-import { stepArming, stepHerWeapon } from '@/modules/game/lib/step/parts/weapon';
-import { crosshairPoint } from '@/modules/game/lib/step/readouts';
-import { type GameBefore, ownerOf } from '@/modules/game/lib/step/state';
+import { steer, stepHer } from '@/modules/game/lib/step/parts/her';
+import { holdLaser, type Lasered, stepLaser } from '@/modules/game/lib/step/parts/laser';
+import { knocked, type StepScene } from '@/modules/game/lib/step/parts/scene';
+import { stepBolts, stepSurvival } from '@/modules/game/lib/step/parts/vitals';
+import { ownerOf } from '@/modules/game/lib/step/state';
 import { fighterTablesOf, weaponTablesOf } from '@/modules/game/lib/step/tables';
 import { isAlive } from '@/modules/game/lib/vitals';
 
@@ -44,12 +37,12 @@ import { isAlive } from '@/modules/game/lib/vitals';
 
 /**
  * A step of a match: the match after it, what it caused, and each seat's camera yaw (the keys turn
- * it too), in seat order.
+ * it too; `null` for one that asked nothing), in seat order.
  */
 export interface MatchStep {
   match: MatchState;
   events: MatchEvent[];
-  cameraYaws: number[];
+  cameraYaws: (number | null)[];
 }
 
 /**
@@ -64,17 +57,70 @@ function beamSeen({ laser, charging }: Pick<SeatState, 'laser' | 'charging'>): P
   return charging?.laser ? { from: charging.laser.origin, to: charging.laser.end } : null;
 }
 
+/** Her as the enemies see her: where the step found her. */
+function playerSeen(her: SeatState): PlayerView {
+  return {
+    position: her.player.position,
+    alive: isAlive(her.vitals),
+    velocity: her.player.velocity,
+    beam: beamSeen(her),
+  };
+}
+
+/** What a match's step asks of whoever runs it: the laser's work on meshes, and the worlds. */
+export interface MatchPorts<S, P extends CutPiece> {
+  laser: LaserPort<S, P>;
+  /**
+   * A physics engine's world for each seat, in seat order (`lib/bodies.ts`), each stepped once a
+   * step. None until the engine has loaded, and none in a test that needs none.
+   */
+  bodies?: readonly BodiesPort[];
+}
+
 export interface StepMatchParams<S, P extends CutPiece> {
-  /** What each player asks of the step, in seat order. */
-  inputs: readonly GameInput[];
+  /**
+   * What each player asks of the step, in seat order: an input for each time her part runs, in
+   * order. One, in single-player; online none while her inputs are late, and two while she catches
+   * up (`lib/online/inputQueue.ts`).
+   */
+  inputs: readonly (readonly GameInput[])[];
   /** Seconds: the fixed step (`STEP`). */
   dt: number;
   setup: MatchSetup;
-  ports: GamePorts<S, P>;
+  ports: MatchPorts<S, P>;
 }
 
-/** How many seats a match may have: one, until the rules have several players. */
-const SEATS = 1;
+/** Refuses what no match can be stepped with, and what its rules do not say yet. */
+function check<S, P extends CutPiece>(
+  { seats, shared }: MatchState,
+  { inputs, setup, ports: { bodies } }: StepMatchParams<S, P>,
+): void {
+  const count = seats.length;
+  if (
+    count === 0 ||
+    setup.seats.length !== count ||
+    inputs.length !== count ||
+    (bodies && bodies.length !== count)
+  ) {
+    throw new Error(
+      `A match steps every seat it has: this one has ${count}, its setup ${setup.seats.length}, ` +
+        `and it was given inputs for ${inputs.length} and ${bodies?.length ?? 'no'} physics worlds.`,
+    );
+  }
+  if (shared.enemies.length > 0) {
+    if (count > 1) {
+      throw new Error(
+        `A match of ${count} has no enemies: whom they chase of several players is no rule yet ` +
+          '(`createMatchSetup` makes a setup without them).',
+      );
+    }
+    // Her first input points at where they stood, and she moves against where they go: a second
+    // would point at where they stand already.
+    if (inputs[0].length !== 1) {
+      throw new Error(`A match with enemies takes one input a step, not ${inputs[0].length}.`);
+    }
+  }
+}
 
 /**
  * One fixed step of a whole match, in this order (each part reads what the ones before it did, and
@@ -88,7 +134,7 @@ const SEATS = 1;
  * 2. the enemies (`stepEnemies`), hearing the last step's noises; their bolts and rockets are
  *    launched;
  * 3. the player (`stepPlayer`), against the blocks and the enemies where they now stand;
- * 4. her weapon (`stepShooting`), her launcher, her grenade launcher (a grenade is made only
+ * 4. her weapon (`stepHerWeapon`), her launcher, her grenade launcher (a grenade is made only
  *    once the physics engine is in: `ports.bodies`) or her laser, as its fire mode reads the
  *    trigger (`pullTrigger`, `lib/fire.ts`) and its lifecycle allows (`lib/weaponState.ts`): time
  *    passes for every one of hers (`update`: cooldowns, a reload under way, and heat: the beam on
@@ -136,10 +182,20 @@ const SEATS = 1;
  * camera yaw. The laser's work on meshes goes through `ports.laser`, the physics engine's world
  * through `ports.bodies`; everything else is plain data.
  *
- * A match has one seat until the rules have several players: a match of any other size is refused,
- * as is an input for any other number of seats. Its parts are written for that one seat; a part
- * whose form for several hangs on what is not decided yet (whom the enemies chase, one physics
- * world or one a seat) is written for one, and the ports are the match's.
+ * **Nothing one player fires touches another.** Each seat's rockets, grenades and charges are her
+ * own list, with her own count of ids, flown in a physics engine's world of her own that holds her
+ * and no other player; her blasts, her drones and her beam meet her, the level and the enemies. So a
+ * seat in a match is a match of her alone, to the last digit, whoever plays beside her and in
+ * whatever order, and what the seats do share is only drawn and heard (the blasts going off). The
+ * pieces a beam cuts off are shared too, and another's beam meets them: a match of several is played
+ * on a port that cuts nothing (`NO_LASER_PORT`), so there are none.
+ *
+ * **Her part runs once for each input of hers** (1, 3 and 4, `stepHer`, `step/parts/her.ts`), and
+ * the rest once a step, whatever she asks: with none, her input is late, and the match goes on round
+ * her. With several, parts 1, 3 and 4 follow one another for each.
+ *
+ * **Enemies need a match of one**, and one input a step: they chase one player, and whom they would
+ * chase of several is no rule yet. What they fire is seat 0's to fly, as her own is.
  *
  * The order is here; the parts are in `lib/step/parts/`, each a function of the match as the parts
  * before it left it: her weapon picked and fired (`weapon.ts`: 1 and 4), the enemies
@@ -152,220 +208,231 @@ const SEATS = 1;
  */
 export function stepMatch<S, P extends CutPiece>(
   match: MatchState,
-  { inputs, dt, setup: matchSetup, ports }: StepMatchParams<S, P>,
+  params: StepMatchParams<S, P>,
 ): MatchStep {
-  if (
-    match.seats.length !== SEATS ||
-    matchSetup.seats.length !== SEATS ||
-    inputs.length !== SEATS
-  ) {
-    throw new Error(
-      `A match has ${SEATS} seat until Phase 2 of the several players plan puts several players ` +
-        `in the rules: this one has ${match.seats.length}, its setup ${matchSetup.seats.length}, ` +
-        `and ${inputs.length} inputs.`,
-    );
-  }
-  const seat = 0;
-  const [her] = match.seats;
-  const { shared } = match;
-  const [input] = inputs;
-  // What she plays, as one setup: her own and the match's, the same object step after step.
-  const setup = seatSetupOf(matchSetup, seat);
-  const { level, tuning } = setup;
-  const alive = isAlive(her.vitals);
-  const armoury = weaponTablesOf(setup);
+  check(match, params);
+  const { inputs, dt, setup: matchSetup, ports } = params;
+  const { seats, shared } = match;
+  const { level, tuning, world } = matchSetup.shared;
   /** What this step causes outside itself, in order: whose each is, and where. */
   const events: MatchEvent[] = [];
-  // Her own sounds are made where she stood as the step began.
-  const log: StepLog = { events, noises: [], seat, stood: her.player.position };
-  const before: GameBefore = {
-    player: her.player.position,
-    enemies: shared.enemies,
-    drones: her.drones,
-    fragments: shared.fragments,
-    rockets: shared.rockets,
-    grenades: shared.grenades,
-    planted: shared.planted,
-    targeting: her.targeting,
-  };
+  /** What it makes that enemies can hear. */
+  const noises: Noise[] = [];
+  const scenes = seats.map((her, seat): StepScene => {
+    // What she plays, as one setup: her own and the match's, the same object step after step.
+    const setup = seatSetupOf(matchSetup, seat);
 
-  // 1. The weapon she picks, and the switch to it (`stepArming`). Then ←/→ turn the camera like
-  // the mouse does, and she turns to what the crosshair is on (an enemy where it stood, else a
-  // block or the floor), or to the circle of a salvo she charges or sends, walking or standing.
-  // While down, you can still look around, but not move or turn.
-  const arming = stepArming(her, { setup, input, alive, armoury, dt, log });
-  const { intent } = input;
-  const pointedAt = alive
-    ? arming.salvo.phase === 'idle'
-      ? crosshairPoint(setup, shared, input.aim)
-      : arming.salvo.center
-    : null;
-  const controlled = applyControls(
-    alive ? intent : { forward: 0, strafe: 0, turn: intent.turn, jump: false },
-    {
-      aim: { cameraYaw: input.cameraYaw, heading: her.heading },
-      pointing: pointedAt && headingToward(her.player.position, pointedAt),
+    return {
+      setup,
       dt,
-    },
-  );
-  const scene: StepScene = {
-    setup,
-    input,
-    dt,
-    alive,
-    me: playerId(seat),
-    armoury,
-    fighters: fighterTablesOf(setup),
-    bodies: ports.bodies,
-    log,
-  };
-
-  // 2. Enemies move first and never into the player, so the player can treat them as solid.
-  const foes = stepFoes(shared, {
-    scene,
-    player: {
-      position: her.player.position,
-      alive,
-      velocity: her.player.velocity,
-      beam: beamSeen(her),
-    },
-    noises: shared.noises,
+      alive: isAlive(her.vitals),
+      me: playerId(seat),
+      armoury: weaponTablesOf(setup),
+      fighters: fighterTablesOf(setup),
+      bodies: ports.bodies?.[seat],
+      // Her own sounds are made where she stood as the step began.
+      log: { events, noises, seat, stood: her.player.position },
+    };
   });
 
-  // 3. The player, against the blocks and the enemies where they now stand.
+  // 1. The weapon she picks and the switch to it, the camera's yaw, her heading and her move: what
+  // she asks with her first input, before the enemies move.
+  const firsts = scenes.map((scene, seat) => {
+    const [input] = inputs[seat];
+
+    return input ? steer(seats[seat], { scene, input, enemies: shared.enemies }) : null;
+  });
+
+  // 2. Enemies move first and never into the player, so the player can treat them as solid. They
+  // see seat 0: with any, she is the only one.
+  const foes = stepFoes(
+    { enemies: shared.enemies, bolts: shared.bolts, rockets: shared.rockets[0] },
+    { scene: scenes[0], player: playerSeen(seats[0]), noises: shared.noises },
+  );
+
+  // 3 and 4. Each player, against the blocks and the enemies where they now stand; the charges she
+  // has planted, each on what it is on; and her weapon, the one in her hand, fired as its mode reads
+  // the trigger.
   const targets = enemyTargets(foes.enemies);
-  const character = characterTuningOf(setup);
-  const moved = stepPlayer(her.player, {
-    input: controlled.move,
-    level: { halfExtent: level.halfExtent, blocks: [...level.blocks, ...targets] },
-    dt,
-    // Shift held, she runs; let go, she walks (her acceleration takes her from one to the other).
-    speed: input.run ? character.speed : character.walkSpeed,
-  });
-  if (jumped(her.player, moved)) {
-    sounded(log, 'jump', null);
-  }
-
-  // 4. The charges she has planted: each on its enemy where it now stands, and F sets off those
-  // armed. Then her weapon: the one in her hand, fired as its mode reads the trigger.
-  const charges = stepHerCharges(shared.planted, { scene, enemies: foes.enemies });
-  const held = inHand(setup.carried, arming.armed);
-  const fired = stepHerWeapon(
-    {
-      weapons: arming.weapons,
-      shots: her.shots,
-      salvo: arming.salvo,
-      rockets: foes.rockets,
-      grenades: shared.grenades,
-      planted: charges.planted,
-    },
-    {
-      scene,
-      player: moved,
-      arming,
-      held,
-      targets,
-      enemies: foes.enemies,
-      lastBeam: her.laser.beam,
-      lastCharge: her.charging,
-    },
+  const turns = seats.map((her, seat) =>
+    stepHer(
+      {
+        her,
+        rockets: seat === 0 ? foes.rockets : shared.rockets[seat],
+        grenades: shared.grenades[seat],
+        planted: shared.planted[seat],
+      },
+      {
+        scene: scenes[seat],
+        inputs: inputs[seat],
+        first: firsts[seat],
+        enemies: foes.enemies,
+        targets,
+      },
+    ),
   );
 
-  // 5. The drones keep up with the player and shoot whatever comes close, and their interceptors
+  // 5. The drones keep up with their player and shoot whatever comes close, and their interceptors
   // stop what the enemies fired.
-  const squad = stepSquad(
-    {
-      drones: her.drones,
-      droneShots: her.droneShots,
-      interceptions: her.interceptions,
-      bolts: foes.bolts,
-      rockets: fired.rockets,
-      grenades: fired.grenades,
-    },
-    { scene, owner: ownerOf(moved, her.vitals), targets },
-  );
+  let { bolts } = foes;
+  const squads = turns.map((turn, seat) => {
+    const her = seats[seat];
+    const squad = stepSquad(
+      {
+        drones: her.drones,
+        droneShots: her.droneShots,
+        interceptions: her.interceptions,
+        bolts,
+        rockets: turn.rockets,
+        grenades: turn.grenades,
+      },
+      { scene: scenes[seat], owner: ownerOf(turn.player, her.vitals), targets },
+    );
+    ({ bolts } = squad);
+
+    return squad;
+  });
 
   // 6 and 7. What her shots and the drones' hit, then what the launchers fired: every burst an
-  // explosion, every rocket fired a backblast behind its tube.
-  const field = stepBlasts(
-    {
-      player: moved,
-      enemies: foes.enemies,
-      vitals: her.vitals,
-      enemiesDown: shared.enemiesDown,
-      rockets: squad.rockets,
-      grenades: squad.grenades,
-      explosions: shared.explosions,
-      backblasts: shared.backblasts,
-      fragments: shared.fragments,
-    },
-    {
-      scene,
-      gunHits: fired.hits,
-      droneHits: squad.hits,
-      enemyBackblasts: foes.backblasts,
-      herBackblast: fired.backblast,
-      herBursts: fired.burst ? [fired.burst, ...charges.bursts] : charges.bursts,
-    },
-  );
+  // explosion, every rocket fired a backblast behind its tube. Each seat's on what the one before
+  // it left of what they share.
+  let ground: SharedField = {
+    enemies: foes.enemies,
+    enemiesDown: shared.enemiesDown,
+    explosions: ageExplosions(shared.explosions, dt),
+    backblasts: ageBackblasts(shared.backblasts, dt),
+    fragments: shared.fragments,
+  };
+  const fields = squads.map((squad, seat) => {
+    const turn = turns[seat];
+    const field = stepBlasts(
+      {
+        player: turn.player,
+        enemies: ground.enemies,
+        vitals: seats[seat].vitals,
+        enemiesDown: ground.enemiesDown,
+        rockets: squad.rockets,
+        grenades: squad.grenades,
+        explosions: ground.explosions,
+        backblasts: ground.backblasts,
+        fragments: ground.fragments,
+      },
+      {
+        scene: scenes[seat],
+        gunHits: turn.hits,
+        droneHits: squad.hits,
+        enemyBackblasts: seat === 0 ? foes.backblasts : [],
+        herBackblasts: turn.backblasts,
+        herBursts: turn.bursts,
+      },
+    );
+    ground = field;
+
+    return field;
+  });
 
   // 8. The pieces of what has been cut up fall, tumble and settle, and are heard knocking into
   // things: the hardest knocks, a few a second, each as loud as it was hard.
-  const pieces = stepFragments(field.fragments, level, dt);
+  const pieces = stepFragments(ground.fragments, level, dt);
   const clattered = paceClatter(shared.clatter, { knocks: pieces.knocks, dt });
   for (const knock of clattered.heard) {
-    knocked(log, 'clank', { at: knock.at, loudness: clankLoudness(knock) });
+    knocked(scenes[0].log, 'clank', { at: knock.at, loudness: clankLoudness(knock) });
   }
 
-  // 9. The laser: its beam, on as part 4 found it, where it goes, and what it cuts through this
-  // step.
-  const cut = stepLaser(
-    {
-      enemies: field.enemies,
-      fragments: pieces.fragments,
+  // 9. The lasers: each one's beam, on as part 4 found it, where it goes, and what it cuts through
+  // this step: the enemies, the pieces, and the rockets that are hers to fly.
+  let { enemies, enemiesDown } = ground;
+  let { fragments } = pieces;
+  const cuts = fields.map((field, seat) => {
+    const turn = turns[seat];
+    const her = seats[seat];
+    const scene = scenes[seat];
+    const lasered: Lasered = {
+      enemies,
+      fragments,
       rockets: field.rockets,
       laser: her.laser,
-      enemiesDown: field.enemiesDown,
-    },
-    {
+      enemiesDown,
+    };
+    if (turn.beamHeld) {
+      return holdLaser(lasered, { beam: her.beam, log: scene.log });
+    }
+    const cut = stepLaser(lasered, {
       scene,
       port: ports.laser,
-      before,
-      beamOn: fired.beamOn,
+      before: {
+        enemies: shared.enemies,
+        fragments: shared.fragments,
+        rockets: shared.rockets[seat],
+      },
+      sight: turn.sight,
       feet: field.player.position,
-      hold: held.hold,
-    },
-  );
+      hold: inHand(scene.setup.carried, turn.armed).hold,
+    });
+    ({ enemies, fragments, enemiesDown } = cut);
 
-  // 10. Enemy bolts fly, and hurt the player when they land. Then what her drones repair, her own
-  // healing, her going down and her respawn.
-  const survived = stepSurvival(
-    {
-      vitals: field.vitals,
-      bolts: squad.bolts,
-      player: field.player,
-      heading: controlled.heading,
-      drones: squad.drones,
-      weapons: fired.weapons,
-      armed: arming.armed,
-      switching: arming.switching,
-      charging: fired.charging,
-      before,
-    },
-    { scene, enemies: cut.enemies },
-  );
+    return cut;
+  });
 
-  // Every hurt of the step has landed: a charge on an enemy it felled is gone, with no burst. If she
-  // went down, all of hers burst in the next step (part 4).
-  const planted = leftPlanted(fired.planted, cut.enemies);
+  // 10. Enemy bolts fly, and hurt the player when they land: seat 0, as part 2 has it. Then what her
+  // drones repair, her own healing, her going down and her respawn, at her seat's spawn.
+  const shotAt = stepBolts(
+    { bolts, vitals: fields[0].vitals },
+    { scene: scenes[0], player: fields[0].player, enemies },
+  );
+  const after = turns.map((turn, seat): SeatState => {
+    const her = seats[seat];
+    const squad = squads[seat];
+    const cut = cuts[seat];
+    const survived = stepSurvival(
+      {
+        vitals: seat === 0 ? shotAt.vitals : fields[seat].vitals,
+        player: fields[seat].player,
+        heading: turn.heading,
+        drones: squad.drones,
+        weapons: turn.weapons,
+        armed: turn.armed,
+        switching: turn.switching,
+        charging: turn.charging,
+        before: { player: her.player.position, drones: her.drones, targeting: her.targeting },
+      },
+      { scene: scenes[seat], spawn: matchSetup.seats[seat].spawn },
+    );
+
+    return {
+      player: survived.player,
+      heading: survived.heading,
+      vitals: survived.vitals,
+      armed: survived.armed,
+      previousArmed: turn.previousArmed,
+      switching: survived.switching,
+      weapons: survived.weapons,
+      shots: turn.shots,
+      salvo: turn.salvo,
+      targeting: turn.targeting,
+      // The weapon is on what its beam is on, while it has one.
+      aim: cut.aim ?? turn.aim,
+      laser: cut.laser,
+      beam: cut.beam,
+      charging: survived.charging,
+      drones: survived.drones,
+      droneShots: squad.droneShots,
+      interceptions: squad.interceptions,
+      before: survived.before,
+    };
+  });
+
+  // Every hurt of the step has landed: a charge on an enemy it felled is gone, with no burst. Hers
+  // that went down all burst in the next step (part 4).
+  const planted = turns.map((turn) => leftPlanted(turn.planted, enemies));
 
   // 11. The enemies' own sounds, now that this step has settled who moved, fought and fell.
   const sounds = stepEnemySounds(shared.enemySounds, {
-    before: survived.before.enemies,
-    after: cut.enemies,
+    before: shared.enemies,
+    after: enemies,
     tuning: tuning.enemies,
     sounds: tuning.enemySounds,
-    seed: setup.world.seed,
+    seed: world.seed,
     dt,
   });
   for (const cue of sounds.cues) {
@@ -373,60 +440,39 @@ export function stepMatch<S, P extends CutPiece>(
   }
 
   // Health is reported in whole points, when they change.
-  const health = Math.ceil(survived.vitals.health);
-  if (health !== Math.ceil(her.vitals.health)) {
-    events.push({ kind: 'health', health, seat });
-  }
-
-  const {
-    player: feet,
-    drones: squadBefore,
-    targeting: aimedBefore,
-    ...sharedBefore
-  } = survived.before;
+  after.forEach(({ vitals }, seat) => {
+    const health = Math.ceil(vitals.health);
+    if (health !== Math.ceil(seats[seat].vitals.health)) {
+      events.push({ kind: 'health', health, seat });
+    }
+  });
 
   return {
     match: {
-      seats: [
-        {
-          player: survived.player,
-          heading: survived.heading,
-          vitals: survived.vitals,
-          armed: survived.armed,
-          previousArmed: arming.previousArmed,
-          switching: survived.switching,
-          weapons: survived.weapons,
-          shots: fired.shots,
-          salvo: fired.salvo,
-          targeting: fired.targeting,
-          // The weapon is on what its beam is on, while it has one.
-          aim: cut.aim ?? fired.aim,
-          laser: cut.laser,
-          beam: cut.beam,
-          charging: survived.charging,
-          drones: survived.drones,
-          droneShots: squad.droneShots,
-          interceptions: squad.interceptions,
-          before: { player: feet, drones: squadBefore, targeting: aimedBefore },
-        },
-      ],
+      seats: after,
       shared: {
-        enemies: cut.enemies,
-        bolts: survived.bolts,
-        rockets: cut.rockets,
-        grenades: field.grenades,
+        enemies,
+        bolts: shotAt.bolts,
+        rockets: cuts.map(({ rockets }) => rockets),
+        grenades: fields.map(({ grenades }) => grenades),
         planted,
-        explosions: field.explosions,
-        backblasts: field.backblasts,
+        explosions: ground.explosions,
+        backblasts: ground.backblasts,
         enemySounds: sounds.tracks,
-        fragments: cut.fragments,
+        fragments,
         clatter: clattered.room,
-        noises: log.noises,
-        enemiesDown: cut.enemiesDown,
-        before: sharedBefore,
+        noises,
+        enemiesDown,
+        before: {
+          enemies: shared.enemies,
+          fragments: shared.fragments,
+          rockets: shared.rockets,
+          grenades: shared.grenades,
+          planted: shared.planted,
+        },
       },
     },
     events,
-    cameraYaws: [controlled.cameraYaw],
+    cameraYaws: turns.map(({ cameraYaw }) => cameraYaw),
   };
 }

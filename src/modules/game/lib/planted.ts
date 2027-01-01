@@ -19,7 +19,7 @@ import { add, dot, length, lerp, sub, unit, UP } from '@/modules/game/lib/vec3';
  * trigger held shows where one would go and whether it may (`plantSpot`), and letting go of it
  * plants it there (`stepPlanting`). Planted, it sticks to the level or to an enemy, which it
  * follows as it walks and turns; it is placed, attached, then armed (`plantPhase`), and only an
- * armed one bursts when she sets it off (`stepPlanted`). Her going down bursts every one of hers,
+ * armed one bursts when she sets it off (`burstPlanted`). Her going down bursts every one of hers,
  * armed or not. Every other end takes it away with no burst: its enemy down, or its time run out.
  *
  * Exact on boxes, as `castRay` is: the physics engine's world is never asked, and nothing pushes
@@ -317,37 +317,32 @@ function followed(charge: PlantedCharge, enemies: readonly Enemy[]): PlantedChar
     : null;
 }
 
-export interface StepPlantedParams {
+export interface MovePlantedParams {
   /** Every weapon she plants as tuned now, by its id. */
   plants: Readonly<Record<string, PlantTuning>>;
   /** The enemies where they now stand. */
   enemies: readonly Enemy[];
-  blocks: readonly Box[];
-  /** Whose armed charges are set off in this step; `null`: nobody's. */
-  detonate: Shooter | null;
-  /** Who is down: all of theirs burst in this step, armed or not; `null`: nobody. */
-  down: Shooter | null;
   dt: number;
 }
 
 /**
- * The charges planted `dt` seconds on, each settled once (`endFlight`): it follows what it is stuck
- * to and goes on through its life; one whose enemy is down, whose time has run out or whose weapon
- * is gone is gone, with no burst; and every armed one of `detonate`'s bursts where it is, and every
- * one of `down`'s. The very same charges when there are none.
+ * The charges planted `dt` seconds on: each follows what it is stuck to and goes on through its
+ * life; one whose enemy is down, whose time has run out or whose weapon is gone is gone, with no
+ * burst. Once a step, whoever sets any off in it (`burstPlanted`). The very same charges when there
+ * are none.
  */
-export function stepPlanted(
+export function movePlanted(
   planted: PlantedCharges,
-  { plants, enemies, blocks, detonate, down, dt }: StepPlantedParams,
-): Ended<PlantedCharge> {
+  { plants, enemies, dt }: MovePlantedParams,
+): PlantedCharges {
   if (planted.flying.length === 0) {
-    return { state: planted, bursts: [], ended: [] };
+    return planted;
   }
 
   return endFlight(
     planted,
     planted.flying.map((before): Fate<PlantedCharge> => {
-      const { id, weapon, by } = before;
+      const { id, weapon } = before;
       const tuning = plants[weapon];
       const now = followed(before, enemies);
       const age = before.age + dt;
@@ -355,10 +350,39 @@ export function stepPlanted(
         return { kind: 'gone', id };
       }
 
-      const charge: PlantedCharge = { ...now, age, phase: plantPhase(age, tuning) };
-      if (by !== down && (by !== detonate || charge.phase !== 'armed')) {
+      return { kind: 'flies', projectile: { ...now, age, phase: plantPhase(age, tuning) } };
+    }),
+  ).state;
+}
+
+export interface BurstPlantedParams extends BurstPointParams {
+  /** Whose burst. */
+  by: Shooter;
+  /** Only those armed: she set them off. Else all of them, armed or not: she is down. */
+  armedOnly: boolean;
+}
+
+/**
+ * The charges `by` planted burst where they are, each once (`endFlight`): the armed ones, or every
+ * one. The very same charges when none does.
+ */
+export function burstPlanted(
+  planted: PlantedCharges,
+  { by, armedOnly, enemies, blocks }: BurstPlantedParams,
+): Ended<PlantedCharge> {
+  const goes = (charge: PlantedCharge) =>
+    charge.by === by && (!armedOnly || charge.phase === 'armed');
+  if (!planted.flying.some(goes)) {
+    return { state: planted, bursts: [], ended: [] };
+  }
+
+  return endFlight(
+    planted,
+    planted.flying.map((charge): Fate<PlantedCharge> => {
+      if (!goes(charge)) {
         return { kind: 'flies', projectile: charge };
       }
+      const { id, weapon } = charge;
       const burst: Burst = {
         id,
         at: burstPoint(charge, { enemies, blocks }),

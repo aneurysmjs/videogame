@@ -161,7 +161,7 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     for a key with nothing on it; the step then puts the one in her hand away (`unequip`) and
     drops a salvo of it. **The orchestration is the step's, the firing each weapon's**: in
     parts 1 and 4 the step only calls these, and each kind of weapon only says whether it fired: her gun's
-    `stepShooting` is handed a shot only once its weapon may fire (phase 4; it had kept the
+    `fireShot` is handed a shot only once its weapon may fire (phase 4; it had kept the
     click itself before), a rocket
     goes as `fireRocket` and a grenade as `launchGrenade` once their weapon may, and a salvo
     (`stepSalvo`) charges only when it may and sends its grenades through `fire`. Then a
@@ -419,7 +419,7 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     meets it at once. The crosshair's point (`aimPoint`), the laser's beam (`castBeam`) and a
     flying shot's sweep (`sweepProjectile`) go through it, each as it was: `lib/ray.ts` is
     unchanged.
-  - **Her gun's shot** (`fireHitscan`, called by `stepShooting` when her weapon has a
+  - **Her gun's shot** (`fireHitscan`, called by `fireShot` when her weapon has a
     `hitscan`): a ray from her muzzle toward the crosshair's point (`aimShot`, as before), out
     to the weapon's `range`. It meets the blocks, the floor and the enemies still up after part
     2, and nothing else (not the drones, the pieces, the rockets nor her), and goes through
@@ -1055,7 +1055,7 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     `lib/charge.test.ts` ("lockOn") and `lib/game.test.ts` (an aim 7° off a soldier misses it
     without an area and hits it with one of 8°, her moves the same).
   - **In the step** (part 4): the weapon's charge steps before it fires; `charged.fires` stands
-    in for `pullTrigger`'s `wants`, so the shot is fired as any hitscan shot is (`stepShooting`,
+    in for `pullTrigger`'s `wants`, so the shot is fired as any hitscan shot is (`fireShot`,
     `fireHitscan`), aimed by `aimShot` at the crosshair as it is in that step, and hit in part 6
     through the damage resolver. While it charges the step aims too, and the warning laser is the
     line the shot would take: `scanLine` (`lib/shooting.ts`), which `fireHitscan` itself uses, so

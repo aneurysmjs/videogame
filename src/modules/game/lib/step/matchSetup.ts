@@ -1,5 +1,9 @@
+import { levelOf, type Loadout } from '@/modules/game/lib/content';
+import { createEnemyWorld } from '@/modules/game/lib/enemies';
 import { keptForEach } from '@/modules/game/lib/kept';
-import type { GameSetup } from '@/modules/game/lib/step/setup';
+import type { Vec3 } from '@/modules/game/lib/level';
+import { spawnsOf } from '@/modules/game/lib/online/spawns';
+import { type GameSetup, type GameSetupParams, loadedOf } from '@/modules/game/lib/step/setup';
 
 /**
  * What a match is played on, and with (`MatchSetup`): what its seats share, and what each plays
@@ -18,8 +22,13 @@ export type SharedSetup = Pick<
   'level' | 'content' | 'world' | 'tuning' | 'mode' | 'untouchable'
 >;
 
-/** What a seat plays with, all from her loadout: her character, her weapons and her drones. */
-export type SeatSetup = Pick<GameSetup, 'character' | 'carried' | 'drones'>;
+/**
+ * What a seat plays with: her character, her weapons and her drones, all from her loadout, and
+ * where she starts and comes back.
+ */
+export interface SeatSetup extends Pick<GameSetup, 'character' | 'carried' | 'drones'> {
+  spawn: Vec3;
+}
 
 export interface MatchSetup {
   shared: SharedSetup;
@@ -37,7 +46,12 @@ const seatSetups = new WeakMap<MatchSetup, readonly GameSetup[]>();
 export function seatSetupOf(match: MatchSetup, seat: number): GameSetup {
   let setups = seatSetups.get(match);
   if (!setups) {
-    setups = match.seats.map((own) => ({ ...match.shared, ...own }));
+    setups = match.seats.map(({ character, carried, drones }) => ({
+      ...match.shared,
+      character,
+      carried,
+      drones,
+    }));
     seatSetups.set(match, setups);
   }
   const setup = setups[seat];
@@ -54,8 +68,58 @@ export function seatSetupOf(match: MatchSetup, seat: number): GameSetup {
  */
 export const matchSetupOf: (setup: GameSetup) => MatchSetup = keptForEach((setup: GameSetup) => {
   const { character, carried, drones, ...shared } = setup;
-  const match: MatchSetup = { shared, seats: [{ character, carried, drones }] };
+  const match: MatchSetup = {
+    shared,
+    seats: [{ character, carried, drones, spawn: setup.level.spawn }],
+  };
   seatSetups.set(match, [setup]);
 
   return match;
 });
+
+export interface MatchSetupParams extends Pick<
+  GameSetupParams,
+  'content' | 'level' | 'tuning' | 'seed'
+> {
+  /**
+   * What each player plays, in seat order: as many seats as there are. Each is played as it is
+   * given, not checked here against her caps: whoever takes one from a page checks it first
+   * (`playedLoadout`). A character or a type of drone there is not throws.
+   */
+  loadouts: readonly Loadout[];
+}
+
+/**
+ * The setup for a match of several players on the level `level`: a seat for each of `loadouts`, each
+ * with a spawn of her own (`spawnsOf`, the level's own for seat 0), and no enemies, whoever the
+ * level has: whom they would chase of several players is no rule yet. A level with no room for a
+ * spawn for every seat throws.
+ */
+export function createMatchSetup({
+  content,
+  level: id,
+  tuning,
+  seed,
+  loadouts,
+}: MatchSetupParams): MatchSetup {
+  const level = { ...levelOf(content, id), enemies: [] };
+  const spawns = spawnsOf(level, loadouts.length);
+  if (loadouts.length === 0 || spawns.length < loadouts.length) {
+    throw new Error(`The level "${id}" has room for ${spawns.length}, not ${loadouts.length}.`);
+  }
+
+  return {
+    shared: {
+      level,
+      content,
+      world: createEnemyWorld(level, [], seed),
+      tuning,
+      mode: 'fighting',
+      untouchable: false,
+    },
+    seats: loadouts.map((loadout, seat) => ({
+      ...loadedOf(content, loadout),
+      spawn: spawns[seat],
+    })),
+  };
+}

@@ -99,7 +99,9 @@ src/modules/game/
     match.ts    # a match's step: stepMatch(match, { inputs, dt, setup, ports }) → { match,
                 #   events, cameraYaws }, StepMatchParams and MatchStep. The order of its
                 #   eleven parts and nothing else: what it steps, reads and causes, and each
-                #   part's rules, are in step/. One seat, until several players
+                #   part's rules, are in step/. Several seats, each with a world of her own
+                #   (MatchPorts), her inputs none, one or two a step
+    noLaserPort.ts # NO_LASER_PORT: a LaserPort that cuts nothing, for a match no engine draws
     step/       # what the step is made of, a file each, and its parts (parts/):
                 #   state.ts (GameState, the whole game as plain data, and createGameState;
                 #   HerShots, the shots of each gun she carries, by its id; Charging,
@@ -108,11 +110,13 @@ src/modules/game/
                 #   respawnEnemies; resquadGame, her squad changed in a game going on: the
                 #   arena's switch),
                 #   matchState.ts (MatchState: each seat's own, SeatState, and what they
-                #   share, SharedState, with SeatBefore and SharedBefore; matchOfGame and
-                #   gameOfMatch, a game as the match of one it is and back),
+                #   share, SharedState, with SeatBefore and SharedBefore; FiredBySeat, each
+                #   seat's rockets, grenades and charges; matchOfGame and gameOfMatch, a game
+                #   as the match of one it is and back; createMatchState, one as it starts),
                 #   matchSetup.ts (MatchSetup: SharedSetup and each seat's SeatSetup;
                 #   seatSetupOf, a seat's GameSetup, made once; matchSetupOf, the match a
-                #   game of a setup is, its seat playing that setup itself),
+                #   game of a setup is, its seat playing that setup itself;
+                #   createMatchSetup, one of several players, with no enemies),
                 #   setup.ts (GameSetup, what a game is played on, the character played
                 #   included, and gameSetup; retuneSetup; squadOf, her loadout's drones in
                 #   lane order, by their types' order; resquadSetup; gunsOf, the guns she
@@ -154,15 +158,17 @@ src/modules/game/
                 #   moversOf; weapon.ts, stepArming, part 1: the weapon picked and the
                 #   switch to it, and stepHerWeapon, part 4: her weapons' lifecycle and the
                 #   one in her hand fired; throw.ts, stepHerThrow, the grenade she throws by hand
-                #   and its arc, called by part 4; planted.ts, stepHerCharges, the charges
-                #   planted and F, and stepHerPlanting, the one in her hand, both in part 4;
+                #   and its arc, called by part 4; planted.ts, moveHerCharges and
+                #   setOffCharges, the charges planted and F, and stepHerPlanting, the one in
+                #   her hand, all in part 4; her.ts, steer and stepHer, a player's own part (1,
+                #   3 and 4), once for each of her inputs;
                 #   aim.ts, where her shot goes: aimShot,
                 #   sightedShot, rocketShot, coneNow; enemies.ts, stepFoes, part 2;
                 #   drones.ts, stepSquad, part 5: her drones and what their interceptors
                 #   stop; blasts.ts, stepBlasts, parts 6 and 7: the hits, the rockets and
                 #   grenades, their bursts (explode: everything one burst does, whatever
                 #   burst), the backblasts; laser.ts, stepLaser, part 9,
-                #   and aimLaser; vitals.ts, stepSurvival, part 10: the bolts, her drones'
+                #   and aimLaser; vitals.ts, stepBolts and stepSurvival, part 10: the bolts, her drones'
                 #   repair, her health and respawn)
     inventory.ts # her weapons on their keys and the switch between them (phase 10): Carried
                 #   (her loadout's weapons in key order: GameSetup.carried), WeaponKey,
@@ -185,7 +191,8 @@ src/modules/game/
                 #   slots, the one place carries.drones is read), loadoutProblems (a loadout
                 #   against her arsenal and caps, one beam at most, her drones filling her slots
                 #   with types there are: LoadoutProblem, part, check, items, message;
-                #   contentProblems checks her file's with it, as a pick)
+                #   contentProblems checks her file's with it, as a pick), playedLoadout (a pick,
+                #   or her character's own for one she may not play)
     physics.ts  # stepPlayer(state, { input, level, dt }) → next state; a jump, and one more in
                 #   the air (risingOnAirJump); knock (a blast throws her)
     controls.ts # intent + camera + pointer → camera yaw, heading (to the pointer) and MoveInput
@@ -212,8 +219,8 @@ src/modules/game/
                 #   the targets and the floor between near and far, and which target);
                 #   HitscanTuning (range)
     shooting.ts # aim (aimPoint; weaponPoseFor and muzzleFor: her weapon pointed at a point,
-                #   and its muzzle), projectiles in flight (stepFlight, launch, sweepProjectile)
-                #   and her gun firing (stepShooting: handed a shot once her gun may fire, it
+                #   and its muzzle), projectiles in flight (stepFlight, flyShots, launch, sweepProjectile)
+                #   and her gun firing (fireShot: handed a shot once her gun may fire, it
                 #   fires it, flying or at once: fireHitscan, a Tracer kept to be drawn, in Shots);
                 #   scanLine, the line a hitscan shot takes (its shot, and a charge's warning laser)
     tracerLook.ts # how a tracer is drawn (tracerStreak: the streak from the muzzle to the hit
@@ -294,7 +301,7 @@ src/modules/game/
     planted.ts  # charges planted by hand (PlantTuning): plantSpot (where one would go, and whether
                 #   she reaches and sees it), stepPlanting (held, let go of, called off),
                 #   PlantedCharge and what it is on, plantPhase (placing, attached, armed),
-                #   stepPlanted (each follows what it is on, and bursts or is gone once),
+                #   movePlanted (each follows what it is on) and burstPlanted (each bursts once),
                 #   leftPlanted (an enemy down takes those on it along), plantedBy (what counts
                 #   against a cap), plantedBetween (for a frame); PLANT_SETTINGS
     shrapnel.ts # what a burst throws out besides its blast (ShrapnelTuning: count, damage,

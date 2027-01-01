@@ -3,7 +3,7 @@
  * the weapon's behaviour, kept apart from what the weapon fires: her weapons' lifecycle
  * (`lib/weaponState.ts`) reads it to say whether the weapon in her hand may fire (`canFire`),
  * spends a round as it fires (`fire`), and begins a reload (`reload`); the shot, the rocket or the
- * grenade itself (`stepShooting`, `fireRocket`, `launchGrenade`) knows nothing of rounds.
+ * grenade itself (`fireShot`, `fireRocket`, `launchGrenade`) knows nothing of rounds.
  *
  * A weapon with no magazine (`WeaponDefinition.magazine`) fires without one. A magazine is
  * reloaded whole: it is full again `reload` seconds after the reload began (`loadMagazine`), and

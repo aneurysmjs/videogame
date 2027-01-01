@@ -16,14 +16,15 @@ import {
 import type { Vec3 } from '@/modules/game/lib/level';
 import { rocketBody, type Rockets } from '@/modules/game/lib/rockets';
 import { aimPoint, muzzleFor, type Shot } from '@/modules/game/lib/shooting';
-import { hum, sizzle } from '@/modules/game/lib/sound';
+import { type BeamLanding, hum, type LoopTone, sizzle } from '@/modules/game/lib/sound';
 import {
   GAME_CUTTABLES,
   type GameCutBefore,
   type GameCutWorld,
 } from '@/modules/game/lib/step/cuttables';
+import type { AimRay } from '@/modules/game/lib/step/input';
 import type { AimShotParams } from '@/modules/game/lib/step/parts/aim';
-import { sounded, type StepScene } from '@/modules/game/lib/step/parts/scene';
+import { sounded, type StepLog, type StepScene } from '@/modules/game/lib/step/parts/scene';
 import type { Hold } from '@/modules/game/lib/weapon';
 
 /**
@@ -76,6 +77,16 @@ function aimLaser<S, P extends CutPiece>({
   return { origin: muzzleFor(feet, target, hold), target };
 }
 
+/** Her laser's hum in this step: `null`, it is off. */
+function hummed(log: StepLog, tone: LoopTone | null): void {
+  log.events.push({ kind: 'loop', seat: log.seat, name: 'laserHum', tone });
+}
+
+/** And it sizzles where it lands, louder cutting into something. */
+function sizzled(log: StepLog, landed: BeamLanding): void {
+  log.events.push({ kind: 'loop', seat: log.seat, name: 'laserSizzle', tone: sizzle(landed) });
+}
+
 /** What her laser cuts, what it is doing, and the score a kill by it adds to. */
 export interface Lasered {
   enemies: Enemy[];
@@ -91,8 +102,11 @@ export interface StepLaserParams<S, P extends CutPiece> {
   port: LaserPort<S, P>;
   /** The enemies, the rockets and the pieces as the step began: where each was. */
   before: GameCutBefore;
-  /** Its beam is on in this step: its trigger is held, and it may fire (the weapon's part). */
-  beamOn: boolean;
+  /**
+   * The line through the crosshair, while its beam is on in this step: its trigger is held, and it
+   * may fire (the weapon's part). `null`: its beam is off.
+   */
+  sight: AimRay | null;
   /** Where she stands now, and how she holds it. */
   feet: Vec3;
   hold: Hold;
@@ -115,16 +129,16 @@ export interface LaserStepped extends Lasered {
  */
 export function stepLaser<S, P extends CutPiece>(
   { enemies, fragments, rockets, laser, enemiesDown }: Lasered,
-  { scene, port, before, beamOn, feet, hold }: StepLaserParams<S, P>,
+  { scene, port, before, sight, feet, hold }: StepLaserParams<S, P>,
 ): LaserStepped {
-  const { setup, input, dt, bodies, log } = scene;
+  const { setup, dt, bodies, log } = scene;
   const { level } = setup;
   const world: GameCutWorld = { enemies, fragments, rockets, before };
   const solids =
-    beamOn || laser.stroke || laser.queued.length > 0
+    sight || laser.stroke || laser.queued.length > 0
       ? solidsOf(world, { kinds: GAME_CUTTABLES, port, dt })
       : [];
-  const lasered = beamOn ? aimLaser({ aim: input.aim, level, feet, hold, port, solids }) : null;
+  const lasered = sight ? aimLaser({ aim: sight, level, feet, hold, port, solids }) : null;
   const beam = lasered && castBeam(lasered, level);
   const swept = sweepLaser(world, {
     port,
@@ -158,25 +172,14 @@ export function stepLaser<S, P extends CutPiece>(
   } else if (!beam && laser.beam) {
     sounded(log, 'laserOff', null);
   }
-  log.events.push({
-    kind: 'loop',
-    seat: log.seat,
-    name: 'laserHum',
-    tone: beam && hum(beamSwing(laser.beam, beam, dt)),
-  });
+  hummed(log, beam && hum(beamSwing(laser.beam, beam, dt)));
 
   const shown: ShownBeam | null = beam && {
     origin: beam.origin,
     end: beamEnd(beam, swept.landed ?? beam.length),
     striking: swept.landed !== null || beam.blocked,
   };
-  // And it sizzles where it lands, louder cutting into something.
-  log.events.push({
-    kind: 'loop',
-    seat: log.seat,
-    name: 'laserSizzle',
-    tone: sizzle({ striking: shown?.striking ?? false, cutting: swept.landed !== null }),
-  });
+  sizzled(log, { striking: shown?.striking ?? false, cutting: swept.landed !== null });
 
   // An enemy cut is down at once (`ENEMY_CUTTABLE`): it cries out like one shot down.
   const cutDown = newlyDown(enemies, swept.world.enemies);
@@ -201,4 +204,22 @@ export function stepLaser<S, P extends CutPiece>(
     beam: shown,
     aim: lasered && beam ? lasered.target : null,
   };
+}
+
+export interface HoldLaserParams {
+  /** The beam as the last step left it, for drawing. */
+  beam: ShownBeam | null;
+  log: StepLog;
+}
+
+/**
+ * Part 9 of a step she asked nothing of (her input is late): her beam, on as the last step left it,
+ * stays there and cuts nothing more, and is heard as one that does not swing. Her page goes on
+ * firing meanwhile, so turning it off here would only be put back.
+ */
+export function holdLaser(lasered: Lasered, { beam, log }: HoldLaserParams): LaserStepped {
+  hummed(log, hum(0));
+  sizzled(log, { striking: beam?.striking ?? false, cutting: false });
+
+  return { ...lasered, beam, aim: null };
 }

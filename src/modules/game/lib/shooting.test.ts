@@ -12,7 +12,10 @@ import {
   type Shot,
   SHOOTING,
   shotLifetime,
-  stepShooting,
+  fireShot,
+  type FireShotParams,
+  flyShots,
+  type ShotFired,
   type Trigger,
 } from '@/modules/game/lib/shooting';
 import type { WeaponTuning } from '@/modules/game/lib/weapon';
@@ -25,6 +28,20 @@ import {
   type WeaponContext,
   type WeaponState,
 } from '@/modules/game/lib/weaponState';
+
+interface StepShootingParams extends FireShotParams {
+  /** The shot fired in this step, or `null`. */
+  shot: Shot | null;
+  dt: number;
+}
+
+/** A step of a gun, as the game takes it: what is in flight goes on, then `shot` is fired. */
+function stepShooting(shots: Shots, { shot, ...params }: StepShootingParams): ShotFired {
+  const flown = flyShots(shots, params);
+  const fired = shot && fireShot(flown.state, shot, params);
+
+  return fired ? { ...fired, hits: [...flown.hits, ...fired.hits] } : { ...flown, fired: null };
+}
 
 const DT = 1 / 60;
 /** The weapon she fires: how fast its shots fly, and how often. */
