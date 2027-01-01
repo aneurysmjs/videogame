@@ -87,8 +87,8 @@ export interface CreateOnlineGameParams {
  * Browser-only (WebGL, unless `drawer` gives three.js's new renderer, which starts after this
  * returns and tells `events.onFailure` if it cannot). Everything it creates is released by
  * `dispose()`. The server steps the match and has nothing but players in it yet, so what only a
- * single-player game has is not loaded: the rules' step, the physics engine, the enemies, the
- * laser's cuts, the sound, the scope and the lights its shots throw.
+ * single-player game runs is not loaded: the rules' step (`lib/match.ts`), the physics engine, and
+ * what the engine has for the enemies, the laser's cuts, the sound, the scope and the lights thrown.
  */
 export function createOnlineGame(
   container: HTMLElement,

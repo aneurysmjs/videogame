@@ -27,9 +27,9 @@ character predicted from them, the others a little in the past. Running it on on
 - **The view** (`engine/createOnlineGame.ts`, loaded with `import()` on the first `welcome`,
   so the lobby never loads three.js) is the engine single-player is played in
   (`engine/matchEngine.ts`), its match the server's (`engine/remoteSource.ts`), with a name tag
-  over each of the others (`engine/nameTags.ts`). What only single-player has is not loaded: the
-  rules' step, the physics engine, the enemies, the laser's cuts, the sound, the scope and the
-  lights shots throw. A seat is drawn with her shots, rockets and blasts as single-player draws
+  over each of the others (`engine/nameTags.ts`). What only single-player runs is not loaded: the
+  rules' step (`lib/match.ts`), the physics engine, and what the engine has for the enemies, the
+  laser's cuts, the sound, the scope and the lights shots throw. A seat is drawn with her shots, rockets and blasts as single-player draws
   them, but the server sends her movement alone yet, so there are none
   (`lib/onlineClient/remoteFrame.ts`). It sends her keys and angles each step (`inputFor`, every
   angle wrapped to within a turn, since the server refuses one past it). The connection's
