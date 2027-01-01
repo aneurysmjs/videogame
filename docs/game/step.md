@@ -51,7 +51,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     `docs/engineering/several-players-in-the-rules.md`). Nothing plays one yet: the game server
     will. `createMatchSetup({ content, level, tuning, seed, loadouts })` makes its setup, a seat a
     loadout, each with a spawn of her own (`SeatSetup.spawn`, from `spawnsOf`), and
-    `createMatchState(setup)` the match as it starts.
+    `createMatchState(setup)` the match as it starts. Whoever takes a loadout from a page checks
+    it first: `playedLoadout` (`lib/loadout.ts`) gives the pick, or her character's own for one she
+    may not play.
     - **What one fires touches no other.** Her blasts, her shots, her drones and her beam meet her,
       the level and the enemies. Her rockets, grenades and charges are a list of her own
       (`FiredBySeat`: one a seat), with her own count of ids, in a physics engine's world of her own

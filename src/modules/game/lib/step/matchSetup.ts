@@ -82,8 +82,9 @@ export interface MatchSetupParams extends Pick<
   'content' | 'level' | 'tuning' | 'seed'
 > {
   /**
-   * What each player plays, in seat order: as many seats as there are. Each is one she may play
-   * (`playedLoadout`): a character or a type of drone there is not throws.
+   * What each player plays, in seat order: as many seats as there are. Each is played as it is
+   * given, not checked here against her caps: whoever takes one from a page checks it first
+   * (`playedLoadout`). A character or a type of drone there is not throws.
    */
   loadouts: readonly Loadout[];
 }
