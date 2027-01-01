@@ -208,7 +208,7 @@ interface Staged {
 
 /** A layer of particles in `scene`, drawn in one draw call. */
 export function createParticles(
-  scene: THREE.Scene,
+  scene: THREE.Object3D,
   { capacity, blend, facing = 'camera', order = 0 }: ParticlesParams,
 ): Particles {
   const geometry = quad();

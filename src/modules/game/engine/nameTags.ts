@@ -27,9 +27,11 @@ export interface NameTagsParams {
   height: number;
 }
 
-/** What a name tag is placed by: the character's root, and whether its player is connected. */
+/** What a name tag is placed by: the character's root, and how its player is. */
 export interface TagPlace {
   root: THREE.Object3D;
+  /** Whether its player is in the match: one who has left has no tag. */
+  seated: boolean;
   connected: boolean;
 }
 
@@ -75,7 +77,7 @@ export function createNameTags(
     },
 
     /** Hidden where there is no label, or the head is off the view. */
-    place(seat, { root, connected }) {
+    place(seat, { root, seated, connected }) {
       const label = labels[seat] ?? null;
       if (label === null && !tags[seat]) {
         return;
@@ -83,7 +85,8 @@ export function createNameTags(
       const tag = tagOf(seat);
       head.set(root.position.x, root.position.y + height + TAG_ABOVE, root.position.z);
       head.project(camera);
-      const shown = label !== null && root.visible && head.z < 1 && Math.abs(head.x) <= 1.2;
+      const shown =
+        label !== null && seated && root.visible && head.z < 1 && Math.abs(head.x) <= 1.2;
       tag.style.display = shown ? '' : 'none';
       if (!shown) {
         return;

@@ -22,22 +22,22 @@ describe('createNameTags', () => {
   it('shows a label as text, fainter while its player is away', () => {
     const { tags, root, shown } = tagged();
     tags.setLabels([null, '<b>Ben</b>']);
-    tags.place(0, { root, connected: true });
-    tags.place(1, { root, connected: true });
+    tags.place(0, { root, seated: true, connected: true });
+    tags.place(1, { root, seated: true, connected: true });
 
     const [tag, ...others] = shown() as HTMLElement[];
     expect(others).toEqual([]);
     expect(tag.textContent).toBe('<b>Ben</b>');
     expect(tag.style).toMatchObject({ display: '', opacity: '1' });
 
-    tags.place(1, { root, connected: false });
+    tags.place(1, { root, seated: true, connected: false });
     expect(tag.style.opacity).toBe('0.6');
   });
 
   it('hides one with no label, one not drawn, and one behind the camera', () => {
     const { tags, root, shown } = tagged();
     const hidden = () => (shown()[0] as HTMLElement).style.display === 'none';
-    const place = () => tags.place(0, { root, connected: true });
+    const place = () => tags.place(0, { root, seated: true, connected: true });
     tags.setLabels(['Ana']);
     place();
     expect(hidden()).toBe(false);

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { beforeAll, describe, expect, it, onTestFinished } from 'vitest';
 import { createCrowd } from '@/modules/game/engine/crowd';
 import { createFollowCamera } from '@/modules/game/engine/followCamera';
-import { createMatchViews, type MatchViews } from '@/modules/game/engine/matchViews';
+import { createMatchViews, type MatchViews, SEAT } from '@/modules/game/engine/matchViews';
 import { createMouseLook } from '@/modules/game/engine/mouseLook';
 import {
   createPhysicsWorld,
@@ -46,6 +46,38 @@ beforeAll(async () => {
 /** Each seat's character, of the seats somebody has been in. */
 const roots = ({ seats }: Pick<MatchViews, 'seats'>) =>
   seats.flatMap((views) => (views ? [views.player.root] : []));
+
+/** Her laser taken up, its trigger held. */
+const BEAM: GameInput = { ...ROCKET, trigger: { held: true, pressed: false }, pick: 4 };
+
+/** The fixtures' match, its second player with one gun alone. */
+const OTHERS = createMatchSetup({
+  content: TEST_CONTENT,
+  level: 'test-level',
+  tuning: TEST_TUNING,
+  seed: 3,
+  loadouts: [TEST_HER_FOUR, { ...TEST_HER_FOUR, weapons: TEST_HER_FOUR.weapons.slice(1, 2) }],
+});
+
+/** What holds everything of the player's in `seat`. */
+function holderOf({ seats }: MatchViews, seat: number): THREE.Object3D {
+  const holder = seats[seat]?.player.root.parent;
+  if (!holder) {
+    throw new Error(`Nobody has been in seat ${seat}.`);
+  }
+
+  return holder;
+}
+
+/** How many meshes of `object` are shown. */
+function shown(object: THREE.Object3D): number {
+  let count = 0;
+  object.traverseVisible((each) => {
+    count += each instanceof THREE.Mesh ? 1 : 0;
+  });
+
+  return count;
+}
 
 /** A match of two on the fixtures, seen from seat `you`, with no model, no file and no WebGL. */
 function playing(you: number) {
@@ -96,6 +128,7 @@ function playing(you: number) {
     follow,
     views,
     crowd,
+    frameOf,
     match: () => match,
     play(steps: number, inputs: readonly (readonly GameInput[])[]) {
       for (let n = 0; n < steps; n++) {
@@ -159,7 +192,11 @@ describe('createMatchViews', () => {
     views.dispose();
     crowd.dispose();
 
-    expect(new Set(scene.children)).toEqual(new Set(roots(views)));
+    // Each seat's holder is left, with her alone in it.
+    expect(scene.children.flatMap(({ name, children }) => (name === SEAT ? children : []))).toEqual(
+      roots(views),
+    );
+    expect(scene.children.every(({ name }) => name === SEAT)).toBe(true);
   });
 
   it('makes a player’s views as she comes in, hides her as she leaves, and never makes them twice', () => {
@@ -194,18 +231,69 @@ describe('createMatchViews', () => {
     views.sync(frameOf([at(1)]), follow.camera);
     views.sync(frameOf([at(1), at(4, 2)]), follow.camera);
     const [, other] = roots(views);
+    const seated = () => views.seats[1]?.seated();
     expect(other.position.x).toBe(4);
     expect(other.rotation.y).toBeCloseTo(2);
-    expect(other.visible).toBe(true);
+    expect(seated()).toBe(true);
 
     views.sync(frameOf([at(1)]), follow.camera);
-    expect(other.visible).toBe(false);
+    expect(seated()).toBe(false);
 
     // Back, facing another way: turned there at once.
     views.sync(frameOf([at(1), at(5, -1)]), follow.camera);
     expect(roots(views)[1]).toBe(other);
-    expect(other.visible).toBe(true);
+    expect(seated()).toBe(true);
     expect(other.rotation.y).toBeCloseTo(-1);
+    views.dispose();
+  });
+
+  it('hides all of a player who leaves: her beam and her drones too, not her character alone', () => {
+    const { scene, views, follow, crowd, match, play, frameOf } = playing(0);
+    play(60, [[], [BEAM]]);
+    expect(match().seats[1].beam).not.toBeNull();
+    const hers = holderOf(views, 1);
+    expect(shown(hers)).toBeGreaterThan(0);
+
+    const { seats, ...frame } = frameOf();
+    views.sync({ ...frame, seats: [seats[0], null] }, follow.camera);
+    crowd.show(follow.camera);
+
+    expect(shown(hers)).toBe(0);
+    expect(shown(holderOf(views, 0))).toBeGreaterThan(0);
+    expect(scene.children).toContain(hers);
+    views.dispose();
+  });
+
+  it('makes the views again for another player in the seat with other weapons, and lets go of the last', () => {
+    const { scene, views, follow, frameOf } = playing(0);
+    views.sync(frameOf(), follow.camera);
+    const [you, last] = roots(views);
+    const before = scene.children.length;
+    const other = matchFrameOf({
+      ...TIMES,
+      match: createMatchState(OTHERS),
+      setup: OTHERS,
+      you: 0,
+      respawned: false,
+    });
+    const { seats, ...frame } = frameOf();
+    const [, hers] = seats;
+    if (!hers) {
+      throw new Error('Nobody is in seat 1.');
+    }
+
+    // The same weapons in another setup: the same views.
+    const same = { ...hers, setup: { ...hers.setup } };
+    views.sync({ ...frame, seats: [seats[0], same] }, follow.camera);
+    expect(roots(views)).toEqual([you, last]);
+
+    views.sync({ ...frame, seats: [seats[0], other.seats[1]] }, follow.camera);
+    const [still, next] = roots(views);
+    expect(still).toBe(you);
+    expect(next).not.toBe(last);
+    expect(next.parent?.parent).toBe(scene);
+    expect(last.parent?.parent ?? null).toBeNull();
+    expect(scene.children).toHaveLength(before);
     views.dispose();
   });
 });

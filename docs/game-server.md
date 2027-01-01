@@ -244,8 +244,8 @@ Deploying one never restarts the other.
   The site and the server still differ for a while at each deploy, the other way from when the
   site came first: from the server's restart until Amplify publishes, about two minutes, an open
   page of the old site that starts a match is refused with `version_mismatch` ("A new version of
-  the game is out. Reload the page to play."), and a reload helps once the site is out. A deploy
-  that fails leaves both as they were.
+  the game is out. Reload the page to play…", which goes on to say to wait two minutes if it comes
+  again), and a reload helps once the site is out. A deploy that fails leaves both as they were.
 
 - **What it needs**, in the repository's settings (Settings → Secrets and variables → Actions),
   never in a file:
@@ -336,6 +336,18 @@ Deploying one never restarts the other.
 
 - **On the droplet**, over SSH: `curl -s 127.0.0.1:4002/health | jq`, and its log ("Its log",
   above).
+
+## The load test in a container
+
+`pnpm server:load` runs the load test against the server's own image, in a container on your
+machine. On an Apple machine that is arm64, and V8 compiles other code there than on the droplet, so
+neither its memory nor its ticks are the droplet's.
+
+`.github/workflows/play-container.yml` runs the same on a GitHub runner, by hand only. A runner is
+amd64, so it reads what a build will hold in memory before the build is deployed: run it from a pull
+request's branch, with the `memory` the branch sets. Its ticks are not the droplet's, whose one core
+is shared. It touches nothing deployed, reads no secret and ends no match. What it read is kept as
+its artifact (`play-container-<run id>`).
 
 ## Runs against the droplet
 

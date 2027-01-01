@@ -157,7 +157,7 @@ describe('createGameViews', () => {
     const { views, follow, state, scene } = playing();
     const { position, facing } = state().player;
 
-    expect(views.player.root.parent).toBe(scene);
+    expect(views.player.root.parent?.parent).toBe(scene);
     expect(views.player.root.position.x).toBe(position.x);
     expect(views.player.root.position.y).toBe(position.y);
     expect(views.player.root.position.z).toBe(position.z);

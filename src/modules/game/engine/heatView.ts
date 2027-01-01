@@ -73,7 +73,7 @@ interface GlowParams {
  * where they are and fade out if it is put away. Overheating vents a burst once: taken up again
  * still overheated, it smokes on with none.
  */
-export function createHeatView(scene: THREE.Scene): HeatView {
+export function createHeatView(scene: THREE.Object3D): HeatView {
   const smoke = createParticles(scene, { capacity: HEAT_COLOURS.puffs, blend: 'mix', order: 1 });
   const glowing = createParticles(scene, { capacity: 2, blend: 'add', order: 2 });
   const young = new THREE.Color(HEAT_COLOURS.young);

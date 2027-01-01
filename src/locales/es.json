@@ -241,7 +241,7 @@
   "online.ended.flooding": "Esta página envió demasiado y muy rápido, y el servidor del juego cerró la conexión.",
   "online.ended.idle": "Estuviste inactivo demasiado tiempo y la sala te sacó.",
   "online.ended.lost": "Se perdió la conexión.",
-  "online.ended.new_version": "Hay una nueva versión del juego. Recarga la página para jugar.",
+  "online.ended.new_version": "Hay una nueva versión del juego. Recarga la página para jugar. Si vuelves a ver esto, la página aún se está actualizando: espera dos minutos y recarga.",
   "online.ended.no_account": "Tu cuenta aún no está lista. Recarga la página y vuelve a intentarlo.",
   "online.ended.refused_code": "No se aceptó el código de esa sala.",
   "online.ended.replaced": "El juego se abrió en otro lugar y ahora se juega allí.",

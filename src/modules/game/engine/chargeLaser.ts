@@ -55,7 +55,7 @@ const UP = new THREE.Vector3(0, 1, 0);
  * and kept; hidden while nothing charges.
  */
 export function createChargeLaserView(
-  scene: THREE.Scene,
+  scene: THREE.Object3D,
   { weapons }: ChargeLaserViewParams,
 ): ChargeLaserView {
   const looks = new Map<string, ChargeLaser>(

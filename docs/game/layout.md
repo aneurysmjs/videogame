@@ -579,7 +579,9 @@ src/modules/game/
                    #   order it is drawn and released together, each under the name of its
                    #   kind (what a meter times it by): each seat's own (seatViews.ts), and once
                    #   the rockets, grenades, charges and blasts the seats share, told apart by
-                   #   seat and id; what she aims for the player whose page it is; MoreViews,
+                   #   seat and id; what she aims for the player whose page it is; each seat's
+                   #   in a holder (SEAT), hidden while nobody is in it, and made again for a
+                   #   player with another character or other weapons; MoreViews,
                    #   what a game with more than players in it draws between them
     seatViews.ts   # a seat's own views, from her game: createBodyViews (her, her guns' shots),
                    #   createSquadViews (her drones, their shots, her laser's beam), beamFrom,

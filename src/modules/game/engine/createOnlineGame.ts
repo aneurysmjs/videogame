@@ -132,13 +132,12 @@ export function createOnlineGame(
   const { camera } = follow;
   source.start({ keyboard, mouse, follow });
 
-  const model = characterModel(hero.model);
   const views = createMatchViews(scene, {
     content,
     level,
     // Nobody yet: each is drawn from the first frame she is in.
     frame: source.frame({ alpha: 1, elapsed: 0, real: 0, owed: 0, step: 0 }),
-    playerModel: () => model,
+    playerModel: ({ character }) => characterModel(character.model),
     weaponModels: weaponModelsOf(content.weapons),
     store,
     follow,
@@ -160,7 +159,11 @@ export function createOnlineGame(
         camera.updateMatrixWorld();
         views.seats.forEach((seat, index) => {
           if (seat) {
-            tags.place(index, { root: seat.player.root, connected: source.connected(index) });
+            tags.place(index, {
+              root: seat.player.root,
+              seated: seat.seated(),
+              connected: source.connected(index),
+            });
           }
         });
         stage.drawer.ahead(scene);
