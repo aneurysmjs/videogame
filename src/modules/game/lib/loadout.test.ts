@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { CONTENT } from '@/modules/game/infra/content';
 import type { CharacterDefinition, Content, Loadout } from '@/modules/game/lib/content';
 import {
   TEST_CONTENT,
@@ -16,6 +17,7 @@ import {
   findCharacter,
   loadoutProblems,
   loadoutRulesOf,
+  playedLoadout,
 } from '@/modules/game/lib/loadout';
 import { putInSlot, removeFromSlot, swapSlots } from '@/modules/game/lib/slots';
 
@@ -305,4 +307,36 @@ describe('a pick made with the slots’ edits, under her rules', () => {
   function check(loadout: Loadout) {
     return loadoutProblems(loadout, { content: TEST_CONTENT });
   }
+});
+
+describe('playedLoadout', () => {
+  it('is the pick, if she may play it', () => {
+    const pick = picking([TEST_LASER.id]);
+
+    expect(playedLoadout(pick, TEST_CONTENT)).toEqual({ loadout: pick, problems: [] });
+  });
+
+  it('is her character’s own for a pick she may not play, with what was wrong', () => {
+    const { loadout, problems } = playedLoadout(picking([TEST_RIFLE.id]), TEST_CONTENT);
+
+    expect(loadout).toEqual(defaultLoadout(player));
+    expect(problems).toEqual(loadoutProblems(picking([TEST_RIFLE.id]), { content: TEST_CONTENT }));
+    expect(problems).not.toEqual([]);
+  });
+
+  it('is the first character’s own for a character there is not', () => {
+    const pick = { ...picking([TEST_LASER.id]), character: 'nobody' };
+
+    expect(playedLoadout(pick, TEST_CONTENT).loadout).toEqual(defaultLoadout(player));
+  });
+
+  it('is one she may play for every character there is', () => {
+    for (const character of CONTENT.characters) {
+      const broken = { character: character.id, weapons: [], drones: [] };
+      const { loadout } = playedLoadout(broken, CONTENT);
+
+      expect(loadout.character).toBe(character.id);
+      expect(loadoutProblems(loadout, { content: CONTENT }), character.id).toEqual([]);
+    }
+  });
 });

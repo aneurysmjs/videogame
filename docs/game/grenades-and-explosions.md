@@ -429,7 +429,7 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     engine's own `launchProjectile` and `endFlight`. It is gone with no burst when the enemy it is
     on goes down or is respawned, and when it `expires`, which comes before F in one step.
   - **She goes down, and all of hers burst** (the owner's call, 2026-12-31), armed or not
-    (`stepPlanted`'s `down`), in the step after the one that felled her: she may be felled once the
+    (`burstPlanted`, without `armedOnly`), in the step after the one that felled her: she may be felled once the
     step's bursts are done (part 10). What they down counts for her.
   - **It never runs out: it has a cooldown** (the owner's call, 2026-12-31). Its magazine is one
     round with no `reserve`, and its `reload` (5 s) is the cooldown (`recharge`,

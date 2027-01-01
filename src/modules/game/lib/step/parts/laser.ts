@@ -206,15 +206,20 @@ export function stepLaser<S, P extends CutPiece>(
   };
 }
 
+export interface HoldLaserParams {
+  /** The beam as the last step left it, for drawing. */
+  beam: ShownBeam | null;
+  log: StepLog;
+}
+
 /**
  * Part 9 of a step she asked nothing of (her input is late): her beam, on as the last step left it,
  * stays there and cuts nothing more, and is heard as one that does not swing. Her page goes on
  * firing meanwhile, so turning it off here would only be put back.
  */
-export function holdLaser(
-  log: StepLog,
-  { laser, beam }: Pick<LaserStepped, 'laser' | 'beam'>,
-): void {
-  hummed(log, laser.beam && hum(0));
+export function holdLaser(lasered: Lasered, { beam, log }: HoldLaserParams): LaserStepped {
+  hummed(log, hum(0));
   sizzled(log, { striking: beam?.striking ?? false, cutting: false });
+
+  return { ...lasered, beam, aim: null };
 }

@@ -1,4 +1,8 @@
-import type { GameBefore, GameState } from '@/modules/game/lib/step/state';
+import type { Grenades } from '@/modules/game/lib/grenades';
+import type { PlantedCharges } from '@/modules/game/lib/planted';
+import type { Rockets } from '@/modules/game/lib/rockets';
+import { type MatchSetup, seatSetupOf } from '@/modules/game/lib/step/matchSetup';
+import { createGameState, type GameBefore, type GameState } from '@/modules/game/lib/step/state';
 
 /**
  * A match's state (`MatchState`): each seat's own, and what the seats share. `GameState`'s fields
@@ -10,11 +14,23 @@ import type { GameBefore, GameState } from '@/modules/game/lib/step/state';
 /** Where the last step began, of what is hers: her feet, her drones, the circle of her salvo. */
 export type SeatBefore = Pick<GameBefore, 'player' | 'drones' | 'targeting'>;
 
+/** One of `T` for each seat, in seat order. */
+export type BySeat<T> = readonly T[];
+
+/**
+ * What players have in the world, by who fired or planted it, each seat's in its own `InFlight`. So
+ * each counts her own ids, from 1, and what is rolled from one (how a salvo scatters, how shrapnel
+ * turns) is the same whoever plays beside her. An id is then one of a seat's: with several, it
+ * names a thing only together with `by`. What the enemies fire is in seat 0's, whose match it is.
+ */
+export interface FiredBySeat {
+  rockets: BySeat<Rockets>;
+  grenades: BySeat<Grenades>;
+  planted: BySeat<PlantedCharges>;
+}
+
 /** Where the last step began, of what the seats share. */
-export type SharedBefore = Pick<
-  GameBefore,
-  'enemies' | 'fragments' | 'rockets' | 'grenades' | 'planted'
->;
+export interface SharedBefore extends Pick<GameBefore, 'enemies' | 'fragments'>, FiredBySeat {}
 
 /**
  * A seat's part of a match: her movement and heading, her health, her weapons and what they have
@@ -49,21 +65,21 @@ export interface SeatState extends Pick<
  * with who fired it) and charges planted (each with who planted it), the blasts and backblasts,
  * the pieces of a cut and their knocks, what the enemies hear next, and the score.
  */
-export interface SharedState extends Pick<
-  GameState,
-  | 'enemies'
-  | 'bolts'
-  | 'rockets'
-  | 'grenades'
-  | 'planted'
-  | 'explosions'
-  | 'backblasts'
-  | 'enemySounds'
-  | 'fragments'
-  | 'clatter'
-  | 'noises'
-  | 'enemiesDown'
-> {
+export interface SharedState
+  extends
+    FiredBySeat,
+    Pick<
+      GameState,
+      | 'enemies'
+      | 'bolts'
+      | 'explosions'
+      | 'backblasts'
+      | 'enemySounds'
+      | 'fragments'
+      | 'clatter'
+      | 'noises'
+      | 'enemiesDown'
+    > {
   before: SharedBefore;
 }
 
@@ -103,9 +119,9 @@ export function matchOfGame(state: GameState): MatchState {
     shared: {
       enemies: state.enemies,
       bolts: state.bolts,
-      rockets: state.rockets,
-      grenades: state.grenades,
-      planted: state.planted,
+      rockets: [state.rockets],
+      grenades: [state.grenades],
+      planted: [state.planted],
       explosions: state.explosions,
       backblasts: state.backblasts,
       enemySounds: state.enemySounds,
@@ -116,9 +132,9 @@ export function matchOfGame(state: GameState): MatchState {
       before: {
         enemies: before.enemies,
         fragments: before.fragments,
-        rockets: before.rockets,
-        grenades: before.grenades,
-        planted: before.planted,
+        rockets: [before.rockets],
+        grenades: [before.grenades],
+        planted: [before.planted],
       },
     },
   };
@@ -146,9 +162,9 @@ export function gameOfMatch({ seats: [her], shared }: MatchState): GameState {
     charging: her.charging,
     enemies: shared.enemies,
     bolts: shared.bolts,
-    rockets: shared.rockets,
-    grenades: shared.grenades,
-    planted: shared.planted,
+    rockets: shared.rockets[0],
+    grenades: shared.grenades[0],
+    planted: shared.planted[0],
     explosions: shared.explosions,
     backblasts: shared.backblasts,
     enemySounds: shared.enemySounds,
@@ -164,10 +180,34 @@ export function gameOfMatch({ seats: [her], shared }: MatchState): GameState {
       enemies: shared.before.enemies,
       drones: her.before.drones,
       fragments: shared.before.fragments,
-      rockets: shared.before.rockets,
-      grenades: shared.before.grenades,
-      planted: shared.before.planted,
+      rockets: shared.before.rockets[0],
+      grenades: shared.before.grenades[0],
+      planted: shared.before.planted[0],
       targeting: her.before.targeting,
     },
+  };
+}
+
+/**
+ * A match as it starts: everyone at her seat's spawn, with all her health, her drones round her and
+ * nothing in flight.
+ */
+export function createMatchState(setup: MatchSetup): MatchState {
+  const alone = setup.seats.map(({ spawn }, seat) => {
+    const played = seatSetupOf(setup, seat);
+
+    return matchOfGame(createGameState({ ...played, level: { ...played.level, spawn } }));
+  });
+  const [{ shared }] = alone;
+  const none = <T>(things: BySeat<T>): T[] => alone.map(() => things[0]);
+  const fired: FiredBySeat = {
+    rockets: none(shared.rockets),
+    grenades: none(shared.grenades),
+    planted: none(shared.planted),
+  };
+
+  return {
+    seats: alone.flatMap(({ seats }) => seats),
+    shared: { ...shared, ...fired, before: { ...shared.before, ...fired } },
   };
 }

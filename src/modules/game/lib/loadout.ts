@@ -228,3 +228,27 @@ export function loadoutProblems(
 
   return problems;
 }
+
+/** The loadout a player plays, and what was wrong with the one she picked. */
+export interface PlayedLoadout {
+  loadout: Loadout;
+  /** None: she plays her pick. */
+  problems: LoadoutProblem[];
+}
+
+/**
+ * What a player who picked `pick` plays: her pick, if it is one she may play (`loadoutProblems`),
+ * else her character's own loadout, or the first character's when there is none of hers. For a pick
+ * that comes from a page, which may ask for anything.
+ */
+export function playedLoadout(pick: Loadout, content: LoadoutContent): PlayedLoadout {
+  const problems = loadoutProblems(pick, { content });
+
+  return {
+    loadout:
+      problems.length === 0
+        ? pick
+        : defaultLoadout(findCharacter(content, pick.character) ?? defaultCharacter(content)),
+    problems,
+  };
+}

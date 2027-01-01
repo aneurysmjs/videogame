@@ -3,11 +3,13 @@ import { resolveDamage } from '@/modules/game/lib/damage';
 import { createDrones, type Drone, squadRepair } from '@/modules/game/lib/drones';
 import type { Enemy, EnemyType, Target } from '@/modules/game/lib/enemies';
 import { settleSwitch, type WeaponKey, type WeaponSwitch } from '@/modules/game/lib/inventory';
+import type { Vec3 } from '@/modules/game/lib/level';
 import { createPlayerState, playerBox, type PlayerState } from '@/modules/game/lib/physics';
 import { type Flight, stepFlight } from '@/modules/game/lib/shooting';
+import type { SeatBefore } from '@/modules/game/lib/step/matchState';
 import { sounded, type StepScene } from '@/modules/game/lib/step/parts/scene';
 import { squadPlanOf } from '@/modules/game/lib/step/setup';
-import type { Charging, GameBefore } from '@/modules/game/lib/step/state';
+import type { Charging } from '@/modules/game/lib/step/state';
 import { isAlive, repair, stepVitals, type Vitals } from '@/modules/game/lib/vitals';
 import { refill, unequipAll, type WeaponStates } from '@/modules/game/lib/weaponState';
 
@@ -25,8 +27,6 @@ const NO_TARGETS: readonly Target[] = Object.freeze([]);
 /** What her going down, and her coming back, change of the game. */
 export interface Survival {
   vitals: Vitals;
-  /** Each type's bolts in flight, by type. */
-  bolts: Record<EnemyType, Flight>;
   player: PlayerState;
   heading: number;
   drones: Drone[];
@@ -36,30 +36,36 @@ export interface Survival {
   /** The charge of the weapon in her hand: gone with her when she goes down. */
   charging: Charging | null;
   /** What the step began from: set again on a respawn, so nothing glides. */
-  before: GameBefore;
+  before: SeatBefore;
 }
 
-export interface StepSurvivalParams {
+/** The enemies' bolts in flight, and her whom they land on. */
+export interface ShotAt {
+  /** Each type's bolts in flight, by type. */
+  bolts: Record<EnemyType, Flight>;
+  vitals: Vitals;
+}
+
+export interface StepBoltsParams {
   scene: StepScene;
+  /** Her, as the step has left her. */
+  player: PlayerState;
   /** The enemies, as the step has left them. */
   enemies: Enemy[];
 }
 
 /**
- * Part 10 of the step: enemy bolts fly, and hurt the player when they land: each type's take its
- * share of its weapon's damage off her (`EnemyFire.damage`), all together (`lib/damage.ts`). Then
- * what her drones repair (`squadRepair`): after this step's hurts, so a hit is healed from the
- * step it lands, and from the drones as the step moved them. Her own regeneration waits on, a
- * repair being no quiet spell (`repair` leaves `sinceHit` alone); the two add up, clamped at her
- * health, so their order changes nothing, and a repair before `stepVitals` is never given to the
- * fresh vitals of a respawn. Then her health (`stepVitals`), her going down and her respawn.
+ * Part 10 of the step, first: enemy bolts fly, and hurt the player when they land: each type's take
+ * its share of its weapon's damage off her (`EnemyFire.damage`), all together (`lib/damage.ts`).
  */
-export function stepSurvival(survival: Survival, { scene, enemies }: StepSurvivalParams): Survival {
-  const { setup, dt, alive, fighters, log, me } = scene;
+export function stepBolts(
+  { bolts: flying, vitals: unhurt }: ShotAt,
+  { scene, player, enemies }: StepBoltsParams,
+): ShotAt {
+  const { setup, dt, alive, fighters, me } = scene;
   const { level, untouchable } = setup;
-  let { vitals, player, heading, drones, weapons, armed, switching, charging, before } = survival;
-
-  const bolts: Record<EnemyType, Flight> = { ...survival.bolts };
+  let vitals = unhurt;
+  const bolts: Record<EnemyType, Flight> = { ...flying };
   const targets = alive ? [{ id: PLAYER_TARGET, ...playerBox(player.position) }] : NO_TARGETS;
   for (const { type, lifetime, damage } of fighters.enemyFires) {
     const flown = stepFlight(bolts[type], { level, dt, targets, lifetime });
@@ -69,18 +75,34 @@ export function stepSurvival(survival: Survival, { scene, enemies }: StepSurviva
       vitals = resolveDamage(
         { enemies, vitals },
         {
-          damages: flown.hits.map(() => ({
-            to: me,
-            amount: damage,
-            kind: 'shot',
-            from: null,
-          })),
+          damages: flown.hits.map(() => ({ to: me, amount: damage, kind: 'shot', from: null })),
           untouchable,
           me,
         },
       ).vitals;
     }
   }
+
+  return { bolts, vitals };
+}
+
+export interface StepSurvivalParams {
+  scene: StepScene;
+  /** Where she comes back: her seat's spawn. */
+  spawn: Vec3;
+}
+
+/**
+ * Part 10 of the step, for one player, once the bolts have landed: what her drones repair
+ * (`squadRepair`): after this step's hurts, so a hit is healed from the step it lands, and from the
+ * drones as the step moved them. Her own regeneration waits on, a repair being no quiet spell
+ * (`repair` leaves `sinceHit` alone); the two add up, clamped at her health, so their order changes
+ * nothing, and a repair before `stepVitals` is never given to the fresh vitals of a respawn. Then
+ * her health (`stepVitals`), her going down and her respawn at `spawn`.
+ */
+export function stepSurvival(survival: Survival, { scene, spawn }: StepSurvivalParams): Survival {
+  const { setup, dt, alive, fighters, log } = scene;
+  let { vitals, player, heading, drones, weapons, armed, switching, charging, before } = survival;
 
   const maxHealth = characterTuningOf(setup).health;
   vitals = repair(vitals, {
@@ -110,7 +132,7 @@ export function stepSurvival(survival: Survival, { scene, enemies }: StepSurviva
   }
 
   if (ticked.respawned) {
-    player = createPlayerState(level.spawn);
+    player = createPlayerState(spawn);
     heading = player.facing;
     // The drones come back with the player, rather than streak across the map to catch up.
     drones = createDrones(player.position, player.facing, squadPlanOf(setup));
@@ -121,5 +143,5 @@ export function stepSurvival(survival: Survival, { scene, enemies }: StepSurviva
     log.events.push({ kind: 'respawned', seat: log.seat });
   }
 
-  return { vitals, bolts, player, heading, drones, weapons, armed, switching, charging, before };
+  return { vitals, player, heading, drones, weapons, armed, switching, charging, before };
 }

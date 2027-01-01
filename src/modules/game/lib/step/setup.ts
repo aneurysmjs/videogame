@@ -103,6 +103,20 @@ function armouryOf(content: Content, level: LevelDefinition): Armoury {
   return { enemies: levelEnemies(content.enemies, level), weapons: content.weapons };
 }
 
+/** Who `loadout` plays, the weapons she carries and the drones that fly with her, of `content`. */
+export function loadedOf(
+  content: Content,
+  loadout: Loadout,
+): Pick<GameSetup, 'character' | 'carried' | 'drones'> {
+  const character = characterOf(content, loadout.character);
+
+  return {
+    character,
+    carried: carriedOf(character, content.weapons, loadout),
+    drones: squadOf(content, loadout.drones),
+  };
+}
+
 /** The setup for a game of `content` on the level `level`, tuned as `tuning` says. */
 export function gameSetup({
   content,
@@ -114,14 +128,11 @@ export function gameSetup({
   loadout = defaultLoadout(defaultCharacter(content)),
 }: GameSetupParams): GameSetup {
   const level = levelOf(content, id);
-  const character = characterOf(content, loadout.character);
 
   return {
     level,
     content,
-    character,
-    carried: carriedOf(character, content.weapons, loadout),
-    drones: squadOf(content, loadout.drones),
+    ...loadedOf(content, loadout),
     world: createEnemyWorld(level, rosterOf(armouryOf(content, level), tuning), seed),
     tuning,
     mode,

@@ -62,7 +62,7 @@ export function stepGame<S, P extends CutPiece>(
     inputs: [[input]],
     dt,
     setup: matchSetupOf(setup),
-    ports,
+    ports: { laser: ports.laser, ...(ports.bodies ? { bodies: [ports.bodies] } : {}) },
   });
   // She gave an input, so her camera has a yaw.
   const cameraYaw = stepped.cameraYaws[0] ?? input.cameraYaw;
