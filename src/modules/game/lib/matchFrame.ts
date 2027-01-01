@@ -55,6 +55,12 @@ export interface SeatFrame extends FrameTimes {
    * faces at once, rather than turn there.
    */
   arrived: boolean;
+  /**
+   * Where her drones and their shots are between two steps, when they are not drawn at the seat's
+   * own moment: on her own page of an online match, where she is drawn ahead of the server and they
+   * are not. The seat's own `alpha` and `owed` unless given.
+   */
+  dronesAt?: Pick<FrameTimes, 'alpha' | 'owed'>;
 }
 
 /** What a frame of a match is drawn from. */

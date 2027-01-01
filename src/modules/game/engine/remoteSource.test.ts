@@ -6,9 +6,12 @@ import {
   type RemoteSourceEvents,
   type RemoteSourceStart,
 } from '@/modules/game/engine/remoteSource';
+import { CONTENT, GAME_LEVEL } from '@/modules/game/infra/content';
+import { NO_BACKBLASTS } from '@/modules/game/lib/backblast';
 import { STEP } from '@/modules/game/lib/clock';
-import { levelOf, type Loadout } from '@/modules/game/lib/content';
+import { type Content, levelOf, type Loadout } from '@/modules/game/lib/content';
 import { TEST_CONTENT } from '@/modules/game/lib/fixtures';
+import type { Vec3 } from '@/modules/game/lib/level';
 import type { FrameTimes } from '@/modules/game/lib/matchFrame';
 import type { StateMessage } from '@/modules/game/lib/online/protocol';
 import {
@@ -24,37 +27,74 @@ import {
   welcomeOf,
 } from '@/modules/game/lib/online/room';
 import { spawnsOf } from '@/modules/game/lib/online/spawns';
-import { inputFor } from '@/modules/game/lib/onlineClient/inputs';
+import { inputFor, NOTHING_PRESSED } from '@/modules/game/lib/onlineClient/inputs';
+import { PREDICTION } from '@/modules/game/lib/onlineClient/prediction';
 import { TEST_LOADOUT } from '@/modules/game/lib/onlineClient/testStates';
+import type { MatchEvent } from '@/modules/game/lib/step/matchEvents';
+import type { SeatState } from '@/modules/game/lib/step/matchState';
+import type { GameState } from '@/modules/game/lib/step/state';
+import { READY_WEAPON } from '@/modules/game/lib/weaponState';
 
 const LEVEL = levelOf(TEST_CONTENT, 'test-level');
-const SETUP = roomSetupOf(TEST_CONTENT, 'test-level');
 const SPAWNS = spawnsOf(LEVEL, 2);
 const TIMES: FrameTimes = { alpha: 1, elapsed: STEP, real: STEP, owed: 0, step: 1 };
 
 /** What a test has her press: nothing but forward, at a run, unless it says otherwise. */
 interface Pressed {
   jump?: boolean;
+  /** The trigger, held; `pressed` in the steps it is pressed in, every one it is held unless told. */
   fire?: boolean;
+  pressed?: boolean;
+  released?: boolean;
+  swap?: boolean;
+  /** She stands rather than run. */
+  still?: boolean;
+  detonate?: boolean;
 }
+
+/** What a match is played on: the tests' content, unless it says otherwise. */
+interface Played {
+  content: Content;
+  level: string;
+  loadout: Loadout;
+  /** Where she aims, from over her: straight down unless given. */
+  aim?: Vec3;
+}
+
+const ON_TESTS: Played = { content: TEST_CONTENT, level: 'test-level', loadout: TEST_LOADOUT };
 
 /** Her keys: running forward, and `marks` presses of the mark key waiting. */
 const keys = (marks: number, pressed: Pressed): KeyboardInput => ({
-  read: () => ({ forward: 1, strafe: 0, turn: 0, jump: pressed.jump ?? false }),
+  read: () => ({ forward: pressed.still ? 0 : 1, strafe: 0, turn: 0, jump: pressed.jump ?? false }),
   running: () => true,
   readWeaponKey: () => null,
-  readSwapKey: () => false,
+  readSwapKey: () => pressed.swap ?? false,
   readReloadKey: () => false,
-  readDetonateKey: () => false,
+  readDetonateKey: () => pressed.detonate ?? false,
   readMarkKey: () => marks,
   dispose: () => undefined,
 });
 
-/** A source on the server's own room, with no network between them: she is in `seat`. */
-function online({ seat = 0, marks = 0, events = {} as RemoteSourceEvents } = {}) {
+/** Her aim: straight down, unless told. */
+const DOWN = { x: 0, y: -1, z: 0 };
+
+/**
+ * A source on the server's own room, with no network between them but the `lag` steps each state
+ * is held: she is in `seat`.
+ */
+function online({
+  seat = 0,
+  marks = 0,
+  lag = 0,
+  events = {} as RemoteSourceEvents,
+  on = ON_TESTS as Played,
+} = {}) {
+  const SETUP = roomSetupOf(on.content, on.level);
+  const held: StateMessage[] = [];
   let room: Room = createRoom({ code: 'TESTAA', setup: SETUP, seats: 2 });
   const pressed: Pressed = {};
-  const join = (account: string, loadout: Loadout = TEST_LOADOUT) => {
+  const told: MatchEvent[] = [];
+  const join = (account: string, loadout: Loadout = on.loadout) => {
     const taken = takeSeat(room, { account, name: account, loadout, setup: SETUP });
     if (!taken) {
       throw new Error('The room is full.');
@@ -70,8 +110,8 @@ function online({ seat = 0, marks = 0, events = {} as RemoteSourceEvents } = {})
     return input;
   });
   const source = createRemoteSource({
-    content: TEST_CONTENT,
-    level: 'test-level',
+    content: on.content,
+    level: on.level,
     events: { onInput, ...events },
   });
   const mouse = createMouseLook(document.createElement('div'), {
@@ -84,13 +124,20 @@ function online({ seat = 0, marks = 0, events = {} as RemoteSourceEvents } = {})
     keyboard: keys(marks, pressed),
     mouse: {
       ...mouse,
-      readTrigger: () => ({ held: pressed.fire ?? false, pressed: pressed.fire ?? false }),
+      readTrigger: () => ({
+        held: pressed.fire ?? false,
+        pressed: pressed.pressed ?? pressed.fire ?? false,
+        released: pressed.released ?? false,
+      }),
     },
     happened,
     fired,
     quiet,
     follow: {
-      aimRay: () => ({ origin: { x: 0, y: 2, z: 0 }, direction: { x: 0, y: -1, z: 0 }, near: 0 }),
+      aimRay: () => {
+        const { x, z } = seq === 0 ? { x: 0, z: 0 } : room.match.seats[seat].player.position;
+        return { origin: { x, y: 2, z }, direction: on.aim ?? DOWN, near: 0 };
+      },
     },
   });
   onTestFinished(() => {
@@ -109,7 +156,20 @@ function online({ seat = 0, marks = 0, events = {} as RemoteSourceEvents } = {})
       happened.mock.calls.flatMap(([all]) =>
         all.flatMap((event) => (event.kind === 'sound' ? [event.cue.name] : [])),
       ),
+    /** All that was played so far, in order. */
+    played: () => happened.mock.calls.flatMap(([all]) => all),
     join,
+    /** The player in `who` presses the trigger once. */
+    fireOther: (who: number) => {
+      const input = inputFor(1, {
+        ...NOTHING_PRESSED,
+        yaw: 0,
+        menu: false,
+        aim: { origin: { x: 0, y: 2, z: 0 }, direction: DOWN, near: 0 },
+        trigger: { held: true, pressed: true, released: false },
+      });
+      room = queueSeatInput(room, { seat: who, input });
+    },
     /** The server tells who sits where. */
     tell: () => source.roster(rosterOf(room).seats),
     welcome: (returning = false) => {
@@ -131,6 +191,24 @@ function online({ seat = 0, marks = 0, events = {} as RemoteSourceEvents } = {})
       );
       room = { ...room, match: { ...room.match, seats } };
     },
+    /** Change her as the server has her. */
+    change: (change: (her: SeatState) => Partial<SeatState>) => {
+      const seats = room.match.seats.map((one, index) =>
+        index === seat ? { ...one, ...change(one) } : one,
+      );
+      room = { ...room, match: { ...room.match, seats } };
+    },
+    /** What the server's steps caused so far. */
+    told,
+    /** Steps of the page alone, each drawn: no state comes. */
+    alone(steps: number) {
+      let frame = source.frame({ ...TIMES, real: 0, elapsed: 0 });
+      for (let n = 0; n < steps; n++) {
+        source.step();
+        frame = source.frame(TIMES);
+      }
+      return frame;
+    },
     /** One step of the page, one of the server, its state taken, and the frame drawn. */
     play(steps: number) {
       let frame = source.frame({ ...TIMES, real: 0, elapsed: 0 });
@@ -138,13 +216,49 @@ function online({ seat = 0, marks = 0, events = {} as RemoteSourceEvents } = {})
         source.step();
         const stepped = stepRoom(room, { setup: SETUP });
         ({ room } = stepped);
-        source.state(JSON.parse(stepped.state) as StateMessage);
+        const state = JSON.parse(stepped.state) as StateMessage;
+        told.push(...state.events);
+        held.push(state);
+        if (held.length > lag) {
+          held.splice(0, held.length - lag).forEach(source.state);
+        }
         frame = source.frame(TIMES);
       }
       return frame;
     },
     hers: () => room.match.seats[seat].player,
   };
+}
+
+/** She carries the shipped laser, in her hand. */
+const LASER: Played = {
+  content: CONTENT,
+  level: GAME_LEVEL,
+  loadout: {
+    character: CONTENT.characters[0].id,
+    weapons: ['laser', 'c4'],
+    drones: CONTENT.characters[0].loadout.drones,
+  },
+};
+
+/** She carries the shipped C4, in her hand, and aims at the floor a step before her. */
+const CHARGES: Played = {
+  ...LASER,
+  loadout: { ...LASER.loadout, weapons: ['c4', 'laser'] },
+  aim: { x: 0, y: -0.8, z: 0.6 },
+};
+
+const GUN: Played = {
+  ...LASER,
+  loadout: { ...LASER.loadout, weapons: ['compact-gun', 'laser'] },
+};
+
+/** Her gun with no round left, and its reload a long way from done. */
+const EMPTY_GUN = { ...READY_WEAPON, magazine: { rounds: 0, loading: 0 } };
+
+/** How many shots have left her guns, as a game drawn has it. */
+function shotsOf(state: GameState | undefined): number {
+  return Object.values(state?.shots ?? {}).reduce((sum, { nextId }) => sum + nextId - 1, 0);
 }
 
 describe('createRemoteSource', () => {
@@ -297,22 +411,140 @@ describe('createRemoteSource', () => {
     expect(heard().filter((name) => name === 'jump')).toHaveLength(1);
   });
 
-  it('plays each shot once, a few ticks behind, hers and the other player’s by their seats', () => {
-    const { source, welcome, play, pressed, join, fired, onInput } = online();
+  it('fires at once, whatever the round trip, and never plays the server’s word of it', () => {
+    const { welcome, play, pressed, fired, heard, played } = online({ lag: 12 });
+    welcome();
+    const before = play(40).seats[0]?.state;
+    fired.mockClear();
+    pressed.fire = true;
+    const shown = play(1).seats[0]?.state;
+    pressed.fire = false;
+
+    expect(shotsOf(shown) - shotsOf(before)).toBe(1);
+    expect(fired.mock.calls.flatMap(([shots]) => shots).map(({ seat }) => seat)).toEqual([0]);
+    expect(heard().filter((name) => name === 'playerShot')).toHaveLength(1);
+
+    const sofar = played().filter(({ kind }) => kind !== 'loop').length;
+    play(60);
+    expect(played().filter(({ kind }) => kind !== 'loop')).toHaveLength(sofar);
+    expect(fired.mock.calls.flatMap(([shots]) => shots)).toHaveLength(1);
+  });
+
+  it('plays the other player’s shot once, a few ticks behind, by their seat', () => {
+    const { welcome, play, join, fired, fireOther } = online();
     join('ben');
     welcome();
     play(30);
+    fireOther(1);
+    play(1);
+    expect(fired).not.toHaveBeenCalledWith([expect.anything()]);
+
+    play(30);
+    const shots = fired.mock.calls.flatMap(([all]) => all);
+    expect(shots.map(({ seat }) => seat)).toEqual([1]);
+  });
+
+  it('gives the round back when the server has her shot not fired', () => {
+    const { welcome, play, pressed, change, fired } = online({ lag: 6, on: GUN });
+    const rounds = (frame: ReturnType<typeof play>) =>
+      frame.seats[0]?.state.weapons['compact-gun']?.magazine?.rounds;
+    welcome();
+    play(40);
+    // On the server alone her magazine has run out.
+    change(({ weapons }) => ({ weapons: { ...weapons, 'compact-gun': EMPTY_GUN } }));
+    pressed.fire = true;
+    const [full] = [rounds(play(1))];
+    pressed.fire = false;
+    expect(full).toBeGreaterThan(0);
+    expect(fired.mock.calls.flatMap(([all]) => all)).toHaveLength(1);
+
+    const back = play(8);
+    expect(rounds(back)).toBe(0);
+    expect(back.seats[0]?.state.shots['compact-gun']?.tracers ?? []).toEqual([]);
+    expect(fired.mock.calls.flatMap(([all]) => all)).toHaveLength(1);
+  });
+
+  it('plays late a shot of hers that her page did not fire', () => {
+    const { welcome, play, pressed, change, fired, source } = online({ lag: 6, on: GUN });
+    welcome();
+    change(({ weapons }) => ({ weapons: { ...weapons, 'compact-gun': EMPTY_GUN } }));
+    play(40);
+    // On the server alone her magazine is full again.
+    change(({ weapons }) => ({ weapons: { ...weapons, 'compact-gun': READY_WEAPON } }));
     pressed.fire = true;
     play(1);
     pressed.fire = false;
-    expect(onInput.mock.lastCall?.[0].trigger).toMatchObject({ held: true, pressed: true });
-    expect(fired.mock.calls.flatMap(([shots]) => shots)).toEqual([]);
+    expect(fired.mock.calls.flatMap(([all]) => all)).toEqual([]);
 
-    play(30);
+    play(40);
+    expect(fired.mock.calls.flatMap(([all]) => all).map(({ seat }) => seat)).toEqual([0]);
+    const { rules, network } = source.predictionStats().weapon;
+    expect(rules + network).toBe(1);
+  });
+
+  it('draws and hears each thing of hers once in a whole match, her charges too', () => {
+    const { welcome, play, pressed, heard, told, source } = online({ lag: 11, on: CHARGES });
+    pressed.still = true;
+    welcome();
+    play(40);
+    for (let n = 0; n < 900; n++) {
+      pressed.pressed = n % 150 === 0;
+      pressed.fire = n % 150 < 70;
+      pressed.released = n % 150 === 70;
+      pressed.detonate = n % 400 === 399;
+      pressed.swap = n % 300 === 299;
+      play(1);
+    }
+    Object.assign(pressed, { fire: false, pressed: false, released: false, detonate: false });
+    pressed.swap = false;
+    play(60);
     source.frame({ ...TIMES, real: 0 });
-    const shots = fired.mock.calls.flatMap(([all]) => all);
-    expect(shots).toHaveLength(1);
-    expect(shots[0].seat).toBe(0);
+
+    const count = (names: readonly string[]) =>
+      Object.fromEntries(
+        [...new Set(names)].sort().map((name) => [name, names.filter((n) => n === name).length]),
+      );
+    const server = count(told.flatMap((event) => (event.kind === 'sound' ? [event.name] : [])));
+    expect(count(heard())).toEqual(server);
+    expect(Object.keys(server)).toEqual(
+      expect.arrayContaining([
+        'detonate',
+        'explosion',
+        'laserOff',
+        'laserOn',
+        'plant',
+        'plantArmed',
+      ]),
+    );
+    const weapon = source.predictionStats().weapon;
+    expect([weapon.rules, weapon.network]).toEqual([0, 0]);
+  });
+
+  it('keeps a charge on its wall until the server’s blast, and off her count at once', () => {
+    const { welcome, play, pressed } = online({ lag: 11, on: CHARGES });
+    const has = (frame: ReturnType<typeof play>) => ({
+      drawn: frame.shared.planted[0].flying.length,
+      counted: frame.seats[0]?.state.planted.flying.length,
+      blasts: frame.shared.explosions.going.length,
+    });
+    pressed.still = true;
+    welcome();
+    play(40);
+    Object.assign(pressed, { fire: true, pressed: true });
+    play(1);
+    Object.assign(pressed, { fire: false, pressed: false, released: true });
+    play(1);
+    pressed.released = false;
+    expect(has(play(150))).toEqual({ drawn: 1, counted: 1, blasts: 0 });
+
+    pressed.detonate = true;
+    expect(has(play(1))).toEqual({ drawn: 1, counted: 0, blasts: 0 });
+    pressed.detonate = false;
+    for (let n = 0, now = has(play(1)); now.drawn > 0; now = has(play(1)), n++) {
+      expect(now).toEqual({ drawn: 1, counted: 0, blasts: 0 });
+      expect(n).toBeLessThan(40);
+    }
+    expect(has(play(1))).toEqual({ drawn: 0, counted: 0, blasts: 1 });
   });
 
   it('does not play what it missed: a welcome, or a long wait, starts from now', () => {
@@ -331,16 +563,53 @@ describe('createRemoteSource', () => {
     expect(fired.mock.calls.flatMap(([shots]) => shots)).toEqual([]);
   });
 
-  it('says once that the states stopped, so that nothing loops on', () => {
-    const { source, welcome, play, quiet } = online();
+  it('stops her weapon with her when no state comes: no beam nor tracer left, and nothing loops on', () => {
+    const { welcome, play, alone, quiet, pressed, played } = online({ on: LASER });
+    const looping = () =>
+      played()
+        .filter((event) => event.kind === 'loop' && event.name === 'laserHum')
+        .at(-1);
     welcome();
+    // Her first input goes before the first state: nothing steps her yet.
     play(30);
+    quiet.mockClear();
+    pressed.fire = true;
+    expect(play(30).seats[0]?.state.beam).not.toBeNull();
+    expect(looping()).toMatchObject({ tone: expect.anything() });
+
+    expect(alone(PREDICTION.ahead).seats[0]?.state.beam).not.toBeNull();
     expect(quiet).not.toHaveBeenCalled();
-    for (let n = 0; n < 60; n++) {
-      source.frame(TIMES);
-    }
+    const stopped = alone(30).seats[0];
+    expect(stopped?.state).toMatchObject({ beam: null, charging: null, shots: {} });
+    expect(stopped).toMatchObject({ alpha: 1, owed: 0 });
+    expect(quiet).toHaveBeenCalledOnce();
+
+    // The server holds her where it is, then takes them all.
+    expect(play(120).seats[0]?.state.beam).not.toBeNull();
+    expect(quiet).toHaveBeenCalledOnce();
+  });
+
+  it('stops it too when there is no connection to send on', () => {
+    const onInput = vi.fn<NonNullable<RemoteSourceEvents['onInput']>>(() => null);
+    const { welcome, play, quiet } = online({ events: { onInput } });
+    welcome();
+    play(5);
 
     expect(quiet).toHaveBeenCalledOnce();
+  });
+
+  it('draws her at the clock’s own moment, and her drones at the states’', () => {
+    const { source, welcome, play } = online({ lag: 6 });
+    welcome();
+    play(40);
+    const frame = source.frame({ ...TIMES, alpha: 0.3, owed: 0.005, real: STEP / 2 });
+
+    expect(frame.seats[0]).toMatchObject({
+      alpha: 0.3,
+      owed: 0.005,
+      dronesAt: { alpha: frame.alpha, owed: frame.owed },
+    });
+    expect(frame.shared.backblasts).toEqual(NO_BACKBLASTS);
   });
 
   it('draws whoever is next in a seat with what they play, and nobody in it meanwhile', () => {

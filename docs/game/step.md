@@ -299,9 +299,11 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
       It needs no WebGL, so tests run it.
     - **An online match's source has the server's** (`createRemoteSource`,
       `engine/remoteSource.ts`): each step sends her input and steps her prediction, her own
-      part of the step (`lib/onlineClient/herPart.ts`); each frame puts her where that has her, and
-      everything else where the server's states do (`lib/onlineClient/remoteFrame.ts`). It never
-      runs the rest of the step.
+      part of the step (`lib/onlineClient/herPart.ts`); each frame has her and her weapon as that
+      has them, and everything else as the server's states do (`lib/onlineClient/remoteFrame.ts`).
+      So her seat's `alpha` and `owed` there are her page's own steps', the other seats' the
+      states', and her drones, which are the states' too, have theirs in `dronesAt`. It never runs
+      the rest of the step.
     - **A match's frame is plain data** (`MatchFrame`, `lib/matchFrame.ts`): a `SeatFrame` for
       each seat, which is a game as a game of one is drawn (the state, the setup it is played on
       now, its tuning, `alpha`, `elapsed`, `real`, `owed`, `step`: the steps run since the game

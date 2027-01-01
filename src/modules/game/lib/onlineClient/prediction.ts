@@ -11,6 +11,7 @@ import {
 import type { PlayerState } from '@/modules/game/lib/physics';
 import type { MatchEvent } from '@/modules/game/lib/step/matchEvents';
 import type { HerThings } from '@/modules/game/lib/step/parts/her';
+import type { FiredBackblast } from '@/modules/game/lib/step/parts/scene';
 import { isAlive } from '@/modules/game/lib/vitals';
 
 /**
@@ -160,11 +161,15 @@ export interface PredictInputParams {
 
 export interface InputPredicted {
   prediction: Prediction;
+  /** Whether she was stepped by it. */
+  stepped: boolean;
   /** What the input caused, in order, as the server will tell it a round trip later. */
   events: readonly MatchEvent[];
+  /** The backblasts of the rockets she fired with it. */
+  backblasts: readonly FiredBackblast[];
 }
 
-const NO_EVENTS: readonly MatchEvent[] = [];
+const NOT_STEPPED = { stepped: false, events: [], backblasts: [] } as const;
 
 /**
  * `prediction` with `input` sent: she takes its step at once. Before the first state she has no
@@ -178,7 +183,7 @@ export function predictInput(
   const pending = [...prediction.pending, input];
   const { hers } = prediction;
   if (hers === null || prediction.pending.length >= PREDICTION.ahead) {
-    return { prediction: { ...prediction, pending, before: hers }, events: NO_EVENTS };
+    return { prediction: { ...prediction, pending, before: hers }, ...NOT_STEPPED };
   }
   const stepped = stepHers(hers, input, setup);
   const shots = { seq: input.seq, shots: shotsLeft(hers, stepped.hers) };
@@ -191,7 +196,9 @@ export function predictInput(
       before: hers,
       hers: stepped.hers,
     },
+    stepped: true,
     events: stepped.events,
+    backblasts: stepped.backblasts,
   };
 }
 

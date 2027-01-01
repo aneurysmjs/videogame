@@ -3,8 +3,8 @@
 The page's side of a match online, `routes/play.tsx`. The plan and its decisions are the API repo's
 `docs/engineering/two-player-online-multiplayer.md`. Two signed-in players are in a room on a game
 server (see [game-server.md](game-server.md)), which steps the whole match. Each page draws the
-server's states: her own movement predicted from them, everything else a little in the past, the
-others, their weapons, and her own weapon too, which is predicted but still shown a round trip late. Running it on one machine is
+server's states: her own movement and weapon predicted from them, and everything else a little in
+the past: the others, their weapons, and what of hers only the server knows. Running it on one machine is
 [README.md](../README.md)'s "Playing online on this machine", with a slow network added or not.
 
 - **The entry**: "Play online", in the header beside Home, on every page, signed in or out,
@@ -39,16 +39,31 @@ others, their weapons, and her own weapon too, which is predicted but still show
   the page works out from the room's code (its rolls come from it), the level and every seat's
   loadout, with the server's own `matchSetupOf` (`lib/online/room.ts`), and the states. A
   test holds the frame made so equal to the server's own match, with no WebGL and no network.
-  A roster with another loadout in a seat makes the setup, and that seat's views, again. Everything
-  flying, hers too, is drawn at the one moment the others are, a little in the past, so a rocket
-  leaves the launcher that is drawn firing it. An event (a shot, a burst, a step) is played once,
-  as its moment is drawn; those a drop or a long pause skipped are never played. Her jump alone is
-  heard from her prediction, and the server's word of it dropped.
-- **What her page shows of her** is the server's: her health and weapons (`PlayerHud`, single-player's
-  without the enemies), going down, coming back. The scope and the camera's shake follow what is
-  drawn. So each answers a round trip late. Her weapon is predicted already, and how often the
-  server sets it right is counted; drawing and hearing it from there is the several players plan's
-  next step.
+  A roster with another loadout in a seat makes the setup, and that seat's views, again. All but
+  her own part is drawn at one moment, a little in the past. An event (a shot, a burst, a step) is
+  played once, as its moment is drawn; those a drop or a long pause skipped are never played.
+- **Her weapon answers at once**, whatever the round trip: it is drawn and heard from her
+  prediction. Her seat's frame (`SeatFrame`) has her guns' shots and tracers, her magazine, heat and
+  switch, her salvo's circle, her beam, her aim and her charges as her last input left them, between
+  her own last two steps (its `alpha` and `owed`). Her HUD (`PlayerHud`, single-player's without the
+  enemies), her scope and the view's kick follow. Some of hers only the server knows, and is drawn
+  where the states have it:
+  - **her rockets and grenades in flight**, which the server's physics engine flies. Their launch is
+    seen and heard at once (the flash, the sound, the round, the backblast behind the tube), and the
+    rocket itself shows a round trip and the buffer's wait later, where the server has it by then;
+  - **her blasts**, and whom they throw. A charge she sets off is off her count at once, and stays
+    drawn on its wall until the server's blast;
+  - **her health**, going down and coming back (the newest state's), and **her drones**, which have
+    their own moment in her frame (`dronesAt`).
+- **What her input caused is played once** (`lib/onlineClient/playedAhead.ts`), as the input is first
+  stepped, never as a state has it stepped again. Her page keeps a note of each event with its input,
+  and as a state comes, drops the server's word of it: the same event within 15 inputs of the last
+  one the state used; a charge going on or arming, by its place, within 90, since it arms on the
+  server's clock. What she did not play is played late, as the others' events are: a shot of hers
+  the server alone fired. Her laser's loops are her prediction's alone.
+- **A shot the server did not fire** is gone at the next state, with its tracer, and its round is
+  back. Its flash, its sound and its kick were played, and are not taken back. It happens when she
+  fires in the moment before her page hears that she is down.
 - **How inputs go and states come**: the connection's
   `send` gives back each input as the server will read it, from the text it sent. The others
   are drawn a little in the past from the interpolation buffer. Each `welcome` starts a new
@@ -76,8 +91,9 @@ others, their weapons, and her own weapon too, which is predicted but still show
     as drawn (both gaps);
   - past 3 m, she is moved at once, and the camera cut.
 
-  At most 1 s of inputs (60) is predicted past the server's answer; past that she stands until
-  a state comes, and each state then lets one more input in and moves her by its step, counted
+  At most 1 s of inputs (60) is predicted past the server's answer; past that she stands, and her
+  weapon stops with her (her beam goes off, its loops are hushed, no tracer is left standing), until
+  a state comes. So it does with no connection to send on. Then each state lets one more input in and moves her by its step, counted
   as the network's. Each `welcome` starts it again, since a new socket counts its inputs from 1.
   Her aim, the heading each input carries, is worked out from where she is predicted.
   Corrections come in three kinds, counted apart. **The match's**: what only the server knows, her

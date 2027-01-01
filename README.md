@@ -115,8 +115,9 @@ it is open, and checks 5 and 7 use it.
 Before joining, pick a loadout for each: the lobby's "Change loadout". Two different ones show more.
 
 1. **Each has her own.** The bar in the corner lists her weapons and rounds. Fire, hold the trigger,
-   change weapon (1, 2, Q), reload (R), run (Shift): the other browser sees each. Her shot leaves a
-   round trip after the click, more on a slow network; her steps do not wait.
+   change weapon (1, 2, Q), reload (R), run (Shift): the other browser sees each. Her own shot
+   leaves with the click, as her steps do, however slow the network. A rocket or a grenade is heard
+   leaving at once, and seen in flight a round trip later.
 2. **Nothing one fires touches the other.** Shoot at her, or send a rocket at her feet: her health
    stays as it was.
 3. **Her own blasts do.** Plant a C4 at her feet (hold, looking down, and let go) and set it off
@@ -149,7 +150,8 @@ The relay prints a line for each connection and each rough patch; the corner's "
 shows what it adds. Then, in a match:
 
 - **Her own character answers at once.** Walk, jump and turn: she moves in the next frame, as in
-  single-player, however long the round trip. The other browser sees her that much later.
+  single-player, however long the round trip. So does her weapon: the shot, its flash, its sound,
+  the round gone from her magazine, the laser's beam. The other browser sees her that much later.
 - **Corrections.** An admin's readout shows "Ahead" (how far her character is ahead of the
   server's answer, about the round trip) and the corrections the server made, counted apart:
   "Corrected, rules" should stay at 0, or under a centimetre; "Corrected, match" counts what her

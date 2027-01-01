@@ -1,10 +1,17 @@
 import type { Controls } from '@/modules/game/engine/controls';
 import type { FollowCamera } from '@/modules/game/engine/followCamera';
 import type { MatchSource } from '@/modules/game/engine/matchEngine';
+import {
+  addBackblast,
+  ageBackblasts,
+  type Backblasts,
+  NO_BACKBLASTS,
+} from '@/modules/game/lib/backblast';
 import { STEP } from '@/modules/game/lib/clock';
 import type { Content, Loadout } from '@/modules/game/lib/content';
 import { applyControls } from '@/modules/game/lib/controls';
 import type { AimTurn } from '@/modules/game/lib/handling';
+import type { FrameTimes } from '@/modules/game/lib/matchFrame';
 import {
   advanceClock,
   bufferState,
@@ -12,7 +19,6 @@ import {
   dueStates,
   EMPTY_BUFFER,
   INTERPOLATION,
-  type Moment,
   momentAt,
   pruneBuffer,
   type Rates,
@@ -31,6 +37,12 @@ import type {
 import { type PredictionSetup, predictionSetupOf } from '@/modules/game/lib/onlineClient/herPart';
 import { NOTHING_PRESSED, type StepControls } from '@/modules/game/lib/onlineClient/inputs';
 import {
+  NOTHING_PLAYED,
+  type PlayedAhead,
+  playAhead,
+  tellPlayed,
+} from '@/modules/game/lib/onlineClient/playedAhead';
+import {
   type Correction,
   type Corrections,
   drawnPlayer,
@@ -43,6 +55,7 @@ import {
   takeState,
 } from '@/modules/game/lib/onlineClient/prediction';
 import {
+  type PredictedPart,
   type RemoteMatch,
   remoteFrameOf,
   startRemoteMatch,
@@ -53,7 +66,6 @@ import { sameData } from '@/modules/game/lib/stableJson';
 import type { GameEvent, PlayerFiredEvent } from '@/modules/game/lib/step/events';
 import { hearMatch } from '@/modules/game/lib/step/hearing';
 import type { MatchEvent } from '@/modules/game/lib/step/matchEvents';
-import { seatSetupOf } from '@/modules/game/lib/step/matchSetup';
 import { aimTurnOf } from '@/modules/game/lib/step/readouts';
 import type { Vitals } from '@/modules/game/lib/vitals';
 
@@ -98,13 +110,16 @@ export type SeatShot = PlayerFiredEvent & { seat: number };
  */
 export interface RemoteSourceStart extends Controls {
   follow: Pick<FollowCamera, 'aimRay'>;
-  /** How far the weapon in her hand had turned her aim in each of the two states drawn between. */
+  /** How far the weapon in her hand had turned her aim a step ago, and has now. */
   aimed?(from: AimTurn | null, to: AimTurn | null): void;
-  /** What the match caused, in order, as she hears and sees it: told before the frame it is in. */
+  /**
+   * What the match caused, in order, as she hears and sees it: told before the frame it is in, and
+   * what her own input caused as it is stepped.
+   */
   happened?(events: readonly GameEvent[]): void;
   /** Everyone's shots, hers too, told with what else happened. */
   fired?(shots: readonly SeatShot[]): void;
-  /** The states stopped coming: whatever loops until the next step says otherwise must stop. */
+  /** She is stepped no more: whatever loops until her next step says otherwise must stop. */
   quiet?(): void;
 }
 
@@ -148,14 +163,18 @@ export interface RemoteSource extends Omit<MatchSource, 'draw'> {
  * - **Her own character is predicted** (`lib/onlineClient/prediction.ts`): each input the page
  *   sends steps her at once, her movement and her weapon, as the server will, and each state the
  *   page hands back sets her right. A correction is drawn away over a tenth of a second, unless it is
- *   too far. Her movement is drawn so; her weapon is stepped, and its corrections counted, but it is
- *   still drawn and heard from the states.
+ *   too far. Her movement is drawn so, and her weapon: her shots and their tracers, her beam, her
+ *   magazine, her charges on their walls and the backblast behind her tube.
  * - **Everything else is drawn a little in the past**, between the two states either side of the
- *   moment drawn (`lib/online/interpolation.ts`): the others, and whatever anyone fired, hers too.
- *   Her weapon is so drawn a round trip late.
- * - **What the match caused is played as its moment is drawn** (`RemoteSourceStart.happened`),
- *   each state's events once. Her jump alone is heard as her prediction makes it, and the server's
- *   own word of it dropped.
+ *   moment drawn (`lib/online/interpolation.ts`): the others and whatever they fired, and of hers
+ *   what only the server knows: her rockets and grenades in flight, her blasts and her drones.
+ * - **What her own input caused is played as it is stepped**, once (`lib/onlineClient/playedAhead.ts`),
+ *   and the server's word of it dropped as its state comes. The rest of what the match caused is
+ *   played as its moment is drawn (`RemoteSourceStart.happened`), each state's events once: so is a
+ *   shot of hers that her prediction did not make.
+ * - **With nothing to step her by, her weapon stops with her**: no answer for
+ *   `PREDICTION.ahead` inputs, or no connection to send one on. Her beam goes off, her loops are
+ *   hushed and no tracer is left standing, until she is stepped again.
  *
  * Of the match's step only her own part is run here.
  */
@@ -183,8 +202,12 @@ export function createRemoteSource({
   let vitals: Vitals | undefined;
   /** The tick of the last state whose events were played, or `null` before the first frame. */
   let played: number | null = null;
-  /** The states have stopped coming, and it was said (`RemoteSourceStart.quiet`). */
-  let quiet = false;
+  /** What her prediction has played, which the server has not told yet. */
+  let ahead: PlayedAhead = NOTHING_PLAYED;
+  /** The backblasts behind her tube, as she fired. */
+  let backblasts: Backblasts = HER_BACKBLASTS;
+  /** Her last input did not step her: her weapon is stopped, and it was said (`quiet`). */
+  let stopped = false;
   /**
    * Cut the camera to her at the next frame she is in: the first, after each `welcome`, and after
    * a correction too far to draw away.
@@ -195,7 +218,7 @@ export function createRemoteSource({
   let active = true;
 
   /** How far ahead of the server's answer she is, in ms. */
-  const ahead = () => prediction.pending.length * STEP * 1000;
+  const aheadBy = () => prediction.pending.length * STEP * 1000;
 
   /** What each seat plays, as `seats` has it: the match is made again only when that changed. */
   function playedBy(seats: readonly (RosterSeat | null)[]) {
@@ -216,56 +239,91 @@ export function createRemoteSource({
   /** Hand `controls` to the page to send, and step her by what it sent. */
   function send(controls: StepControls) {
     const sent = events.onInput?.(controls) ?? null;
+    backblasts = ageBackblasts(backblasts, STEP);
     if (sent === null || setup === null) {
+      stop();
       return;
     }
-    const stepped = predictInput(prediction, { input: sent, setup });
-    ({ prediction } = stepped);
-    const jumps = stepped.events.filter(isHerJump);
     const from = listener();
-    if (jumps.length > 0 && from) {
-      started?.happened?.(
-        hearMatch(jumps, { seat: you, listener: from, sounds: content.sounds.named }),
-      );
+    const step = predictInput(prediction, { input: sent, setup });
+    ({ prediction } = step);
+    if (!step.stepped) {
+      stop();
+      return;
+    }
+    stopped = false;
+    for (const { cone, tuning, weapon, by } of step.backblasts) {
+      backblasts = addBackblast(backblasts, {
+        cone,
+        weapon,
+        by,
+        reach: tuning.backblastLength,
+        angle: tuning.backblastAngle,
+      });
+    }
+    const now = playAhead(ahead, { seq: sent.seq, events: step.events });
+    ahead = now.played;
+    hearAll(now.events, from);
+  }
+
+  /** Nothing steps her: her weapon stops, and whatever of it loops is hushed, once. */
+  function stop() {
+    if (!stopped) {
+      stopped = true;
+      started?.quiet?.();
     }
   }
 
-  /** Her own jump: heard as her prediction makes it, and the server's word of it dropped. */
-  const isHerJump = (event: MatchEvent) =>
-    event.kind === 'sound' && event.name === 'jump' && event.seat === you;
+  /** Play `caused`, as she hears and sees it from where she is. */
+  function hearAll(caused: readonly MatchEvent[], from: Listener | null) {
+    if (caused.length > 0 && from && started) {
+      started.fired?.(caused.filter((event) => event.kind === 'playerFired'));
+      started.happened?.(
+        hearMatch(caused, { seat: you, listener: from, sounds: content.sounds.named }),
+      );
+    }
+  }
 
   /** Play what the states due by `tick` caused, each once: of old ones, only what is still so. */
   function play(tick: number) {
     const due = played === null ? [] : dueStates(buffer, { after: played, tick });
     played = Math.max(played ?? Math.floor(tick + 1), due.at(-1)?.tick ?? 0);
-    const from = listener();
-    if (!from || !started) {
-      return;
-    }
     const late = tick + 1 - INTERPOLATION.jumpBeyond;
     const happened = due.flatMap((state) =>
       state.events.filter(
         (event) =>
-          !isHerJump(event) &&
           // The clock jumped over it (the tab was hidden): a shot then is not one heard now.
-          (state.tick > late || event.kind === 'reloading' || event.kind === 'loop'),
+          state.tick > late || event.kind === 'reloading',
       ),
     );
-    if (happened.length > 0) {
-      quiet = false;
-      started.fired?.(happened.filter((event) => event.kind === 'playerFired'));
-      started.happened?.(
-        hearMatch(happened, { seat: you, listener: from, sounds: content.sounds.named }),
-      );
-    }
+    hearAll(happened, listener());
   }
 
-  /** Say how far her weapon had turned her aim in the two states of `moment`. */
-  function aimed({ from, to }: Moment) {
-    const hers = to.seats[you];
-    if (hers && started?.aimed) {
-      const on = seatSetupOf(match.setup, you);
-      started.aimed(aimTurnOf(on, from.seats[you] ?? hers), aimTurnOf(on, hers));
+  /**
+   * Her own part as it is drawn now, between her last two steps (`alpha`, `owed`), or `null` before
+   * the first state. Stopped, she is where her last step left her, with nothing of her weapon's going.
+   */
+  function predictedPart({ alpha, owed }: FrameTimes): PredictedPart | null {
+    const { hers, before } = prediction;
+    if (!hers || !before) {
+      return null;
+    }
+
+    return stopped
+      ? {
+          hers: { ...hers, her: { ...hers.her, beam: null, charging: null, shots: {} } },
+          before,
+          backblasts,
+          alpha: 1,
+          owed: 0,
+        }
+      : { hers, before, backblasts, alpha, owed };
+  }
+
+  /** Say how far her weapon has turned her aim, a step ago and now. */
+  function aimed({ hers, before }: PredictedPart) {
+    if (setup && started?.aimed) {
+      started.aimed(aimTurnOf(setup.setup, before.her), aimTurnOf(setup.setup, hers.her));
     }
   }
 
@@ -291,7 +349,7 @@ export function createRemoteSource({
     },
 
     begins: (timestamp) =>
-      events.onFrame?.({ at: timestamp, ahead: prediction.answer === null ? null : ahead() }),
+      events.onFrame?.({ at: timestamp, ahead: prediction.answer === null ? null : aheadBy() }),
 
     // The server's match goes on, whatever this page does.
     pace: () => ({ scale: 1, paused: false }),
@@ -346,17 +404,16 @@ export function createRemoteSource({
       if (tick !== null) {
         play(tick);
         buffer = pruneBuffer(buffer, tick);
-        const newest = buffer.states.at(-1)?.tick ?? 0;
-        if (!quiet && tick - newest >= INTERPOLATION.coastTicks) {
-          quiet = true;
-          started?.quiet?.();
-        }
       }
-      if (moment) {
-        aimed(moment);
+      const predicted = predictedPart(times);
+      if (predicted) {
+        aimed(predicted);
       }
       const last = drawn;
-      drawn = withOwn(sampled, { own: drawnPlayer(prediction, times.alpha), seat: you });
+      drawn = withOwn(sampled, {
+        own: drawnPlayer(prediction, predicted?.alpha ?? times.alpha),
+        seat: you,
+      });
       const frame = remoteFrameOf(match, {
         ...times,
         moment,
@@ -366,7 +423,7 @@ export function createRemoteSource({
               player: seat.player,
               jumped: seat.jumped,
               arrived: !last[index],
-              ...(index === you ? { vitals } : {}),
+              ...(index === you ? { vitals, predicted } : {}),
             },
         ),
         you,
@@ -393,13 +450,22 @@ export function createRemoteSource({
       played = null;
       // A new socket counts its inputs from 1 again: what was predicted on the last one is gone.
       prediction = restartPrediction(prediction);
+      ahead = NOTHING_PLAYED;
+      backblasts = HER_BACKBLASTS;
       cut = true;
       drawn = [];
     },
 
     state(message) {
-      buffer = bufferState(buffer, message);
       const seat = message.seats[you];
+      // What her prediction has played already is dropped here: what is left is played as it is drawn.
+      const told = tellPlayed(ahead, {
+        seat: you,
+        ack: seat?.ack ?? null,
+        events: message.events,
+      });
+      ahead = told.played;
+      buffer = bufferState(buffer, { ...message, events: [...told.events] });
       if (seat && setup !== null) {
         const taken = takeState(prediction, { state: message, setup });
         prediction = taken.prediction;
@@ -437,7 +503,7 @@ export function createRemoteSource({
     },
 
     predictionStats: () => ({
-      ahead: ahead(),
+      ahead: aheadBy(),
       corrections: prediction.corrections,
       weapon: prediction.weapon,
     }),
@@ -447,6 +513,9 @@ export function createRemoteSource({
     },
   };
 }
+
+/** None yet of those her page fires: counted from where no id of the server's comes. */
+const HER_BACKBLASTS: Backblasts = { ...NO_BACKBLASTS, nextId: 1_000_000 };
 
 /** Her own seat, to draw where her prediction has her. */
 interface OwnSeat {
