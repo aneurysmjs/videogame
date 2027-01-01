@@ -218,7 +218,9 @@ Every file of `src/modules/game/` and `src/modules/studio/`, and what it holds:
   browsers cap live WebGL contexts.
 - **Logic is pure, rendering is not.** Rules of the game (movement, collisions, jumping) go in
   `lib/` as functions of `(state, input, dt)`, with tests. The engine only calls them and draws the
-  result.
+  result. It draws a match (`MatchFrame`, `lib/matchFrame.ts`) whoever steps it
+  (`engine/matchEngine.ts`): single-player's source steps the rules on the page
+  (`engine/localSource.ts`).
 - **Physics runs at a fixed 60 Hz** (`tick`, `lib/clock.ts`); rendering interpolates between the
   last two steps. Don't put `dt`-dependent game rules in the render path.
 - **The step is one pure function**: `stepGame(state, { input, dt, setup, ports })` →

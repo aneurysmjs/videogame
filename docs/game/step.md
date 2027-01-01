@@ -3,7 +3,7 @@
 Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules most tasks need.
 
 - **Physics runs at a fixed 60 Hz** (`tick` in `lib/clock.ts`: a pure accumulator, called once
-  a frame by `createGame.ts`); rendering interpolates between the last two steps. Don't put
+  a frame by the engine's loop, `engine/matchEngine.ts`); rendering interpolates between the last two steps. Don't put
   `dt`-dependent game rules in the render path.
   - **Slow motion and single steps are the clock's, not the rules'**: `tick` takes the frame
     time, a time scale (`Game.setTimeScale`, 0 to 1) and the steps asked for while paused
@@ -29,16 +29,16 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     game's setup and its state (a new object after every step) to answer from, so the loop and
     the rules never know who plays. None of the three is set for a game someone plays.
   - **A kill by the laser is a beat of slow motion** (R7 of the slicer's plan): the step says
-    `cutDown`, and `createGame` runs the clock at `beatSpeed` of the speed it is set to (the
+    `cutDown`, and the match's source (`engine/localSource.ts`) runs the clock at `beatSpeed` of the speed it is set to (the
     arena's quarter included) for 40% of `beatLength`, then eases back to full by its end
-    (`beatScale`, `lib/clock.ts`). The beat goes by real seconds (`createGame` adds the clock's
+    (`beatScale`, `lib/clock.ts`). The beat goes by real seconds (the source adds the clock's
     `real`), and not at all while paused; another kill starts it again, never deeper. Both
     numbers are the played character's tuning (the editor's Character section, saved in
     `characters/<id>.json`); `beatLength` 0 turns it off. A kill by a shot or a rocket is no beat.
 - **The step** (`lib/game.ts`): one step of the whole game is one pure function,
   `stepGame(state, { input, dt, setup, ports })` → `{ state, events, cameraYaw }`. Every rule
   of the step is in it and in the parts it calls (`lib/step/parts/`, see "One file holds the
-  order"); `createGame` holds none.
+  order"); the engine holds none.
   - **A game is a match of one** (`lib/match.ts`):
     `stepMatch(match, { inputs, dt, setup, ports })` → `{ match, events, cameraYaws }` steps a
     match, a list of seats and what they share, with the inputs of each seat. `stepGame` makes the

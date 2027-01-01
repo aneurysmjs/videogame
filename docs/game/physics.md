@@ -36,9 +36,10 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     moves: one owner for each question.
   - **Loaded apart, never waited for**: `loadPhysics()` imports Rapier with `import()` and
     starts it once a page. The `-compat` build carries its WASM inside its script, so Vite needs
-    no plugin; it is a chunk of its own (4.34 MB, 1.65 MB gzipped), fetched by `createGame` and
-    never by the shell. A game starts without it and is given the port once it is in; one
-    disposed meanwhile builds none; one that fails to load is a warning, and the game plays on.
+    no plugin; it is a chunk of its own (4.34 MB, 1.65 MB gzipped), fetched by single-player's
+    source (`engine/localSource.ts`) and never by the shell. A game starts without it and is given
+    the port once it is in; one disposed meanwhile builds none; one that fails to load is a warning,
+    and the game plays on.
     `dispose()` frees the world and its event queue (WebAssembly's memory is freed by hand).
   - **Collision layers** (`LAYERS`, `interactionGroups`, `interacts`): what a collider is and
     what it meets, as Rapier's 32 bits; two touch only if each meets the other. The map's edge

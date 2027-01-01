@@ -322,8 +322,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
       every frame, as a layer of particles is: a view adds what it draws (`add`), and nothing
       is held from one frame to the next, so nothing is freed and nothing leaks. That holds
       paused and in slow motion too: the views are brought up to date every frame.
-    - **The copies are the game's, as the lights are** (`createCrowd`, made by `createGame`
-      beside the pool of lights): a view asks for a shape by name (`Crowd.copies`), the first
+    - **The copies are the game's, as the lights are** (`createCrowd`, made by the
+      engine, `engine/matchEngine.ts`): a view asks for a shape by name (`Crowd.copies`), the first
       to ask makes it, and every other view of that game draws with the same one. So the
       benchmark's eight players, each with views of her own, are three draws for their
       thirty-two drones; a game of one goes the same way with four. Once every view has drawn
