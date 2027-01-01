@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createCrowd, type Crowd } from '@/modules/game/engine/crowd';
 import { createFollowCamera, type FollowCamera } from '@/modules/game/engine/followCamera';
-import type { GameFrame } from '@/modules/game/engine/frame';
 import { createGameViews, type GameViews } from '@/modules/game/engine/gameViews';
 import { createLaserPort } from '@/modules/game/engine/laserPort';
 import { createLightPool } from '@/modules/game/engine/lightPool';
@@ -19,6 +18,7 @@ import {
 } from '@/modules/game/lib/fixtures';
 import { stepGame } from '@/modules/game/lib/game';
 import type { WeaponKey } from '@/modules/game/lib/inventory';
+import { frameOfGame, type MatchFrame } from '@/modules/game/lib/matchFrame';
 import { LIGHTS_AS_EVER } from '@/modules/game/lib/quality';
 import { SHOOTING } from '@/modules/game/lib/shooting';
 import type { GameInput } from '@/modules/game/lib/step/input';
@@ -32,6 +32,8 @@ interface Playing {
   views: GameViews;
   /** The game's copies, shown after each frame's views as the game shows them. */
   crowd: Crowd;
+  /** The frame right after the step that left a game so, `respawned` if she came back in it. */
+  frameOf(now: GameState, respawned?: boolean): MatchFrame;
   /** The game as the last step left it. */
   state(): GameState;
   /** Draw a frame of a game. */
@@ -84,21 +86,22 @@ function playing(
     mouse.dispose();
   });
 
-  /** A frame of `now`, drawn. */
-  function show(now: GameState) {
-    const frame: GameFrame = {
+  /** The frame right after the step that left `now`. */
+  const frameOf = (now: GameState, respawned = false) =>
+    frameOfGame({
       state: now,
       setup,
-      tuning: setup.tuning,
+      respawned,
       alpha: 1,
       elapsed: STEP,
       real: STEP,
       owed: 0,
-      respawned: false,
-      camera: follow.camera,
       step: 1,
-    };
-    views.sync(frame);
+    });
+
+  /** A frame of `now`, drawn. */
+  function show(now: GameState) {
+    views.sync(frameOf(now), follow.camera);
     // As the game does once every view has drawn.
     crowd.show(follow.camera);
   }
@@ -109,6 +112,7 @@ function playing(
     follow,
     views,
     crowd,
+    frameOf,
     state: () => state,
     show,
     play(steps, keys = {}) {
@@ -356,30 +360,17 @@ describe('createGameViews', () => {
   });
 
   it('syncs its views in the order they are drawn: her first, what leaves her muzzle after', () => {
-    const { views, state, setup, follow } = playing();
-    const frame: GameFrame = {
-      state: state(),
-      setup,
-      tuning: setup.tuning,
-      alpha: 1,
-      elapsed: STEP,
-      real: STEP,
-      owed: 0,
-      respawned: true,
-      camera: follow.camera,
-      step: 1,
-    };
+    const { views, state, follow, frameOf } = playing();
     const before = views.player.muzzle();
 
     // Moved a long way in one step, and cut to: her muzzle is where she is by the end of the sync.
-    const moved: GameState = {
-      ...frame.state,
-      player: { ...frame.state.player, position: { x: 20, y: 0, z: 20 } },
+    const player = { ...state().player, position: { x: 20, y: 0, z: 20 } };
+    const moved = {
+      ...state(),
+      player,
+      before: { ...state().before, player: player.position },
     };
-    views.sync({
-      ...frame,
-      state: { ...moved, before: { ...moved.before, player: moved.player.position } },
-    });
+    views.sync(frameOf(moved, true), follow.camera);
 
     expect(views.player.muzzle().x).toBeGreaterThan(before.x + 10);
   });

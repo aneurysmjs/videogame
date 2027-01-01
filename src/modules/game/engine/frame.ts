@@ -3,38 +3,19 @@ import type { Crowd } from '@/modules/game/engine/crowd';
 import type { LightPool } from '@/modules/game/engine/lightPool';
 import type { PhysicsWorld } from '@/modules/game/engine/physicsWorld';
 import type { ViewMeter } from '@/modules/game/engine/viewMeter';
+import type { SeatFrame } from '@/modules/game/lib/matchFrame';
 import type { GameSetup } from '@/modules/game/lib/step/setup';
-import type { GameState } from '@/modules/game/lib/step/state';
-import type { Tuning } from '@/modules/game/lib/tuning';
 
-/** What every view draws from, once a frame, after the steps. */
-export interface GameFrame {
-  /** The game as the last step left it; `state.before` as that step began. */
-  state: GameState;
-  /**
-   * What it is played on now (the level, the content, her weapons, the tuning): as the handle's
-   * setters have left it, so a view reads it here and never keeps one of its own.
-   */
-  setup: GameSetup;
-  /** `setup.tuning`. */
-  tuning: Tuning;
-  /** How far the frame is from `state.before` (0) to `state` (1). */
-  alpha: number;
-  /** Game time since the last frame: what the game does slows and stops with it. */
-  elapsed: number;
-  /** Real time since the last frame: what answers the player (the camera) goes by it. */
-  real: number;
-  /** Game time owed to the rules: shots are drawn that far on from their last step. */
-  owed: number;
-  /** The player came back in a step of this frame: the camera cuts to her. */
-  respawned: boolean;
-  /** Placed by the first view (the player's), and read by those after it. */
+/**
+ * What a seat's views draw from, once a frame, after the steps: her game (`SeatFrame`), and the
+ * camera it is seen from. The views of what only a game of one has draw from it too.
+ */
+export interface GameFrame extends SeatFrame {
+  /** Placed by the view of the player whose page this is, and read by those after it. */
   camera: THREE.Camera;
-  /** Steps the rules have run since the game began: the game's own clock, in whole steps. */
-  step: number;
 }
 
-/** Something the game draws: brought up to date each frame, released with the game. */
+/** Something drawn of a seat's game: brought up to date each frame, released with the game. */
 export interface FrameView {
   sync(frame: GameFrame): void;
   dispose(): void;

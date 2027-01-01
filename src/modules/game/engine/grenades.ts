@@ -5,6 +5,7 @@ import type { WeaponDefinition } from '@/modules/game/lib/content';
 import type { Pose } from '@/modules/game/lib/cuttables';
 import type { Grenade, Grenades } from '@/modules/game/lib/grenades';
 import type { Vec3 } from '@/modules/game/lib/level';
+import type { BySeat } from '@/modules/game/lib/step/matchState';
 import { dropsAlong, trailPuff, trails } from '@/modules/game/lib/trail';
 import { length, lerp, sub } from '@/modules/game/lib/vec3';
 import { findWeapon } from '@/modules/game/lib/weaponRegistry';
@@ -34,10 +35,13 @@ const TRAIL_LOOK = {
 } as const;
 
 export interface GrenadeSyncParams {
-  /** The grenades as the last step left them. */
-  grenades: Grenades;
+  /**
+   * Each seat's grenades as the last step left them, by seat: an id is one of a seat's, so two
+   * seats may each have a 1.
+   */
+  grenades: BySeat<Grenades>;
   /** As that step began: a grenade is drawn between the two. */
-  before: Grenades;
+  before: BySeat<Grenades>;
   /** How far the frame is from `before` (0) to `grenades` (1). */
   alpha: number;
   /** Game time since the last frame: the blinking and the trail go by it, still while paused. */
@@ -51,8 +55,11 @@ export interface GrenadeView {
   sync(params: GrenadeSyncParams): void;
   /** How many grenades are drawn. */
   drawn(): number;
-  /** Where grenade `id` is drawn this frame, and how it is turned; `null` if it is not drawn. */
-  at(id: number): Pose | null;
+  /**
+   * Where grenade `id` of `seat` (0 unless given) is drawn this frame, and how it is turned; `null`
+   * if it is not drawn.
+   */
+  at(id: number, seat?: number): Pose | null;
   /** How many puffs of their trails are drawn. */
   puffs(): number;
   dispose(): void;
@@ -97,6 +104,13 @@ interface Drawn {
   carry: number;
 }
 
+/** A seat's grenade in a frame, and as the step began, if it was there then. */
+interface Flying {
+  seat: number;
+  grenade: Grenade;
+  was: Grenade | undefined;
+}
+
 /** A grenade drawn this frame where it is drawn, `elapsed` since the last: what it leaves. */
 interface SmokeParams {
   grenade: Grenade;
@@ -112,7 +126,7 @@ interface LeftPuff {
   born: number;
   seed: number;
   /** The grenade that left it, and the game's time it went at (`null`: it is still there). */
-  by: number;
+  by: Drawn;
   gone: number | null;
 }
 
@@ -225,7 +239,8 @@ export function createGrenadeView(scene: THREE.Scene, { weapons }: GrenadeViewPa
   const kits = new Map<string, Kit | null>();
   /** Each launcher's grenades as drawn, by its weapon's id: made as its first is drawn. */
   const batches = new Map<string, Batch>();
-  const grenades = new Map<number, Drawn>();
+  /** Each seat's grenades as drawn, by id. */
+  const bySeat: Map<number, Drawn>[] = [];
   /** The game's time, as the frames have told it. */
   let time = 0;
   const trail = createParticles(scene, { capacity: TRAIL_LOOK.puffs, blend: 'mix', order: 1 });
@@ -283,8 +298,13 @@ export function createGrenadeView(scene: THREE.Scene, { weapons }: GrenadeViewPa
     return next;
   }
 
+  /** What is drawn of `seat`'s grenades. */
+  function drawnOf(seat: number): Map<number, Drawn> {
+    return (bySeat[seat] ??= new Map<number, Drawn>());
+  }
+
   /** A puff left at `at` by grenade `by`, at game time `born`: in a free place, or the oldest's. */
-  function leave(at: Vec3, by: number, born: number) {
+  function leave(at: Vec3, by: Drawn, born: number) {
     let slot = puffs.indexOf(null);
     if (slot < 0) {
       slot = 0;
@@ -306,21 +326,30 @@ export function createGrenadeView(scene: THREE.Scene, { weapons }: GrenadeViewPa
       for (const along of drops.at) {
         const share = along / travelled;
         // Left on the way: the ones further back, a little earlier.
-        leave(lerp(drawn.last, here, share), grenade.id, time - elapsed * (1 - share));
+        leave(lerp(drawn.last, here, share), drawn, time - elapsed * (1 - share));
       }
       drawn.carry = drops.carry;
     }
     drawn.last = here;
   }
 
-  function remove(id: number) {
-    grenades.delete(id);
-    // Its trail goes with it.
-    for (const puff of puffs) {
-      if (puff && puff.by === id && puff.gone === null) {
-        puff.gone = time;
+  /** Let go of the grenades drawn that are not in `live`. */
+  function removeGone(live: ReadonlySet<Drawn>) {
+    // `forEach`, as it passes over a seat that has fired none yet.
+    bySeat.forEach((grenades) => {
+      for (const [id, drawn] of grenades) {
+        if (live.has(drawn)) {
+          continue;
+        }
+        grenades.delete(id);
+        // Its trail goes with it.
+        for (const puff of puffs) {
+          if (puff && puff.by === drawn && puff.gone === null) {
+            puff.gone = time;
+          }
+        }
       }
-    }
+    });
   }
 
   /** Draw the trails' puffs, letting go of those faded out. */
@@ -354,11 +383,17 @@ export function createGrenadeView(scene: THREE.Scene, { weapons }: GrenadeViewPa
   return {
     sync({ grenades: now, before, alpha, elapsed, camera }) {
       time += elapsed;
-      const was = new Map(before.flying.map((grenade) => [grenade.id, grenade]));
-      const live = new Set<number>();
+      const flying: Flying[] = now.flatMap((hers, seat) => {
+        const was = new Map(before[seat]?.flying.map((grenade) => [grenade.id, grenade]));
+
+        return hers.flying.map((grenade) => ({ seat, grenade, was: was.get(grenade.id) }));
+      });
+      const live = new Set<Drawn>();
       // How many of each launcher's there are, so its meshes have room for them all.
       const counts = new Map<string, number>();
-      for (const { weapon } of now.flying) {
+      for (const {
+        grenade: { weapon },
+      } of flying) {
         if (kit(weapon)) {
           counts.set(weapon, (counts.get(weapon) ?? 0) + 1);
         }
@@ -367,7 +402,7 @@ export function createGrenadeView(scene: THREE.Scene, { weapons }: GrenadeViewPa
         batch.count = 0;
       }
 
-      for (const grenade of now.flying) {
+      for (const { seat, grenade, was } of flying) {
         const own = kit(grenade.weapon);
         if (!own) {
           continue;
@@ -375,8 +410,7 @@ export function createGrenadeView(scene: THREE.Scene, { weapons }: GrenadeViewPa
 
         const batch = batchFor(grenade.weapon, own, counts.get(grenade.weapon) ?? 1);
         const copy = batch.count++;
-        live.add(grenade.id);
-        place({ grenade, was: was.get(grenade.id), alpha });
+        place({ grenade, was, alpha });
         matrix.compose(spot, facing, whole);
         batch.shell.setMatrixAt(copy, matrix);
         batch.band.setMatrixAt(copy, matrix);
@@ -389,12 +423,14 @@ export function createGrenadeView(scene: THREE.Scene, { weapons }: GrenadeViewPa
           position: { x: spot.x, y: spot.y, z: spot.z },
           orientation: { x: facing.x, y: facing.y, z: facing.z, w: facing.w },
         };
+        const grenades = drawnOf(seat);
         let drawn = grenades.get(grenade.id);
         if (!drawn) {
           drawn = { pose, last: pose.position, carry: 0 };
           grenades.set(grenade.id, drawn);
         }
         drawn.pose = pose;
+        live.add(drawn);
         smoke({ grenade, drawn, here: pose.position, elapsed });
       }
 
@@ -408,24 +444,18 @@ export function createGrenadeView(scene: THREE.Scene, { weapons }: GrenadeViewPa
           part.instanceMatrix.needsUpdate = true;
         }
       }
-      for (const id of grenades.keys()) {
-        if (!live.has(id)) {
-          remove(id);
-        }
-      }
+      removeGone(live);
       drawTrails(camera);
     },
 
-    drawn: () => grenades.size,
+    drawn: () => bySeat.reduce((sum, grenades) => sum + grenades.size, 0),
 
-    at: (id) => grenades.get(id)?.pose ?? null,
+    at: (id, seat = 0) => bySeat[seat]?.get(id)?.pose ?? null,
 
     puffs: () => trail.count(),
 
     dispose() {
-      for (const id of grenades.keys()) {
-        remove(id);
-      }
+      removeGone(new Set());
       for (const batch of batches.values()) {
         dropBatch(batch);
       }

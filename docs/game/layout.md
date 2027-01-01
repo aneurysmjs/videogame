@@ -96,6 +96,9 @@ src/modules/game/
     game.ts     # the step (see "The step"): stepGame(state, { input, dt, setup, ports }) →
                 #   { state, events, cameraYaw }, GamePorts and GameStep: a game as the match
                 #   of one it is, stepped, and what it caused heard for her
+    matchFrame.ts # what a frame of a match is drawn from, as plain data: MatchFrame (each
+                #   seat as the game she plays, SeatFrame, once what the seats share, whose page
+                #   it is, FrameTimes); matchFrameOf, frameOfGame (a game of one)
     match.ts    # a match's step: stepMatch(match, { inputs, dt, setup, ports }) → { match,
                 #   events, cameraYaws }, StepMatchParams and MatchStep. The order of its
                 #   eleven parts and nothing else: what it steps, reads and causes, and each
@@ -523,9 +526,17 @@ src/modules/game/
                 #   oneWay, releaseTime, stallEnd, seededRandom; the tests' and
                 #   scripts/play-lag.mts's)
   engine/       # three.js + DOM, no React
-    createGame.ts  # single-player: what a game is made of, put together; the loop (input →
-                   #   stepGame → events played → the HUD told → views synced → drawn) and the
-                   #   Game handle. What each part does is in a file of its own, below
+    createGame.ts  # single-player's way in: a match of one in the engine below, stepped on the
+                   #   page; what only it has put round it (the events played, the HUD told, the
+                   #   scope, the sound, the lights, what frames cost) and the Game handle
+    matchEngine.ts # createMatchEngine: what every match is played in, whoever steps it: the
+                   #   stage, the keys and the mouse, the camera behind her, the copies, and the
+                   #   loop (steps → frame → views synced → drawn), run over a MatchSource (pace,
+                   #   passed, step, frame, draw)
+    localSource.ts # createLocalSource: a match stepped on the page (single-player, the
+                   #   workbench): the GameState and its GameSetup, a step (input → stepGame →
+                   #   what it caused told), the physics engine fetched, pause, slow motion and
+                   #   the setters that change a game going on; no WebGL, so tests run it
     lightPool.ts   # createLightPool: the lights a game throws (a beam's, a flame's, a
                    #   blast's), as many PointLights as the tier has, made with the game and
                    #   dark until used; the views offer sources, light gives them out by
@@ -555,15 +566,23 @@ src/modules/game/
                    #   every player's views of a kind together (begin, end, take), for a
                    #   benchmark told to time them (CreateGameParams.timeViews): no other game
                    #   has one
-    gameViews.ts   # createGameViews: every view of a game, made in the scene, synced in the
+    matchViews.ts  # createMatchViews: every view of a match, made in the scene, synced in the
                    #   order it is drawn and released together, each under the name of its
-                   #   kind (what a meter times it by); the player's, the enemies', the
-                   #   rockets', the pieces' and the beam's by name (what the loop and the laser
-                   #   ask more of than a frame); BLAST_LIGHTS, FLAME_LIGHTS
-    playerView.ts  # createPlayerView: her character placed between the last two steps, the
+                   #   kind (what a meter times it by): each seat's own (seatViews.ts), and once
+                   #   the rockets, grenades, charges and blasts the seats share, told apart by
+                   #   seat and id; what she aims for the player whose page it is; MoreViews,
+                   #   what a game with more than players in it draws between them
+    seatViews.ts   # a seat's own views, from her game: createBodyViews (her, her guns' shots),
+                   #   createSquadViews (her drones, their shots, her laser's beam), beamFrom,
+                   #   createMuzzleViews (her weapon's heat, its warning laser)
+    gameViews.ts   # createGameViews: a single-player game's: a match of one's, with the
+                   #   enemies, their bolts and the pieces of what her laser cut; the player's,
+                   #   the enemies', the rockets', the pieces' and the beam's by name (what the
+                   #   loop and the laser ask more of than a frame)
+    playerView.ts  # createPlayerView: a player's character placed between the last two steps, the
                    #   weapon she switches to taken up as the switch is drawn (drawnSwitch), the
-                   #   camera placed behind her, a hit's flash and her collapse; root, muzzle,
-                   #   fire, wielding
+                   #   camera placed behind her if it is her page, a hit's flash and her collapse;
+                   #   root, muzzle, fire, wielding
     drawnCamera.ts # createDrawnCamera: the camera a frame is drawn from, the game's turned by
                    #   what is only seen: a blast's shake (jolt), her shot's kick (kick) and her
                    #   weapon's turn of her aim between two steps (aimed); turn
@@ -572,6 +591,9 @@ src/modules/game/
                    #   through a scope, read off the state a frame and said when it changes
                    #   (HudEvents: onWeapon, onSpread, onCharge, onAimArea, onInterceptors,
                    #   onScoped)
+    scopeControl.ts # createScopeControl: her scope raised and put down a frame at a time: the
+                   #   camera brought to her eye, what the crosshair was on kept under it, the
+                   #   mouse slowed by the zoom; raise, aimSpeed, fieldOfView, through, drawn
     scope.ts       # createScopeView: a scope drawn while she looks through it (draw): the
                    #   scene again into a round lens at its zoom (a render target, the shadows
                    #   reused), then the eyepiece and the weapon's rear over the frame; under a
@@ -697,8 +719,8 @@ src/modules/game/
                    #   in front of blocks, turned by the mouse (place, aimRay, distance, lens,
                    #   setLens; setSight: moved to her eye as a scope comes up); what both
                    #   engines look through
-    frame.ts       # GameFrame (what a frame draws from: the state, the setup it is played
-                   #   on now, and the steps run so far) and FrameView (sync, dispose);
+    frame.ts       # GameFrame (what a seat's views draw from: her part of the match's frame,
+                   #   lib/matchFrame.ts, and the camera) and FrameView (sync, dispose);
                    #   MakeOverlay and OverlayParams: what a game lends something drawn over it
                    #   from outside (the studio's physics debug view and its benchmark's
                    #   other players, Game.setOverlay)

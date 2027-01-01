@@ -6,6 +6,7 @@ import type { CutFace, WeaponDefinition } from '@/modules/game/lib/content';
 import type { Pose } from '@/modules/game/lib/cuttables';
 import type { Vec3 } from '@/modules/game/lib/level';
 import type { Rocket, Rockets } from '@/modules/game/lib/rockets';
+import type { BySeat } from '@/modules/game/lib/step/matchState';
 import { dropsAlong, ROCKET_TRAIL, trailPuff } from '@/modules/game/lib/trail';
 import { add, length, lerp, rotate, spun, sub } from '@/modules/game/lib/vec3';
 import { findWeapon } from '@/modules/game/lib/weaponRegistry';
@@ -36,7 +37,8 @@ const EXHAUST = {
 } as const;
 
 export interface RocketSyncParams {
-  rockets: Rockets;
+  /** Each seat's rockets, by seat: an id is one of a seat's, so two seats may each have a 1. */
+  rockets: BySeat<Rockets>;
   /** Seconds since the last step: a rocket is drawn that far along its way, as shots are. */
   ahead: number;
   /** Game time since the last frame: its smoke goes by it, and its flame flickers. */
@@ -46,6 +48,11 @@ export interface RocketSyncParams {
 }
 
 export interface RocketView extends SolidSource {
+  /**
+   * Rocket `id` of seat 0's as a solid to cut: the only seat there is where a laser cuts one, and
+   * the one the enemies' rockets are kept with (`FiredBySeat`).
+   */
+  solid: SolidSource['solid'];
   /** Draw the rockets in flight, and the smoke their motors leave. */
   sync(params: RocketSyncParams): void;
   /** How many puffs of their smoke are drawn. */
@@ -219,7 +226,7 @@ function nozzleAt({ position, orientation }: Pose, tail: number): Vec3 {
  * Draws rockets in flight (`lib/rockets.ts`), each from its launcher's `shot`: a body, a nose, a
  * nozzle and fins, all closed solids, so the laser cuts one as it cuts anything else
  * (`solid`), and a flame behind it. Its blast is the explosions' (`engine/explosions.ts`). Holds
- * one group per rocket, by id; the state is the only truth.
+ * one group per rocket, by seat and id; the state is the only truth.
  *
  * While its motor burns, its flame shows and throws a light (the youngest burning have the
  * pool's), and it leaves smoke behind its nozzle (`ROCKET_TRAIL`): a puff every few tens of
@@ -231,7 +238,8 @@ export function createRocketView(
   { weapons, lights = null }: RocketViewParams,
 ): RocketView {
   const kits = new Map<string, Kit>();
-  const rockets = new Map<number, Drawn>();
+  /** Each seat's rockets as drawn, by id. */
+  const bySeat: Map<number, Drawn>[] = [];
   const smoke = createParticles(scene, { capacity: EXHAUST.puffs, blend: 'mix', order: 1 });
   const smokeColour = new THREE.Color(EXHAUST.color);
   /** The puffs left, the pool's: `null` where one has faded out. */
@@ -326,7 +334,12 @@ export function createRocketView(
     return next;
   }
 
-  function draw(rocket: Rocket): Drawn | null {
+  /** What is drawn of `seat`'s rockets. */
+  function drawnOf(seat: number): Map<number, Drawn> {
+    return (bySeat[seat] ??= new Map<number, Drawn>());
+  }
+
+  function draw(rocket: Rocket, rockets: Map<number, Drawn>): Drawn | null {
     const drawn = rockets.get(rocket.id);
     if (drawn) {
       return drawn;
@@ -362,18 +375,19 @@ export function createRocketView(
     return next;
   }
 
-  function removeRocket(id: number) {
-    const drawn = rockets.get(id);
-
-    if (drawn) {
-      scene.remove(drawn.root);
-      rockets.delete(id);
+  /** Take away the rockets of `rockets` that are not in `live`. */
+  function removeGone(rockets: Map<number, Drawn>, live: ReadonlySet<number>) {
+    for (const [id, { root }] of rockets) {
+      if (!live.has(id)) {
+        scene.remove(root);
+        rockets.delete(id);
+      }
     }
   }
 
   return {
     solid(id, at) {
-      const drawn = rockets.get(id);
+      const drawn = bySeat[0]?.get(id);
 
       if (!drawn) {
         return null;
@@ -389,40 +403,41 @@ export function createRocketView(
 
     sync({ rockets: now, ahead, elapsed, camera }) {
       time += elapsed;
-      const live = new Set<number>();
       const burning: Burning[] = [];
 
-      for (const rocket of now.flying) {
-        const drawn = draw(rocket);
+      // A seat with none in flight is gone over too: her last may have just gone.
+      for (let seat = 0; seat < Math.max(now.length, bySeat.length); seat++) {
+        const rockets = drawnOf(seat);
+        const live = new Set<number>();
 
-        if (!drawn) {
-          continue;
+        for (const rocket of now[seat]?.flying ?? []) {
+          const drawn = draw(rocket, rockets);
+
+          if (!drawn) {
+            continue;
+          }
+
+          live.add(rocket.id);
+          const pose = poseOf(rocket, ahead);
+          place(drawn.root, pose);
+          // The flame shows while its motor burns, and flickers, each rocket's on its own.
+          drawn.flame.visible = rocket.burning;
+          drawn.flame.scale.set(
+            1,
+            1,
+            0.8 + 0.35 * Math.abs(Math.sin(time * EXHAUST.flicker + rocket.id)),
+          );
+          if (rocket.burning) {
+            const nozzle = nozzleAt(pose, drawn.tail);
+            exhaust(drawn, nozzle, elapsed);
+            burning.push({ rocket, at: nozzle, glow: drawn.glow });
+          } else {
+            drawn.last = null;
+            drawn.carry = 0;
+          }
         }
 
-        live.add(rocket.id);
-        const pose = poseOf(rocket, ahead);
-        place(drawn.root, pose);
-        // The flame shows while its motor burns, and flickers, each rocket's on its own.
-        drawn.flame.visible = rocket.burning;
-        drawn.flame.scale.set(
-          1,
-          1,
-          0.8 + 0.35 * Math.abs(Math.sin(time * EXHAUST.flicker + rocket.id)),
-        );
-        if (rocket.burning) {
-          const nozzle = nozzleAt(pose, drawn.tail);
-          exhaust(drawn, nozzle, elapsed);
-          burning.push({ rocket, at: nozzle, glow: drawn.glow });
-        } else {
-          drawn.last = null;
-          drawn.carry = 0;
-        }
-      }
-
-      for (const id of rockets.keys()) {
-        if (!live.has(id)) {
-          removeRocket(id);
-        }
+        removeGone(rockets, live);
       }
       drawSmoke(camera);
       light(burning);
@@ -431,8 +446,8 @@ export function createRocketView(
     puffs: () => smoke.count(),
 
     dispose() {
-      for (const id of rockets.keys()) {
-        removeRocket(id);
+      for (const rockets of bySeat) {
+        removeGone(rockets, new Set());
       }
       for (const own of kits.values()) {
         for (const { geometry, surface } of own.parts) {

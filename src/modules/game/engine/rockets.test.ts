@@ -9,6 +9,7 @@ import { TEST_LAUNCHER } from '@/modules/game/lib/fixtures';
 import type { Vec3 } from '@/modules/game/lib/level';
 import { type Rocket, type Rockets } from '@/modules/game/lib/rockets';
 import { playerId } from '@/modules/game/lib/seats';
+import type { BySeat } from '@/modules/game/lib/step/matchState';
 import { ROCKET_TRAIL } from '@/modules/game/lib/trail';
 import { facingAlong } from '@/modules/game/lib/vec3';
 
@@ -31,7 +32,8 @@ const ROCKET_1: Rocket = {
   reach: TEST_LAUNCHER.shot.length / 2,
 };
 
-const flying = (...rockets: Rocket[]): Rockets => ({ flying: rockets, nextId: 9 });
+/** One seat's rockets, as the view takes them: by seat. */
+const flying = (...rockets: Rocket[]): BySeat<Rockets> => [{ flying: rockets, nextId: 9 }];
 
 const camera = new THREE.PerspectiveCamera();
 
@@ -226,6 +228,38 @@ describe('createRocketView', () => {
     rockets.dispose();
     pool!.dispose();
     expect(scene.children).toEqual([]);
+  });
+
+  it('tells two seats’ rockets of the same id apart, and lets go of each on its own', () => {
+    const { scene, rockets } = view();
+    const [hers] = flying(ROCKET_1);
+    const [theirs] = flying(on(ROCKET_1, 20));
+    const places = () =>
+      rocketsIn(scene)
+        .map(({ position }) => position.x)
+        .sort((a, b) => a - b);
+    const frame = (...seats: Rockets[]) =>
+      rockets.sync({ rockets: seats, ahead: 0, elapsed: STEP, camera });
+
+    frame(hers, theirs);
+    const [first, second] = rocketsIn(scene);
+    expect(places()).toEqual([2, 22]);
+    frame(hers, theirs);
+    // The same two groups, neither made again nor moved into the other's place.
+    expect(rocketsIn(scene)).toEqual([first, second]);
+    // No smoke between the two: each goes from where it was itself.
+    expect(rockets.puffs()).toBe(0);
+
+    frame({ flying: [], nextId: 9 }, theirs);
+    expect(places()).toEqual([22]);
+    // What the laser cuts is seat 0's: hers is gone, and the other's is not taken for it.
+    expect(
+      rockets.solid(1, { position: ROCKET_1.position, orientation: ROCKET_1.orientation }),
+    ).toBeNull();
+    // A seat that is not in the match any more takes hers with her.
+    frame({ flying: [], nextId: 9 });
+    expect(places()).toEqual([]);
+    rockets.dispose();
   });
 
   it('draws nothing of a weapon there is not', () => {
