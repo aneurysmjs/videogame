@@ -266,7 +266,9 @@ Deploying one never restarts the other.
   site came first: from the server's restart until Amplify publishes, about two minutes, an open
   page of the old site that starts a match is refused with `version_mismatch` ("A new version of
   the game is out. Reload the page to play…", which goes on to say to wait two minutes if it comes
-  again), and a reload helps once the site is out. A deploy that fails leaves both as they were.
+  again), and a reload helps once the site is out. A deploy that fails before it starts
+  the new container leaves both as they were. One whose smoke test fails has already stopped the old
+  server: nobody plays online until the next deploy, of a fix, a revert, or a setting (`PLAY_MEMORY`).
 
 - **What it needs**, in the repository's settings (Settings → Secrets and variables → Actions),
   never in a file:

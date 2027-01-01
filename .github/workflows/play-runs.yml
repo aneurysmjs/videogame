@@ -161,7 +161,7 @@ jobs:
         run: |
           node scripts/play-load.mts --droplet droplet --url "$URL" \
             --origin "${PLAY_ALLOWED_ORIGINS%%,*}" --address-header X-Load-Address \
-            --steps "$STEPS" --hold "$HOLD" --workers 3 --out play-run
+            --steps "$STEPS" --hold "$HOLD" --workers 3 --stall 8 --out play-run
 
       - name: One room for hours, through nginx
         if: ${{ inputs.what == 'long' }}

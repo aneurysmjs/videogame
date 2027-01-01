@@ -31,6 +31,7 @@ import {
 } from '@/modules/game/lib/onlineClient/remoteFrame';
 import { TEST_LOADOUT, testSeat, testState } from '@/modules/game/lib/onlineClient/testStates';
 import { createPlayerState } from '@/modules/game/lib/physics';
+import { herPlanted } from '@/modules/game/lib/step/readouts';
 import type { GameState } from '@/modules/game/lib/step/state';
 import { createRoomWorlds } from '../../../../../server/worlds';
 
@@ -221,6 +222,11 @@ describe('a match the server steps, as a page draws it', () => {
         expect(drawn && drawnOf(drawn)).toEqual(drawnOf(own.seats[seat].state));
         expect(frame.seats[seat]?.setup.carried).toEqual(own.seats[seat].setup.carried);
       }
+      // Her HUD counts her own, whichever seat is hers.
+      const hers = frame.seats[1];
+      expect(hers && herPlanted(hers.setup, hers.state)[2]?.count).toBe(
+        room.match.shared.planted[1].flying.length,
+      );
       const { shared } = frame;
       seen.rockets += shared.rockets[0].flying.length;
       seen.grenades += shared.grenades[1].flying.length;
