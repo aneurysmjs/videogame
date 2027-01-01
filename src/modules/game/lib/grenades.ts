@@ -19,7 +19,7 @@ import {
 } from '@/modules/game/lib/inFlight';
 import type { Box, Vec3 } from '@/modules/game/lib/level';
 import { rayEntersBox } from '@/modules/game/lib/ray';
-import { ROCKET } from '@/modules/game/lib/rockets';
+import { isPlayer } from '@/modules/game/lib/seats';
 import { muzzleFor } from '@/modules/game/lib/shooting';
 import {
   add,
@@ -388,7 +388,7 @@ export function launchGrenade(
 export function grenadeMembership(by: Shooter): Membership {
   return {
     is: ['projectiles'],
-    meets: ['level', 'edge', by === ROCKET.player ? 'enemies' : 'player'],
+    meets: ['level', 'edge', isPlayer(by) ? 'enemies' : 'player'],
   };
 }
 

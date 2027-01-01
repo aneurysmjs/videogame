@@ -13,7 +13,7 @@ import {
 import type { Target } from '@/modules/game/lib/enemies';
 import { TEST_BACKBLAST_ROCKETS, TEST_ROCKETS } from '@/modules/game/lib/fixtures';
 import type { Box, Vec3 } from '@/modules/game/lib/level';
-import { ROCKET } from '@/modules/game/lib/rockets';
+import { playerId } from '@/modules/game/lib/seats';
 
 const vec = (x: number, y: number, z: number): Vec3 => ({ x, y, z });
 
@@ -74,7 +74,7 @@ describe('backblastHurts', () => {
 
 describe('backblastWounds', () => {
   const wounds = (targets: readonly Target[], blocks: readonly Box[] = []) =>
-    backblastWounds({ cone: CONE, tuning: TUNING, by: ROCKET.player, targets, blocks });
+    backblastWounds({ cone: CONE, tuning: TUNING, by: playerId(0), targets, blocks });
 
   it('hurts whoever is behind the tube, the nearer the more, and throws them back', () => {
     const [near, far] = wounds([standingAt(1, 0, 1), standingAt(2, 0, 3)]);
@@ -91,7 +91,7 @@ describe('backblastWounds', () => {
   });
 
   it('goes past the one who fired it, and leaves out whoever is not in it', () => {
-    const her = { ...standingAt(ROCKET.player, 0, 0.2) };
+    const her = { ...standingAt(playerId(0), 0, 0.2) };
 
     expect(wounds([her, standingAt(2, 0, -2), standingAt(3, 3, 1)])).toEqual([]);
   });
@@ -107,7 +107,7 @@ describe('backblastWounds', () => {
       backblastWounds({
         cone: CONE,
         tuning: TEST_ROCKETS,
-        by: ROCKET.player,
+        by: playerId(0),
         targets: [standingAt(1, 0, 1)],
         blocks: [],
       }),

@@ -97,7 +97,7 @@ export const EXPLOSION = {
   maxThrow: 20,
 } as const;
 
-/** Who set off a blast: `ROCKET.player`, or an enemy's id. */
+/** Who set off a blast: a player's id (`playerId`), or an enemy's. */
 export type Shooter = number;
 
 /**
@@ -110,7 +110,7 @@ export interface Burst {
   at: Vec3;
   weapon: string;
   by: Shooter;
-  /** The target it hit (`ROCKET.player`, or an enemy's id), or `null`: a block, the floor, its range. */
+  /** The target it hit (a player's id or an enemy's), or `null`: a block, the floor, its range. */
   struck: number | null;
 }
 
@@ -259,7 +259,7 @@ export function exposureOf(params: ExposureParams): number {
 
 /** Someone a blast can reach, what it takes off them, and how it throws them. */
 export interface Wound {
-  /** The target's id: `ROCKET.player`, or an enemy's. */
+  /** The target's id: a player's (`playerId`), or an enemy's. */
   id: number;
   /** Health, of the player's 100. */
   damage: number;

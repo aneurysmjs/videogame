@@ -1,4 +1,3 @@
-import { PIECE_BUDGET } from '@/modules/game/lib/budgets';
 import type { Heft, Shove } from '@/modules/game/lib/explosions';
 import type { Colliders, Vec3 } from '@/modules/game/lib/level';
 import { MOVEMENT } from '@/modules/game/lib/physics';
@@ -144,6 +143,27 @@ export interface FragmentsStepped {
   fragments: Fragments;
   knocks: Knock[];
 }
+
+/**
+ * What the pieces of the laser's cuts may cost (phase 6 of the slicer's plan: the phone budget),
+ * as the rules hold them to it. The same on every device, so a game plays out the same on a phone
+ * and a computer. What drawing them may take is the asset budgets' (`PIECE_DRAW_CALLS`,
+ * `lib/budgets.ts`).
+ */
+export interface PieceBudget {
+  /**
+   * Triangles held in the pieces not yet going, together: past it, the oldest go early, as past
+   * `FRAGMENTS.limit` pieces (`addFragments`).
+   */
+  triangles: number;
+  /** Cuts made in one step: the rest wait for the next steps, in turn (`sweepLaser`). */
+  cutsAStep: number;
+}
+
+export const PIECE_BUDGET: PieceBudget = {
+  triangles: 150_000,
+  cutsAStep: 1,
+};
 
 export const FRAGMENTS = {
   /** The same pull as on the player. */

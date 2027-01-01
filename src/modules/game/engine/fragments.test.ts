@@ -12,7 +12,7 @@ import { measureGeometry } from '@/modules/game/engine/geometrySlicer';
 import { lumpsOf, openEdgesOf } from '@/modules/game/engine/meshChecks';
 import { SCAR } from '@/modules/game/engine/scars';
 import { legs, TEE, tee } from '@/modules/game/engine/testShapes';
-import { PIECE_BUDGET } from '@/modules/game/lib/budgets';
+import { PIECE_DRAW_CALLS } from '@/modules/game/lib/budgets';
 import {
   addFragments,
   bodiesAfterCut,
@@ -869,7 +869,7 @@ describe('createFragmentView, on a phone (phase 6)', () => {
 
     expect(meshes).toHaveLength(40);
     // The low tier draws no shadows (`Quality.shadows`, `lib/quality.ts`).
-    expect(drawCallsOf(pieces, false)).toBeLessThanOrEqual(PIECE_BUDGET.drawCalls);
+    expect(drawCallsOf(pieces, false)).toBeLessThanOrEqual(PIECE_DRAW_CALLS);
     // Elsewhere each is drawn again for its shadow.
     expect(drawCallsOf(pieces, true)).toBe(2 * drawCallsOf(pieces, false));
   });

@@ -3,10 +3,10 @@ import type { BodiesPort, Mover } from '@/modules/game/lib/bodies';
 import { type Enemy, enemyTargets, type Noise, type Target } from '@/modules/game/lib/enemies';
 import type { Vec3 } from '@/modules/game/lib/level';
 import { playerBox, type PlayerState } from '@/modules/game/lib/physics';
-import { ROCKET } from '@/modules/game/lib/rockets';
-import { hear, type HearParams, type SoundCue, type SoundName } from '@/modules/game/lib/sound';
-import type { GameEvent } from '@/modules/game/lib/step/events';
+import { isPlayer } from '@/modules/game/lib/seats';
+import type { SoundName } from '@/modules/game/lib/sound';
 import type { GameInput } from '@/modules/game/lib/step/input';
+import type { MatchEvent } from '@/modules/game/lib/step/matchEvents';
 import type { GameSetup } from '@/modules/game/lib/step/setup';
 import type { FighterTables, WeaponTables } from '@/modules/game/lib/step/tables';
 
@@ -25,27 +25,37 @@ import type { FighterTables, WeaponTables } from '@/modules/game/lib/step/tables
  * it, and the step hands it over: its events are the step's, its noises the next step's enemies'.
  */
 export interface StepLog {
-  /** What the step causes outside itself (`GameEvent`). */
-  events: GameEvent[];
+  /**
+   * What the step causes outside itself (`MatchEvent`): whose each is and where it happened, heard
+   * after the step (`hearMatch`).
+   */
+  events: MatchEvent[];
   /** What the step made that enemies can hear: the next one tells them. */
   noises: Noise[];
-  /**
-   * Who hears its sounds: from where the player stood as the step began, left and right as the
-   * camera sees them once the keys have turned it.
-   */
-  ears: HearParams;
+  /** Her seat: her own events and sounds are tagged with it. */
+  seat: number;
+  /** Where she stood as the step began: where her own sounds are made. */
+  stood: Vec3;
 }
 
-/** `cue` is heard in this step, if there is anything to hear (`hear` gives `null` for none). */
-export function heard(log: StepLog, cue: SoundCue | null): void {
-  if (cue) {
-    log.events.push({ kind: 'sound', cue });
-  }
-}
-
-/** The sound `name`, made at `at` (`null`: at her ears), is heard in this step. */
+/** The sound `name` is made in this step: at `at`, the world's, or with none (`null`) her own. */
 export function sounded(log: StepLog, name: SoundName, at: Vec3 | null): void {
-  heard(log, hear(name, at, log.ears));
+  log.events.push(
+    at
+      ? { kind: 'sound', name, at, seat: null, loudness: 1 }
+      : { kind: 'sound', name, at: log.stood, seat: log.seat, loudness: 1 },
+  );
+}
+
+/** A knock: where it was, and how hard as a share of its sound's volume (`clankLoudness`). */
+export interface Knocked {
+  at: Vec3;
+  loudness: number;
+}
+
+/** The sound `name` of a knock is made in this step, as loud as it was hard. */
+export function knocked(log: StepLog, name: SoundName, { at, loudness }: Knocked): void {
+  log.events.push({ kind: 'sound', name, at, seat: null, loudness });
 }
 
 /** What every part of a step reads, the same from its first part to its last. */
@@ -56,6 +66,11 @@ export interface StepScene {
   dt: number;
   /** She was up as the step began: what she may do in it. */
   alive: boolean;
+  /**
+   * Her id, as a target and as a shooter (`playerId`, `lib/seats.ts`): what she fires is `by` it,
+   * and what lands on her is `to` it.
+   */
+  me: number;
   /** Every weapon as tuned now (`weaponTablesOf`): the same for whoever holds it. */
   armoury: WeaponTables;
   /** The drones and the enemies as tuned now (`fighterTablesOf`). */
@@ -87,24 +102,25 @@ export interface FiredBackblast {
 
 /** Everyone a rocket can hit, and a blast hurt: the player (while up) and the enemies up. */
 export function rocketTargets(
+  { me, alive }: Pick<StepScene, 'me' | 'alive'>,
   player: PlayerState,
-  alive: boolean,
   enemies: readonly Enemy[],
 ): Target[] {
-  return [
-    ...(alive ? [{ id: ROCKET.player, ...playerBox(player.position) }] : []),
-    ...enemyTargets(enemies),
-  ];
+  return [...(alive ? [{ id: me, ...playerBox(player.position) }] : []), ...enemyTargets(enemies)];
 }
 
 /**
  * What the physics engine's world holds of the people in it, where the step has them: her (while
  * up) and the enemies up, each as the box it is hit as.
  */
-export function moversOf(player: PlayerState, alive: boolean, enemies: readonly Enemy[]): Mover[] {
-  return rocketTargets(player, alive, enemies).map(({ id, min, max }) => ({
+export function moversOf(
+  scene: Pick<StepScene, 'me' | 'alive'>,
+  player: PlayerState,
+  enemies: readonly Enemy[],
+): Mover[] {
+  return rocketTargets(scene, player, enemies).map(({ id, min, max }) => ({
     id,
     box: { min, max },
-    layer: id === ROCKET.player ? 'player' : 'enemies',
+    layer: isPlayer(id) ? 'player' : 'enemies',
   }));
 }

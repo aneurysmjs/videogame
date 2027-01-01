@@ -32,7 +32,7 @@ import { intervalOf } from '@/modules/game/lib/fire';
 import type { Vec3 } from '@/modules/game/lib/level';
 import { defaultCharacter } from '@/modules/game/lib/loadout';
 import { playerBox } from '@/modules/game/lib/physics';
-import { ROCKET } from '@/modules/game/lib/rockets';
+import { playerId } from '@/modules/game/lib/seats';
 import {
   EMPTY_FLIGHT,
   EMPTY_SHOTS,
@@ -256,6 +256,7 @@ function fight(arms: Arms): Fight {
           from: position,
         })),
         untouchable: false,
+        me: playerId(0),
       },
     );
     enemies = hit.enemies;
@@ -274,12 +275,13 @@ function fight(arms: Arms): Fight {
         { enemies, vitals: struck },
         {
           damages: flown.hits.map(() => ({
-            to: ROCKET.player,
+            to: playerId(0),
             amount: arms.bolts[type].damage,
             kind: 'shot',
             from: null,
           })),
           untouchable: false,
+          me: playerId(0),
         },
       ).vitals;
     }

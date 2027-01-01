@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { PIECE_BUDGET } from '@/modules/game/lib/budgets';
 import {
   addFragments,
   bodiesAfterCut,
@@ -15,6 +14,7 @@ import {
   heftOf,
   type Knock,
   NO_FRAGMENTS,
+  PIECE_BUDGET,
   removeFragment,
   shoveFragments,
   type SolidShape,

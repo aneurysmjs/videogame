@@ -1,6 +1,6 @@
 import { type Enemy, felled, isUp, wounded } from '@/modules/game/lib/enemies';
 import type { Vec3 } from '@/modules/game/lib/level';
-import { ROCKET } from '@/modules/game/lib/rockets';
+import { isPlayer } from '@/modules/game/lib/seats';
 import { damage, type Vitals } from '@/modules/game/lib/vitals';
 
 /**
@@ -24,7 +24,7 @@ import { damage, type Vitals } from '@/modules/game/lib/vitals';
 export type DamageKind = 'shot' | 'strike' | 'blast' | 'shrapnel' | 'cut';
 
 export interface Damage {
-  /** Who takes it: her (`ROCKET.player`), or an enemy, by its id. */
+  /** Who takes it: a player, by her seat's id (`playerId`), or an enemy, by its own. */
   to: number;
   /** Points of health it takes. A cut takes all there is, whatever this says. */
   amount: number;
@@ -46,6 +46,8 @@ export interface ResolveDamageParams {
   damages: readonly Damage[];
   /** She takes none of it (the workbench's arena): the enemies still do. */
   untouchable: boolean;
+  /** Her id (`playerId`): what is on it comes off `vitals`. */
+  me: number;
 }
 
 /** The enemies after some damage, and those it brought down. */
@@ -82,7 +84,7 @@ function takenFrom(damages: readonly Damage[], to: number): number {
  * the same enemies, when none of it lands.
  */
 export function damageEnemies(enemies: Enemy[], damages: readonly Damage[]): EnemiesHarmed {
-  if (!damages.some(({ to }) => to !== ROCKET.player)) {
+  if (!damages.some(({ to }) => !isPlayer(to))) {
     return { enemies, downed: [] };
   }
 
@@ -121,13 +123,13 @@ export function damageEnemies(enemies: Enemy[], damages: readonly Damage[]): Ene
  */
 export function resolveDamage(
   { enemies, vitals }: Harmed,
-  { damages, untouchable }: ResolveDamageParams,
+  { damages, untouchable, me }: ResolveDamageParams,
 ): Resolved {
   const harmed = damageEnemies(enemies, damages);
 
   return {
     enemies: harmed.enemies,
-    vitals: untouchable ? vitals : damage(vitals, takenFrom(damages, ROCKET.player)),
+    vitals: untouchable ? vitals : damage(vitals, takenFrom(damages, me)),
     downed: harmed.downed,
   };
 }

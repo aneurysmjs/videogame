@@ -16,7 +16,8 @@ import type { AmmoCount, SquadAmmo } from '@/modules/game/lib/hud';
 import { withoutProjectile } from '@/modules/game/lib/inFlight';
 import type { Box, Vec3 } from '@/modules/game/lib/level';
 import { clearLine } from '@/modules/game/lib/ray';
-import { ROCKET, rocketBody, type Rockets } from '@/modules/game/lib/rockets';
+import { rocketBody, type Rockets } from '@/modules/game/lib/rockets';
+import { isPlayer } from '@/modules/game/lib/seats';
 import type { Flight } from '@/modules/game/lib/shooting';
 import { dot, length, sub } from '@/modules/game/lib/vec3';
 
@@ -89,7 +90,7 @@ export function threatsOf({ bolts, rockets, grenades }: Incoming): Threat[] {
       })),
     ),
     ...rockets.flying
-      .filter(({ by, dud }) => by !== ROCKET.player && dud === null)
+      .filter(({ by, dud }) => !isPlayer(by) && dud === null)
       .map(({ id, position, velocity }): Threat => ({
         what: 'rocket',
         id,
@@ -98,7 +99,7 @@ export function threatsOf({ bolts, rockets, grenades }: Incoming): Threat[] {
         velocity,
       })),
     ...grenades.flying
-      .filter(({ by }) => by !== ROCKET.player)
+      .filter(({ by }) => !isPlayer(by))
       .map(({ id, position, velocity }): Threat => ({
         what: 'grenade',
         id,

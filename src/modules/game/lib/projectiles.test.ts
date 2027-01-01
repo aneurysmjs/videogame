@@ -25,7 +25,8 @@ import {
   type StepProjectilesParams,
   stepProjectiles,
 } from '@/modules/game/lib/projectiles';
-import { fireRocket, NO_ROCKETS, ROCKET, type Rockets } from '@/modules/game/lib/rockets';
+import { fireRocket, NO_ROCKETS, type Rockets } from '@/modules/game/lib/rockets';
+import { playerId } from '@/modules/game/lib/seats';
 import type { Tuning } from '@/modules/game/lib/tuning';
 import { tunedWeapon } from '@/modules/game/lib/weaponRegistry';
 
@@ -51,12 +52,12 @@ const LEVEL: Colliders = { halfExtent: 30, blocks: [WALL] };
 
 /** A rocket of the test launcher's, by her, from `origin` toward `target`. */
 function rocketFrom(state: Rockets, origin: Vec3, target: Vec3): Rockets {
-  return fireRocket(state, { shot: { origin, target }, rocket: ROCKET_OF, by: ROCKET.player });
+  return fireRocket(state, { shot: { origin, target }, rocket: ROCKET_OF, by: playerId(0) });
 }
 
 /** A grenade of the test launcher's, by her, dropped from `from` going at `velocity`. */
 function grenadeFrom(state: Grenades, from: Vec3, velocity: Vec3): Grenades {
-  return launchGrenade(state, { from, velocity, grenade: GRENADE_OF, by: ROCKET.player });
+  return launchGrenade(state, { from, velocity, grenade: GRENADE_OF, by: playerId(0) });
 }
 
 const STEP_PARAMS: StepProjectilesParams = { dt: STEP, movers: [], definitions: DEFINITIONS };

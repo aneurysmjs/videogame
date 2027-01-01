@@ -28,17 +28,19 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
       a new, shorter `max` at once. Type 2's voice is one of these by default (20 to 45 s).
     - `stepEnemySounds(tracks, { before, after, tuning, sounds, seed, dt })` keeps one
       `EnemySoundTrack` per enemy and returns the step's `cues` (file, volume, where);
-      `stepGame` hears each (`hearFrom(volume, at, listener)`) as a `file` event, and
-      `createGame` plays it with `sound.playFile`.
+      the step makes each a `file` event with its volume and where (`MadeFile`), heard after it
+      (`hearMatch`, `lib/step/hearing.ts`: `hearFrom(volume, at, listener)`), and `createGame`
+      plays it with `sound.playFile`.
     - **Any recording in `assets/sounds/` can be given** (`SOUND_FILES`, a glob,
       `infra/soundFiles.ts`): drop a file there and it is in the editor's lists at the next
       reload. A saved sound whose file is gone plays nothing and shows as "(missing)".
   - **Sounds come from what happened in a physics step**, never from the render path:
-    `stepGame` hears each (`hear(name, where, ears)`) where the thing happens (a bolt is
+    the step makes each (`sounded(log, name, where)`) where the thing happens (a bolt is
     launched, `jumped()` in `lib/physics.ts`, `newlyDown()` in `lib/enemies.ts`, the player's
-    health reaching 0) and returns it as a `sound` event, which `createGame` plays
-    (`sound.play`). To add a sound: a name in `SOUND_NAMES` (`lib/sound.ts`), its recording,
-    volume and variation in `content/sounds.json`, and one such `heard(hear(…))` in the step.
+    health reaching 0), hears it after (`hearMatch`: `hear(name, where, ears)`, her own at her
+    ears) and returns it as a `sound` event, which `createGame` plays (`sound.play`). To add a
+    sound: a name in `SOUND_NAMES` (`lib/sound.ts`), its recording, volume and variation in
+    `content/sounds.json`, and one such `sounded(…)` in the step.
   - **`hear` decides, the player only plays.** `hear` (pure, tested) makes a sound quieter with
     distance (silent beyond `earshot`) and puts it on the side it comes from as the camera sees
     it; the player's own sounds pass `null` for the place. Which recording, loudness and pitch

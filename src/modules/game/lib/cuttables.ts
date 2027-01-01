@@ -1,4 +1,3 @@
-import { PIECE_BUDGET } from '@/modules/game/lib/budgets';
 import {
   addFragments,
   bodiesAfterCut,
@@ -10,6 +9,7 @@ import {
   type Fragments,
   FRAGMENTS,
   lasting,
+  PIECE_BUDGET,
   removeFragment,
 } from '@/modules/game/lib/fragments';
 import {

@@ -94,9 +94,12 @@ src/modules/game/
                 #   single steps (stepOnce); STEP, MAX_FRAME_TIME, TIME_SCALE; beatScale: the
                 #   beat of slow motion after a kill, on real time
     game.ts     # the step (see "The step"): stepGame(state, { input, dt, setup, ports }) →
-                #   { state, events, cameraYaw }, GamePorts and GameStep. The order of its
+                #   { state, events, cameraYaw }, GamePorts and GameStep: a game as the match
+                #   of one it is, stepped, and what it caused heard for her
+    match.ts    # a match's step: stepMatch(match, { inputs, dt, setup, ports }) → { match,
+                #   events, cameraYaws }, StepMatchParams and MatchStep. The order of its
                 #   eleven parts and nothing else: what it steps, reads and causes, and each
-                #   part's rules, are in step/
+                #   part's rules, are in step/. One seat, until several players
     step/       # what the step is made of, a file each, and its parts (parts/):
                 #   state.ts (GameState, the whole game as plain data, and createGameState;
                 #   HerShots, the shots of each gun she carries, by its id; Charging,
@@ -104,6 +107,12 @@ src/modules/game/
                 #   her; retuneGame, her health and the enemies' under new tuning;
                 #   respawnEnemies; resquadGame, her squad changed in a game going on: the
                 #   arena's switch),
+                #   matchState.ts (MatchState: each seat's own, SeatState, and what they
+                #   share, SharedState, with SeatBefore and SharedBefore; matchOfGame and
+                #   gameOfMatch, a game as the match of one it is and back),
+                #   matchSetup.ts (MatchSetup: SharedSetup and each seat's SeatSetup;
+                #   seatSetupOf, a seat's GameSetup, made once; matchSetupOf, the match a
+                #   game of a setup is, its seat playing that setup itself),
                 #   setup.ts (GameSetup, what a game is played on, the character played
                 #   included, and gameSetup; retuneSetup; squadOf, her loadout's drones in
                 #   lane order, by their types' order; resquadSetup; gunsOf, the guns she
@@ -111,7 +120,11 @@ src/modules/game/
                 #   the rules take it: droneKindsOf, in droneKinds.ts),
                 #   input.ts (GameInput, what she asks of a step, and AimRay),
                 #   events.ts (GameEvent: what a step causes outside itself, an interface a
-                #   kind),
+                #   kind, as she hears it),
+                #   matchEvents.ts (MatchEvent: the same, as a match's step makes it, with
+                #   whose each is and where: MadeSound, MadeFile, SeatEvent, WorldEvent),
+                #   hearing.ts (hearMatch: a match's events heard for one listener, after
+                #   the step, which never imports it),
                 #   cuttables.ts (what the laser cuts in a game: ENEMY_CUTTABLE,
                 #   ROCKET_CUTTABLE, GAME_CUTTABLES, and the world they are cut in,
                 #   GameCutWorld),
@@ -133,10 +146,11 @@ src/modules/game/
                 #   crosshair is on, for the view to keep under it; herMagazines,
                 #   reloadingInHand, thrownAway (the grenade or the charge out of her hand,
                 #   the next not in it yet), herPlanted (how many she has planted, of her cap), herHeats, launcherWait),
-                #   parts/ (the parts of the step, each a pure function stepGame calls in
+                #   parts/ (the parts of the step, each a pure function stepMatch calls in
                 #   its order: scene.ts, what they share: StepScene, read by all and changed
                 #   by none, and StepLog, the step's events and noises in the order they
-                #   happened: heard, sounded; GunHit, FiredBackblast, rocketTargets,
+                #   happened, each with whose it is and where: sounded, knocked; GunHit,
+                #   FiredBackblast, rocketTargets,
                 #   moversOf; weapon.ts, stepArming, part 1: the weapon picked and the
                 #   switch to it, and stepHerWeapon, part 4: her weapons' lifecycle and the
                 #   one in her hand fired; throw.ts, stepHerThrow, the grenade she throws by hand
@@ -371,7 +385,8 @@ src/modules/game/
                 #   levelSolids (the level as cuboids, LevelSolid: the level or the edge)
     fragments.ts # rigid bodies for the pieces of what was cut: stepFragments (in parts while a
                 #   piece is fast; the step's knocks, Knock), bodiesAfterCut, addFragments
-                #   (crumbs burn, lasting ones count against the limit and the triangles held);
+                #   (crumbs burn, lasting ones count against the limit and the triangles held,
+                #   PIECE_BUDGET: the triangles and the cuts a step the rules allow);
                 #   a piece's thrust;
                 #   heftOf and shoveFragments (a blast pushes them, by their weight); how
                 #   easily one turns, from its mesh (Inertia, invInertiaOf)
@@ -407,6 +422,9 @@ src/modules/game/
                 #   what it makes: fighterTablesOf, step/tables.ts) and for the loadout
                 #   screen's cards: a module of its own, so the screen does not bring the
                 #   step into a player's first page
+    seats.ts    # who plays a match, by seat: playerId (a player's id as a target and a
+                #   shooter, -1 - seat: -1 for single-player's), isPlayer (any seat's, not an
+                #   enemy's)
     vitals.ts   # the player's health, out of her character's (maxHealth): freshVitals, damage,
                 #   regen and respawning (stepVitals), repair (what her drones give back, never
                 #   past it, sinceHit left alone), retuneVitals (her health under a new max);
@@ -433,8 +451,7 @@ src/modules/game/
                 #   another kind's from boxes), for tests of the step and of the cuttables (no
                 #   meshes, no WebGL), which records what it was asked (calls, added)
     budgets.ts  # BUDGETS: what the game's files may cost; overBudget() names what goes over;
-                #   PIECE_BUDGET: what the pieces of cuts may cost a frame (triangles held, cuts
-                #   a step, draw calls)
+                #   PIECE_DRAW_CALLS: the draw calls 40 pieces of cuts may take a frame
     videoMemory.ts # what a file costs on the graphics card, worked out from what was read
                 #   of it: mapBytes (a map with its mipmaps), meshBytes, modelVideoBytes;
                 #   pictureBytes and drawnIntoBytes (a picture's and a target's, for the count

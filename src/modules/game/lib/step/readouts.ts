@@ -5,8 +5,8 @@ import { carries, inHand, WEAPON_KEYS, type WeaponKey } from '@/modules/game/lib
 import type { Vec3 } from '@/modules/game/lib/level';
 import { type MagazineReport, magazineOf, reloadShare } from '@/modules/game/lib/magazine';
 import { plantedBy } from '@/modules/game/lib/planted';
-import { ROCKET } from '@/modules/game/lib/rockets';
 import type { ScopeTuning } from '@/modules/game/lib/scope';
+import { playerId } from '@/modules/game/lib/seats';
 import { aimPoint } from '@/modules/game/lib/shooting';
 import type { AimRay } from '@/modules/game/lib/step/input';
 import { coneNow } from '@/modules/game/lib/step/parts/aim';
@@ -166,7 +166,8 @@ export interface PlantedReport {
  * weapons that plants them (the HUD's): one count, whichever planted them, as the cap is one.
  */
 export function herPlanted(setup: GameSetup, { planted }: GameState): HerPlanted {
-  const count = plantedBy(planted, ROCKET.player);
+  // A game is a match of one: she is in seat 0.
+  const count = plantedBy(planted, playerId(0));
 
   return Object.fromEntries(
     WEAPON_KEYS.flatMap((key) => {

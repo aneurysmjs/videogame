@@ -21,6 +21,7 @@ import {
 import { type GameStep, stepGame } from '@/modules/game/lib/game';
 import { at, type Block, block, type BlockParams, type Vec3 } from '@/modules/game/lib/level';
 import type { PlantTuning } from '@/modules/game/lib/planted';
+import { playerId } from '@/modules/game/lib/seats';
 import type { GameEvent } from '@/modules/game/lib/step/events';
 import type { AimRay, GameInput } from '@/modules/game/lib/step/input';
 import { herMagazines, herPlanted, thrownAway } from '@/modules/game/lib/step/readouts';
@@ -533,7 +534,7 @@ describe('F', () => {
       ...planted,
       planted: {
         ...planted.planted,
-        flying: planted.planted.flying.map((charge) => ({ ...charge, by: 7 })),
+        flying: planted.planted.flying.map((charge) => ({ ...charge, by: playerId(1) })),
       },
     };
     const { state, events } = play({
@@ -612,6 +613,30 @@ describe('its cooldown', () => {
       }).states.findIndex((state, n) => n > 1 && left(setup, state) === 1);
 
     expect([back(20), back(60), back(99)]).toEqual(Array(3).fill(50 + COOLDOWN));
+  });
+
+  it('runs with another player’s planted: only hers count against her cap', () => {
+    const setup = open({ charges: 1, plant: HARMLESS });
+    const aim = toward(floorAhead(setup), setup);
+    const first = play({ setup, input: asking({ aim, plants: [[0, 1]] }), steps: 60 }).state;
+    expect(left(setup, first)).toBe(0);
+    const theirs: GameState = {
+      ...first,
+      planted: {
+        ...first.planted,
+        flying: first.planted.flying.map((charge) => ({ ...charge, by: playerId(1) })),
+      },
+    };
+    const { state, states, events } = play({
+      setup,
+      from: theirs,
+      input: asking({ aim, plants: [[COOLDOWN + 5, COOLDOWN + 6]] }),
+      steps: COOLDOWN + 10,
+    });
+
+    expect(left(setup, states[COOLDOWN + 4])).toBe(1);
+    expect(state.planted.flying.map(({ by }) => by)).toEqual([playerId(1), playerId(0)]);
+    expect(sounds(events)).toEqual(['plant']);
   });
 
   it('is not hurried by the reload key', () => {

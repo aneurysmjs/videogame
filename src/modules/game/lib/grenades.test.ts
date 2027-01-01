@@ -38,7 +38,7 @@ import {
   NO_GRENADES,
 } from '@/modules/game/lib/grenades';
 import type { Colliders, Vec3 } from '@/modules/game/lib/level';
-import { ROCKET } from '@/modules/game/lib/rockets';
+import { playerId } from '@/modules/game/lib/seats';
 import { dot, length, sub, UNTURNED, unit, ZERO } from '@/modules/game/lib/vec3';
 
 const vec = (x: number, y: number, z: number): Vec3 => ({ x, y, z });
@@ -200,7 +200,7 @@ describe('launchGrenade', () => {
         from: vec(0, 1.5, 0),
         velocity: vec(0, 0, -10),
         grenade: THE_GRENADE,
-        by: ROCKET.player,
+        by: playerId(0),
       });
     const twice = launched(launched(NO_GRENADES));
 
@@ -218,7 +218,7 @@ describe('grenadeMembership', () => {
     interactionGroups({ is: [layer], meets: ['projectiles'] } satisfies Membership);
 
   it('meets the level and the other side, never its own side nor another grenade', () => {
-    const hers = interactionGroups(grenadeMembership(ROCKET.player));
+    const hers = interactionGroups(grenadeMembership(playerId(0)));
     const theirs = interactionGroups(grenadeMembership(4));
 
     expect(interacts(hers, interactionGroups(LEVEL_MEMBERSHIP))).toBe(true);
@@ -227,6 +227,10 @@ describe('grenadeMembership', () => {
     expect(interacts(hers, hers)).toBe(false);
     expect(interacts(theirs, mover('player'))).toBe(true);
     expect(interacts(theirs, mover('enemies'))).toBe(false);
+  });
+
+  it("takes any player's grenade for a player's, whatever her seat", () => {
+    expect(grenadeMembership(playerId(1))).toEqual(grenadeMembership(playerId(0)));
   });
 });
 
@@ -335,7 +339,7 @@ const ONE = launchGrenade(NO_GRENADES, {
   from: vec(0, 1.5, 0),
   velocity: vec(0, 4, -12),
   grenade: THE_GRENADE,
-  by: ROCKET.player,
+  by: playerId(0),
 });
 
 const SOMEONE: Mover = {
@@ -417,7 +421,7 @@ describe('flyGrenades', () => {
     });
 
     expect(stepped.bursts).toEqual<Burst[]>([
-      { id: 1, at: vec(0, 0.12, -6), weapon: WEAPON, by: ROCKET.player, struck: 3 },
+      { id: 1, at: vec(0, 0.12, -6), weapon: WEAPON, by: playerId(0), struck: 3 },
     ]);
     expect(stepped.state.flying).toEqual([]);
     expect(world.calls.filter((call) => call.startsWith('remove'))).toEqual(['remove 1']);
@@ -573,7 +577,7 @@ describe('grenades in the physics engine’s world', () => {
       from,
       velocity: lobVelocity({ from, to, speed: 25, gravity: PHYSICS.gravity }),
       grenade: tunings[WEAPON],
-      by: ROCKET.player,
+      by: playerId(0),
     });
     const bursts: Burst[] = [];
     const knocks: GrenadeKnock[] = [];
@@ -638,7 +642,7 @@ describe('grenades in the physics engine’s world', () => {
 
   it('flies through her as it leaves: she is not what it meets', () => {
     const her: Mover = {
-      id: ROCKET.player,
+      id: playerId(0),
       box: { min: vec(-0.4, 0, 3.6), max: vec(0.4, 1.8, 4.4) },
       layer: 'player',
     };

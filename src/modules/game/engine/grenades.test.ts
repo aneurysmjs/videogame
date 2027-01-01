@@ -15,7 +15,7 @@ import {
 } from '@/modules/game/lib/fixtures';
 import { stepGame } from '@/modules/game/lib/game';
 import type { Grenade, Grenades } from '@/modules/game/lib/grenades';
-import { ROCKET } from '@/modules/game/lib/rockets';
+import { playerId } from '@/modules/game/lib/seats';
 import type { GameInput } from '@/modules/game/lib/step/input';
 import { type GameSetup, gameSetup } from '@/modules/game/lib/step/setup';
 import { createGameState } from '@/modules/game/lib/step/state';
@@ -26,7 +26,7 @@ import { facingAlong, sub, unit, UNTURNED, ZERO } from '@/modules/game/lib/vec3'
 const grenade = (id: number, x: number): Grenade => ({
   id,
   weapon: TEST_GRENADE_LAUNCHER.id,
-  by: ROCKET.player,
+  by: playerId(0),
   phase: 'active',
   position: { x, y: 1, z: 0 },
   velocity: { x: 10, y: 0, z: 0 },

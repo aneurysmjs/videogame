@@ -160,6 +160,7 @@ export function stepLaser<S, P extends CutPiece>(
   }
   log.events.push({
     kind: 'loop',
+    seat: log.seat,
     name: 'laserHum',
     tone: beam && hum(beamSwing(laser.beam, beam, dt)),
   });
@@ -172,6 +173,7 @@ export function stepLaser<S, P extends CutPiece>(
   // And it sizzles where it lands, louder cutting into something.
   log.events.push({
     kind: 'loop',
+    seat: log.seat,
     name: 'laserSizzle',
     tone: sizzle({ striking: shown?.striking ?? false, cutting: swept.landed !== null }),
   });
@@ -187,7 +189,7 @@ export function stepLaser<S, P extends CutPiece>(
     total += cutDown.length;
     log.events.push({ kind: 'enemiesDown', total });
     // A beat of slow motion: the clock's, not the rules' (R7).
-    log.events.push({ kind: 'cutDown' });
+    log.events.push({ kind: 'cutDown', seat: log.seat });
   }
 
   return {

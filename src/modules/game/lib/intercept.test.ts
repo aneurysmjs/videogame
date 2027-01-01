@@ -40,7 +40,8 @@ import {
   withoutStopped,
 } from '@/modules/game/lib/intercept';
 import type { Box, Vec3 } from '@/modules/game/lib/level';
-import { fireRocket, NO_ROCKETS, ROCKET, rocketBody } from '@/modules/game/lib/rockets';
+import { fireRocket, NO_ROCKETS, rocketBody } from '@/modules/game/lib/rockets';
+import { playerId } from '@/modules/game/lib/seats';
 import { EMPTY_FLIGHT, launch } from '@/modules/game/lib/shooting';
 
 const INTERCEPTOR = TEST_INTERCEPTOR.id;
@@ -184,11 +185,21 @@ describe('what is a threat to her', () => {
   it('is never her own rocket or grenade', () => {
     const hers: Incoming = {
       bolts: {},
-      rockets: fireRocket(NO_ROCKETS, { shot, rocket: definition, by: ROCKET.player }),
-      grenades: launchGrenade(NO_GRENADES, { ...lobbed, by: ROCKET.player }),
+      rockets: fireRocket(NO_ROCKETS, { shot, rocket: definition, by: playerId(0) }),
+      grenades: launchGrenade(NO_GRENADES, { ...lobbed, by: playerId(0) }),
     };
 
     expect(threatsOf(hers)).toEqual([]);
+  });
+
+  it("is never another player's either: only what the enemies fire", () => {
+    const theirs: Incoming = {
+      bolts: {},
+      rockets: fireRocket(NO_ROCKETS, { shot, rocket: definition, by: playerId(1) }),
+      grenades: launchGrenade(NO_GRENADES, { ...lobbed, by: playerId(1) }),
+    };
+
+    expect(threatsOf(theirs)).toEqual([]);
   });
 
   it('is not a dud: a rocket tumbling with no blast left', () => {

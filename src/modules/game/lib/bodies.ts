@@ -223,7 +223,7 @@ export interface BodyState {
  * nothing pushes it.
  */
 export interface Mover {
-  /** The rules' id for it: `ROCKET.player` for her, an enemy's own id. */
+  /** The rules' id for it: a player's (`playerId`), or an enemy's own. */
   id: number;
   box: Box;
   /** What it is: the bodies whose membership meets this layer come against it. */

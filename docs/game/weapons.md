@@ -475,8 +475,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     rules hash did not.
 - **Every hurt through one damage resolver** (`lib/damage.ts`; phase 8 of the owner's weapon
   spec): weapons say what they do as damage, and one function takes it off.
-  - **What a hurt is** (`Damage`): who it is on (`to`: an enemy's id, or `ROCKET.player` for
-    her), how many points (`amount`), what it is (`kind`: `shot`, `strike` for a square hit,
+  - **What a hurt is** (`Damage`): who it is on (`to`: an enemy's id, or a player's, from her
+    seat: `playerId`, `lib/seats.ts`, -1 in single-player), how many points (`amount`), what it is (`kind`: `shot`, `strike` for a square hit,
     `blast`, `cut`) and where it came from (`from`: an enemy wounded turns to it; `null` for
     nowhere). It is not an event and is kept nowhere: the step makes the list and hands it on.
   - **Who a weapon reaches is decided where it was**: the shots' sweep and the hitscan's ray

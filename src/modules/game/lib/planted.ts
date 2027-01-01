@@ -100,7 +100,7 @@ export type PlantPhase = 'placing' | 'attached' | 'armed';
 export interface PlantedCharge extends Made {
   /** The weapon it is of: what its blast does, and how it looks. */
   weapon: string;
-  /** Who planted it: `ROCKET.player`. */
+  /** Who planted it: a player's id (`playerId`). */
   by: Shooter;
   on: PlantedOn;
   /** Where it is now, on its surface, and that surface's normal there. */

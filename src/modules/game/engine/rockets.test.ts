@@ -7,7 +7,8 @@ import { createRocketView } from '@/modules/game/engine/rockets';
 import { STEP } from '@/modules/game/lib/clock';
 import { TEST_LAUNCHER } from '@/modules/game/lib/fixtures';
 import type { Vec3 } from '@/modules/game/lib/level';
-import { ROCKET, type Rocket, type Rockets } from '@/modules/game/lib/rockets';
+import { type Rocket, type Rockets } from '@/modules/game/lib/rockets';
+import { playerId } from '@/modules/game/lib/seats';
 import { ROCKET_TRAIL } from '@/modules/game/lib/trail';
 import { facingAlong } from '@/modules/game/lib/vec3';
 
@@ -26,7 +27,7 @@ const ROCKET_1: Rocket = {
   burning: true,
   dud: null,
   weapon: TEST_LAUNCHER.id,
-  by: ROCKET.player,
+  by: playerId(0),
   reach: TEST_LAUNCHER.shot.length / 2,
 };
 

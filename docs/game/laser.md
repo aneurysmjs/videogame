@@ -334,10 +334,11 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     (a stroke across one arm of `tee` leaves the trunk whole, a sweep right across halves it)
     are ordinary tests now: no fault is held as an expected failure. A fault found later is
     pinned as an `it.fails`; **fixing it turns its test red**: make it an `it`.
-  - **What a phone can carry** (phase 6 of the slicer's plan; `PIECE_BUDGET`,
-    `lib/budgets.ts`): a piece is one mesh, a draw call a material (its surfaces, then the cut
-    faces): a soldier's top with the rifle in its hands is four, its legs two. 40 pieces may
-    take `PIECE_BUDGET.drawCalls` (120: soldiers each cut once at the chest);
+  - **What a phone can carry** (phase 6 of the slicer's plan; `PIECE_DRAW_CALLS` in
+    `lib/budgets.ts`, and what the rules hold the pieces to, `PIECE_BUDGET`, in
+    `lib/fragments.ts`): a piece is one mesh, a draw call a material (its surfaces, then the
+    cut faces): a soldier's top with the rifle in its hands is four, its legs two. 40 pieces
+    may take `PIECE_DRAW_CALLS` (120: soldiers each cut once at the chest);
     `engine/fragments.test.ts` counts them, as `props.test.ts` counts walls (83 for its 40, and
     314 on main: a mesh a part, each drawn again for its shadow). On the low tier
     (`CreateGameParams.quality`, `lib/quality.ts`: unless a player picked another, the tier of

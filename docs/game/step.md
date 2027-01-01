@@ -39,6 +39,30 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   `stepGame(state, { input, dt, setup, ports })` → `{ state, events, cameraYaw }`. Every rule
   of the step is in it and in the parts it calls (`lib/step/parts/`, see "One file holds the
   order"); `createGame` holds none.
+  - **A game is a match of one** (`lib/match.ts`):
+    `stepMatch(match, { inputs, dt, setup, ports })` → `{ match, events, cameraYaws }` steps a
+    match, a list of seats and what they share, with an input a seat. `stepGame` makes the
+    game the match of one it is (`matchOfGame`, on `matchSetupOf(setup)`), steps it, gives it
+    back as the game (`gameOfMatch`, its fields in their order) and hears what it caused for
+    seat 0 (`hearMatch`). Its signature and what it returns did not change, nor did any
+    caller. A match has one seat until the rules have several players: `stepMatch` refuses any
+    other number, of seats or of inputs.
+  - **Whose each field is** (`lib/step/matchState.ts`): a seat's (`SeatState`) is hers, each
+    player has her own: her movement, heading, health, weapons, her guns' shots, salvo and its
+    aim, laser and beam, a charge, her drones, their shots and what they stopped. The match's
+    (`SharedState`) is shared: the enemies, their bolts and sounds, everyone's rockets and
+    grenades, the charges planted (each with who planted it, as a rocket or a grenade has who
+    fired it), the blasts and backblasts, the pieces and their knocks, the noises and the score.
+    `before` is split the same way. A seat plays with her character, weapons and drones
+    (`SeatSetup`), on what every seat shares (`SharedSetup`: the level, the content, the
+    enemies' world, the tuning, the mode, `untouchable`), as one `GameSetup` made once a match
+    setup (`seatSetupOf`): a game's seat plays the game's own setup, so its kept tables are
+    the game's.
+  - **A player's id comes from her seat** (`lib/seats.ts`): `playerId(seat)` is `-1 - seat`, so
+    single-player's is -1, and `isPlayer` tells any seat's from an enemy's (from 0). A part
+    reads her own as `StepScene.me`: what she fires is `by` it, what lands on her `to` it.
+    What her interceptors stop, whom a player's grenade meets and the physics engine's layer
+    for a player go by `isPlayer`.
   - **The game is one plain object** (`GameState`): the player, her heading, vitals and aim,
     which of her weapons she picked (`armed`, 1 to 4), the one she had before it (`previousArmed`,
     `null` until her first switch: what Q takes up) and the switch to it while it is not up
@@ -128,7 +152,7 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     the bolts (one call a type). Summed in a call and taken off once, so someone hit twice at
     once goes down once.
   - **What it causes outside itself is a list of events** (`GameEvent`, in the order they
-    happened): `sound` (a named sound, already heard from where she stood), `file` (an enemy's
+    happened): `sound` (a named sound, as she hears it from where she stood), `file` (an enemy's
     own sound), `loop` (the laser's hum and its sizzle, each every step, `null` to stop),
     `playerFired` (a muzzle flash, and the weapon's `recoil` to draw, or `null`) and
     `enemyFired` (muzzle flashes), `enemiesDown` (the score), `cutDown` (the
@@ -148,7 +172,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   - **The physics engine's world is a port too** (`GamePorts.bodies`, a `BodiesPort`, see The
     physics engine), and optional: none until Rapier has loaded, none in a test that needs none.
   - **One file holds the order, a file a part its rules** (2026-12-25: `lib/game.ts` was 2,313
-    lines, and is 380). `stepGame` calls the parts in their order and puts the state together;
+    lines, and is 380). `stepMatch` (`lib/match.ts`, since the match) calls the parts in their
+    order and puts the match together;
     it is the one place the order is written, and the tests that pin it did not change. Each
     part is a pure function in `lib/step/parts/`, given what it changes of the game as the parts
     before it left it, and giving back a named result: `stepArming` (part 1's pick and switch)
@@ -156,22 +181,35 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     `stepFoes` (part 2) in `enemies.ts`; `stepSquad` (part 5) in `drones.ts`; `stepBlasts`
     (parts 6 and 7) in `blasts.ts`; `stepLaser` (part 9) in `laser.ts`; `stepSurvival`
     (part 10) in `vitals.ts`. The rest of part 1 (the camera's yaw, her heading, her move) and
-    parts 3, 8 and 11 are a call or two each, and stay in `stepGame`.
+    parts 3, 8 and 11 are a call or two each, and stay in `stepMatch`.
     - **What the parts share** (`lib/step/parts/scene.ts`): a `StepScene`, made once a step,
       read by every part and changed by none (the setup, the input, `dt`, whether she was up
       as the step began, the kept tables, the physics engine's port), and in it a `StepLog`,
       the one thing every part writes to: the step's events and the noises the next step's
-      enemies hear, each added as it happens (`heard`, `sounded`), so they come out in the
+      enemies hear, each added as it happens (`sounded`, `knocked`), so they come out in the
       order the parts ran. No part returns a list of events to be joined.
+    - **The parts hear nothing.** What they add is a `MatchEvent` (`lib/step/matchEvents.ts`):
+      a sound with where it was made, whose own it is (her seat, for her jump, her shot, her
+      reload, made where she stood as the step began; `null` for the world's) and its loudness
+      (a knock's share, 1 for the rest); her own events with her seat. `hearMatch`
+      (`lib/step/hearing.ts`) hears them after the step, for one listener: her own sounds at her
+      ears, the rest from where they were made, then at their loudness, none out of earshot;
+      her own events without their seat, and another seat's not at all. `stepGame` hears them
+      for seat 0, from where she stood as the step began, with the camera's yaw once the keys
+      have turned it, so it returns the events it always has. Two players hear one blast
+      differently, so a match's step can't hear for them.
     - **What the step works on has a file each**, in `lib/step/`: the game
       (`lib/step/state.ts`: `GameState`, `createGameState`, `retuneGame`, `resquadGame`,
       `respawnEnemies`), what it is played on (`lib/step/setup.ts`: `GameSetup`, `gameSetup`,
       `retuneSetup`, `resquadSetup`, `squadPlanOf`), what she asks (`lib/step/input.ts`), what
-      it causes (`lib/step/events.ts`), what the laser cuts in it (`lib/step/cuttables.ts`),
+      it causes (`lib/step/events.ts`, and as a match's step makes it `matchEvents.ts`, heard
+      in `hearing.ts`), a match's state and setup (`matchState.ts`, `matchSetup.ts`), what the
+      laser cuts in it (`lib/step/cuttables.ts`),
       and what the engine and the HUD read off it between steps (`lib/step/readouts.ts`:
       `chargeOf`, `spreadOf`, `scopeOf`, `herMagazines` and the rest). `lib/game.ts` exports
-      `stepGame`, its `StepGameParams`, `GamePorts` and `GameStep`, and nothing else: each
-      name is imported from the file that owns it.
+      `stepGame`, its `StepGameParams`, `GamePorts` and `GameStep`, and nothing else, and
+      `lib/match.ts` `stepMatch`, its `StepMatchParams` and `MatchStep`: each name is imported
+      from the file that owns it.
     - **What a setup gives is worked out once a setup** (`lib/step/tables.ts`). Every weapon
       as tuned, what each launcher fires, the switches, magazines, heats and handlings of those
       that have one (`weaponTablesOf`), each type of drone as the rules take it and what each

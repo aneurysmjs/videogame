@@ -30,7 +30,7 @@ import type { Level, Vec3 } from '@/modules/game/lib/level';
 import { magazineOf } from '@/modules/game/lib/magazine';
 import type { PlayerState } from '@/modules/game/lib/physics';
 import { plantedBy, type PlantedCharges } from '@/modules/game/lib/planted';
-import { fireRocket, ROCKET, type Rockets } from '@/modules/game/lib/rockets';
+import { fireRocket, type Rockets } from '@/modules/game/lib/rockets';
 import {
   chargeShare,
   NO_SALVO,
@@ -48,13 +48,13 @@ import {
   stepShooting,
   type Trigger,
 } from '@/modules/game/lib/shooting';
-import type { GameEvent } from '@/modules/game/lib/step/events';
 import { aimShot, coneNow, rocketShot, sightedShot } from '@/modules/game/lib/step/parts/aim';
 import { stepHerPlanting } from '@/modules/game/lib/step/parts/planted';
 import {
   type FiredBackblast,
   type GunHit,
   sounded,
+  type StepLog,
   type StepScene,
 } from '@/modules/game/lib/step/parts/scene';
 import { stepHerThrow } from '@/modules/game/lib/step/parts/throw';
@@ -130,8 +130,8 @@ export interface StepArmingParams extends Pick<
   StepScene,
   'setup' | 'input' | 'alive' | 'armoury' | 'dt'
 > {
-  /** The step's events so far: a pick is one. */
-  events: GameEvent[];
+  /** What the step has caused so far: a pick is one of hers. */
+  log: StepLog;
 }
 
 /**
@@ -141,7 +141,7 @@ export interface StepArmingParams extends Pick<
  */
 export function stepArming(
   arming: Arming,
-  { setup, input, alive, armoury, dt, events }: StepArmingParams,
+  { setup, input, alive, armoury, dt, log }: StepArmingParams,
 ): Arming {
   let { armed, previousArmed, switching, weapons, salvo } = arming;
   const { pick: pressed = null, swap = false } = input;
@@ -167,7 +167,7 @@ export function stepArming(
     salvo = NO_SALVO;
     previousArmed = armed;
     ({ armed, switching } = picked);
-    events.push({ kind: 'armed', key: armed });
+    log.events.push({ kind: 'armed', key: armed, seat: log.seat });
   }
   // The switch counts this step's time, so one that takes none is over in the step it was picked.
   ({ armed, switching } = stepSwitch(
@@ -348,7 +348,7 @@ export function stepHerWeapon(
   hers: HerWeapons,
   { scene, player, arming, held, targets, enemies, lastBeam, lastCharge }: StepHerWeaponParams,
 ): HerWeaponFired {
-  const { setup, input, dt, alive, armoury, bodies, log } = scene;
+  const { setup, input, dt, alive, armoury, bodies, log, me } = scene;
   const { level, world } = setup;
   const { shots } = hers;
   let { weapons, salvo, rockets, grenades, planted } = hers;
@@ -538,11 +538,11 @@ export function stepHerWeapon(
       targets,
       reach: rocketry.reach,
     });
-    rockets = fireRocket(rockets, { shot: shotOff, rocket: rocketry, by: ROCKET.player });
+    rockets = fireRocket(rockets, { shot: shotOff, rocket: rocketry, by: me });
     // Out of the back of her tube, pointed as it is.
     const cone = backblastOf({ shot: sighted, back: held.hold.length });
     if (cone) {
-      backblast = { cone, tuning: rocketry.launcher, weapon: rocketry.weapon, by: ROCKET.player };
+      backblast = { cone, tuning: rocketry.launcher, weapon: rocketry.weapon, by: me };
     }
     weapons = setWeapon(weapons, id, fire(kept, using));
   }
@@ -596,7 +596,7 @@ export function stepHerWeapon(
       from: lob.origin,
       velocity: leaving,
       grenade: lobbing,
-      by: ROCKET.player,
+      by: me,
       steady: salvoed !== null,
     });
     weapons = setWeapon(weapons, id, fire(kept, using));
@@ -608,12 +608,12 @@ export function stepHerWeapon(
     grenades = launchGrenade(grenades, {
       ...thrown.thrown,
       grenade: lobbing,
-      by: ROCKET.player,
+      by: me,
     });
     weapons = setWeapon(weapons, id, fire(kept, using));
   }
   if (thrown?.burst) {
-    burst = { id: grenades.nextId, at: thrown.burst, weapon: id, by: ROCKET.player, struck: null };
+    burst = { id: grenades.nextId, at: thrown.burst, weapon: id, by: me, struck: null };
     grenades = { ...grenades, nextId: grenades.nextId + 1 };
     weapons = setWeapon(weapons, id, fire(kept, using));
   }
@@ -622,7 +622,7 @@ export function stepHerWeapon(
     planted = launchProjectile(planted, (made) => ({
       id: made,
       weapon: id,
-      by: ROCKET.player,
+      by: me,
       on,
       position: at,
       normal,
@@ -673,7 +673,7 @@ export function stepHerWeapon(
       null,
     );
     log.noises.push({ kind: 'gunfire', at: player.position });
-    log.events.push({ kind: 'playerFired', recoil: tuned.recoil });
+    log.events.push({ kind: 'playerFired', recoil: tuned.recoil, seat: log.seat });
   }
   // A throw is no shot: its pin is heard as she takes aim, and it as it leaves; nothing flashes,
   // and no enemy hears it.
@@ -711,14 +711,14 @@ export function stepHerWeapon(
   }
   // Its cooldown: with room for another under her cap (the last one burst, or is gone), it comes back
   // in `reload` seconds, whatever she holds. She comes back up with it anyway.
-  if (alive && plantedBy(planted, ROCKET.player) < setup.character.carries.charges) {
+  if (alive && plantedBy(planted, me) < setup.character.carries.charges) {
     for (const plant of Object.keys(armoury.plants)) {
       const empty = weaponStateOf(weapons, plant);
       weapons = setWeapon(weapons, plant, recharge(empty, armoury.magazines[plant] ?? null));
     }
   }
   if (launched) {
-    log.events.push({ kind: 'reloading', seconds: intervalOf(firing) });
+    log.events.push({ kind: 'reloading', seconds: intervalOf(firing), seat: log.seat });
   }
 
   return {

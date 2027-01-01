@@ -117,6 +117,7 @@ import {
   rocketBody,
 } from '@/modules/game/lib/rockets';
 import { NO_SALVO, type SalvoTuning } from '@/modules/game/lib/salvo';
+import { playerId } from '@/modules/game/lib/seats';
 import {
   aimPoint,
   EMPTY_FLIGHT,
@@ -1805,7 +1806,7 @@ describe('her launcher, and its rockets', () => {
     expect(state.vitals.health).toBe(FRESH.health);
     // Its puff is drawn behind her tube, going back.
     expect(once.state.backblasts.going).toHaveLength(1);
-    expect(puff).toMatchObject({ weapon: TEST_LAUNCHER.id, by: ROCKET.player, age: 0 });
+    expect(puff).toMatchObject({ weapon: TEST_LAUNCHER.id, by: playerId(0), age: 0 });
     expect(puff.way.z).toBeGreaterThan(0.9);
   });
 
@@ -2049,7 +2050,7 @@ describe('her grenade launcher, and its grenades', () => {
 
     // Her and the soldier, up: what its sight lines ran to (the physics debug view draws them).
     expect(blast.among.map(({ id }) => id)).toEqual([
-      ROCKET.player,
+      playerId(0),
       ...before.enemies.map(({ id }) => id),
     ]);
     expect(blast.among[0].min.y).toBeCloseTo(states[step].player.position.y, 6);
@@ -2180,7 +2181,7 @@ describe('her grenade launcher, and its grenades', () => {
         from: { x: -4, y: TEST_GRENADES.radius, z: -4 },
         velocity: ZERO,
         grenade: projectilesOf(setup).grenades[mine.id],
-        by: ROCKET.player,
+        by: playerId(0),
       }),
     };
     // It settles first; then she lobs one onto the floor.
@@ -2234,7 +2235,7 @@ describe('her grenade launcher, and its grenades', () => {
             from: { x, y: TEST_GRENADES.radius, z: 0 },
             velocity: ZERO,
             grenade: projectilesOf(setup).grenades[mine.id],
-            by: ROCKET.player,
+            by: playerId(0),
           }),
         NO_GRENADES,
       );
@@ -6023,7 +6024,7 @@ describe('her Interceptors, which stop what is fired at her', () => {
     it('is never stopped when it is hers', () => {
       const setup = withDrones([INTERCEPTOR]);
       // Hers, a metre and a half in front of her: with no world it stays where it is.
-      const [first] = play(setup, rocketed(setup, 1.5, ROCKET.player), 1);
+      const [first] = play(setup, rocketed(setup, 1.5, playerId(0)), 1);
 
       expect(first.state.rockets.flying).toHaveLength(1);
       expect(spentBy(first.state)).toEqual([[0, 0]]);
