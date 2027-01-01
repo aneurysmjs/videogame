@@ -294,14 +294,14 @@ export function createGameViews(
     ),
     named('rockets', {
       sync: ({ state: now, owed, elapsed, camera }) =>
-        rockets.sync({ rockets: now.rockets, ahead: owed, elapsed, camera }),
+        rockets.sync({ rockets: [now.rockets], ahead: owed, elapsed, camera }),
       dispose: () => rockets.dispose(),
     }),
     named('grenades', {
       sync: ({ state: now, alpha, elapsed, camera }) =>
         grenades.sync({
-          grenades: now.grenades,
-          before: now.before.grenades,
+          grenades: [now.grenades],
+          before: [now.before.grenades],
           alpha,
           elapsed,
           camera,

@@ -17,6 +17,7 @@ import { stepGame } from '@/modules/game/lib/game';
 import type { Grenade, Grenades } from '@/modules/game/lib/grenades';
 import { playerId } from '@/modules/game/lib/seats';
 import type { GameInput } from '@/modules/game/lib/step/input';
+import type { BySeat } from '@/modules/game/lib/step/matchState';
 import { type GameSetup, gameSetup } from '@/modules/game/lib/step/setup';
 import { createGameState } from '@/modules/game/lib/step/state';
 import { createBoxLaserPort } from '@/modules/game/lib/testLaserPort';
@@ -37,7 +38,8 @@ const grenade = (id: number, x: number): Grenade => ({
   steady: false,
 });
 
-const flying = (...grenades: Grenade[]): Grenades => ({ flying: grenades, nextId: 9 });
+/** One seat's grenades, as the view takes them: by seat. */
+const flying = (...grenades: Grenade[]): BySeat<Grenades> => [{ flying: grenades, nextId: 9 }];
 
 /** How fast grenade 1 flies, metres a second, and for how many frames of a hundredth. */
 interface FlyParams {
@@ -176,7 +178,7 @@ describe('createGrenadeView', () => {
     const { scene, grenades } = view();
     const many = (count: number) =>
       flying(...Array.from({ length: count }, (_, n) => grenade(n + 1, n)));
-    const show = (shown: Grenades) =>
+    const show = (shown: BySeat<Grenades>) =>
       grenades.sync({ grenades: shown, before: flying(), alpha: 1, elapsed: 0, camera: CAMERA });
 
     show(many(1));
@@ -328,8 +330,8 @@ describe('createGrenadeView', () => {
       );
 
       grenades.sync({
-        grenades: state.grenades,
-        before: state.before.grenades,
+        grenades: [state.grenades],
+        before: [state.before.grenades],
         alpha: 1,
         elapsed: STEP,
         camera: CAMERA,
@@ -350,8 +352,8 @@ describe('createGrenadeView', () => {
 
       // At the start of the frame's way between steps, each is where the world had it a step ago.
       grenades.sync({
-        grenades: state.grenades,
-        before: state.before.grenades,
+        grenades: [state.grenades],
+        before: [state.before.grenades],
         alpha: 0,
         elapsed: 0,
         camera: CAMERA,
@@ -373,7 +375,7 @@ describe('createGrenadeView', () => {
     const { scene, grenades } = view();
     const many = (count: number) =>
       flying(...Array.from({ length: count }, (_, n) => grenade(n + 1, n)));
-    const show = (shown: Grenades) =>
+    const show = (shown: BySeat<Grenades>) =>
       grenades.sync({ grenades: shown, before: flying(), alpha: 1, elapsed: 0, camera: CAMERA });
 
     show(many(1));
@@ -393,6 +395,33 @@ describe('createGrenadeView', () => {
 
     grenades.dispose();
     expect(released).toHaveBeenCalledOnce();
+  });
+
+  it('tells two seats’ grenades of the same id apart, each with a trail of its own', () => {
+    const { scene, grenades } = view();
+    const [none] = flying();
+    const at = (x: number) => flying(grenade(1, x))[0];
+    const frame = (now: BySeat<Grenades>, before: BySeat<Grenades>, elapsed = 0.01) =>
+      grenades.sync({ grenades: now, before, alpha: 0.5, elapsed, camera: CAMERA });
+
+    frame([at(0), at(50)], [at(0), at(50)]);
+    frame([at(2), at(54)], [at(0), at(50)]);
+
+    expect(grenades.drawn()).toBe(2);
+    expect(partsIn(scene).map(({ count }) => count)).toEqual([2, 2, 2]);
+    // Each between where it was itself and where it is.
+    expect([grenades.at(1)?.position.x, grenades.at(1, 1)?.position.x]).toEqual([1, 52]);
+    const puffs = grenades.puffs();
+    expect(puffs).toBeGreaterThan(0);
+
+    // The first goes, and its trail with it: the other's stays.
+    frame([none, at(54)], [none, at(50)]);
+    frame([none, at(54)], [none, at(50)], 0.5);
+    expect(grenades.at(1)).toBeNull();
+    expect(grenades.at(1, 1)?.position.x).toBe(52);
+    expect(grenades.puffs()).toBeGreaterThan(0);
+    expect(grenades.puffs()).toBeLessThan(puffs);
+    grenades.dispose();
   });
 
   it('leaves nothing in the scene once disposed', () => {
