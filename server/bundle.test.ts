@@ -21,20 +21,30 @@ const ROOT = process.cwd();
 const OUT = mkdtempSync(join(tmpdir(), 'videogame-play-'));
 const VITE = join(ROOT, 'node_modules', '.bin', 'vite');
 
-/** A port nothing listens on now. */
+/**
+ * A port nothing listens on now, below those a system hands out by itself: the server takes it only
+ * once its rules are warm, a second or more later, and the other tests' sockets, and clients' own
+ * ends, get theirs from that range meanwhile.
+ */
 async function freePort(): Promise<number> {
-  const probe = createServer();
-  await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', resolve));
-  const { port } = probe.address() as { port: number };
-  await new Promise((resolve) => probe.close(resolve));
-
-  return port;
+  for (;;) {
+    const port = 20_000 + Math.floor(Math.random() * 10_000);
+    const probe = createServer();
+    const free = await new Promise<boolean>((resolve) => {
+      probe.once('error', () => resolve(false));
+      probe.listen(port, '127.0.0.1', () => resolve(true));
+    });
+    if (free) {
+      await new Promise((resolve) => probe.close(resolve));
+      return port;
+    }
+  }
 }
 
 interface Running {
   child: ChildProcess;
   lines: Record<string, unknown>[];
-  /** The first line that says `event`, once written. */
+  /** The first line that says `event`, once written; an error if the server exits without it. */
   line: (event: string) => Promise<Record<string, unknown>>;
   exited: Promise<number | null>;
 }
@@ -70,10 +80,15 @@ function runServer(port: number): Running {
       if (found) {
         return found;
       }
+      if (child.exitCode !== null) {
+        throw new Error(`The server stopped without "${event}": ${JSON.stringify(lines.at(-1))}`);
+      }
       await new Promise<void>((resolve) => waiters.push(resolve));
     }
   };
-  const exited = new Promise<number | null>((resolve) => child.once('exit', resolve));
+  // `close`, not `exit`: by then all it wrote has been read.
+  const exited = new Promise<number | null>((resolve) => child.once('close', resolve));
+  void exited.then(() => waiters.forEach((wake) => wake()));
 
   return { child, lines, line, exited };
 }

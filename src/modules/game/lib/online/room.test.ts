@@ -558,6 +558,8 @@ describe('a room on yard', () => {
 
   it('never leaves a player inside a block, walking and jumping into each from every side', () => {
     let approaches = 0;
+    // One room for every walk: making one takes longer than walking in it.
+    const alone = seated(setup, loadouts.slice(0, 1));
     for (const block of yard.blocks) {
       const middle = { x: (block.min.x + block.max.x) / 2, z: (block.min.z + block.max.z) / 2 };
       const half = { x: (block.max.x - block.min.x) / 2, z: (block.max.z - block.min.z) / 2 };
@@ -569,7 +571,7 @@ describe('a room on yard', () => {
       ];
       for (const side of sides) {
         const start = at3(side.x, 0, side.z);
-        const room = placed(seated(setup, loadouts), { index: 0, spot: start });
+        const room = placed(alone, { index: 0, spot: start });
         const limit = yard.halfExtent - PLAYER_SIZE.width / 2;
         if (
           inABlock(playerOf(room, 0), yard) ||
@@ -588,17 +590,17 @@ describe('a room on yard', () => {
               : [],
         });
 
-        for (const [tick, each] of rooms.entries()) {
-          expect(
-            inABlock(playerOf(each, 0), yard),
-            `${JSON.stringify(block.min)} from ${JSON.stringify(side)}, tick ${tick + 1}`,
-          ).toBe(false);
-        }
+        // One assertion a walk, not one a tick: there are some fifteen thousand ticks.
+        const inside = rooms.findIndex((each) => inABlock(playerOf(each, 0), yard));
+        expect(
+          inside,
+          `${JSON.stringify(block.min)} from ${JSON.stringify(side)}: the tick she is in it`,
+        ).toBe(-1);
       }
     }
 
     expect(approaches).toBeGreaterThan(yard.blocks.length * 2);
-  });
+  }, 20_000);
 
   it('keeps two wandering players out of every block, sound, for 30 seconds', () => {
     const { rooms } = play(seated(setup, loadouts), { setup, ticks: 30 * 60, inputs: wander });
