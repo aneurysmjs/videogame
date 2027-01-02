@@ -1,5 +1,6 @@
 import type { Vec3 } from '@/modules/game/lib/level';
 import type { SentSeat, StateMessage } from '@/modules/game/lib/online/protocol';
+import { nearerFirst, SLIDE, slide, lerpVec } from '@/modules/game/lib/online/slide';
 import { wrapAngle } from '@/modules/game/lib/orbit';
 import type { PlayerState } from '@/modules/game/lib/physics';
 
@@ -35,7 +36,7 @@ export const INTERPOLATION = {
   /** How far past the newest state a player carries on along her velocity: 100 ms at 60. */
   coastTicks: 6,
   /** A move between two states longer than this, in metres, is drawn at once. */
-  snapDistance: 3,
+  snapDistance: SLIDE.snapDistance,
   /** The most states the buffer keeps: two seconds at 60. */
   keep: 120,
 } as const;
@@ -150,25 +151,16 @@ export interface DrawnSeat {
   jumped: boolean;
 }
 
-function lerp(a: number, b: number, t: number): number {
-  return a + (b - a) * t;
-}
-
-function lerpVec(a: Vec3, b: Vec3, t: number): Vec3 {
-  return { x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t), z: lerp(a.z, b.z, t) };
-}
-
-/** Between two seats' states, `t` of the way: sliding, unless she jumped too far to slide. */
+/**
+ * Between two seats' states, `t` of the way: sliding, unless she jumped too far to slide. Where she
+ * is comes from `slide`, which the server asks too, to judge a shot by where she was drawn.
+ */
 function between(a: Slid, b: Slid, t: number): DrawnSeat {
   const from = a.player;
   const to = b.player;
-  const nearer = t < 0.5 ? a : b;
-  const jump = Math.hypot(
-    to.position.x - from.position.x,
-    to.position.y - from.position.y,
-    to.position.z - from.position.z,
-  );
-  if (jump > INTERPOLATION.snapDistance) {
+  const nearer = nearerFirst(t) ? a : b;
+  const { position, jumped } = slide(from.position, to.position, t);
+  if (jumped) {
     return { connected: nearer.connected, player: nearer.player, jumped: true };
   }
 
@@ -177,7 +169,7 @@ function between(a: Slid, b: Slid, t: number): DrawnSeat {
     jumped: false,
     player: {
       ...nearer.player,
-      position: lerpVec(from.position, to.position, t),
+      position,
       velocity: lerpVec(from.velocity, to.velocity, t),
       facing: wrapAngle(from.facing + wrapAngle(to.facing - from.facing) * t),
     },
@@ -258,9 +250,18 @@ export function sampleSeats(
       return between(from, to, t);
     }
     // A seat taken or freed between the two: as the nearer state has it.
-    const nearer = t < 0.5 ? from : to;
+    const nearer = nearerFirst(t) ? from : to;
     return nearer && { connected: nearer.connected, player: nearer.player, jumped: true };
   });
+}
+
+/**
+ * The moment to say she saw (`PlayerInput.seen`) in a frame drawn from `buffer` at `tick`, as it is
+ * sent: to two decimals, a hundredth of a tick. Before its oldest state a buffer is drawn as that
+ * state is, so that is the moment seen; past its newest, the clock's own.
+ */
+export function seenMoment({ states }: StateBuffer, tick: number): number | null {
+  return states.length === 0 ? null : Math.round(Math.max(tick, states[0].tick) * 100) / 100;
 }
 
 /** The states a moment is drawn from. */

@@ -1242,4 +1242,5 @@ export const TEST_INPUT: Omit<PlayerInput, 'seq'> = Object.freeze({
   swap: false,
   reload: false,
   detonate: false,
+  seen: null,
 });

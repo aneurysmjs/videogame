@@ -9,7 +9,7 @@ import {
   type Made,
 } from '@/modules/game/lib/inFlight';
 import type { Box, Level, Vec3 } from '@/modules/game/lib/level';
-import { PLAYER_SIZE } from '@/modules/game/lib/physics';
+import { EYES } from '@/modules/game/lib/physics';
 import { clearLine, rayEntersBox } from '@/modules/game/lib/ray';
 import { SHOOTING, type Trigger } from '@/modules/game/lib/shooting';
 import { add, dot, length, lerp, sub, unit, UP } from '@/modules/game/lib/vec3';
@@ -63,7 +63,7 @@ export function plantSettingsOf(plant: PlantTuning): PlantSettings {
 
 export const PLANT = {
   /** Metres over her feet that her reach and her sight are measured from. */
-  eyes: PLAYER_SIZE.height * 0.9,
+  eyes: EYES,
   /**
    * Metres off its surface that a charge sees and bursts from: on the very face, the block it is
    * stuck to would stand in the way of all of its blast.

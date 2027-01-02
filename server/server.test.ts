@@ -11,7 +11,8 @@ import {
   type Versions,
   type WelcomeMessage,
 } from '@/modules/game/lib/online/protocol';
-import { type RoomSetup, roomSetupOf, stepRoom } from '@/modules/game/lib/online/room';
+import { stepRoom } from '@/modules/game/lib/online/room';
+import { type RoomSetup, roomSetupOf } from '@/modules/game/lib/online/roomSetup';
 import { connect, helloWith, inputAt, reportAt, type ScriptedClient, ticketFor } from './client';
 import type { PlayConfig } from './config';
 import {
@@ -228,7 +229,7 @@ describe('two players', () => {
 
     expect(room).toMatch(/^T[2-9A-HJ-NP-Z]{5}$/);
     expect(anaWelcome).toMatchObject({
-      v: 4,
+      v: 5,
       level: LEVEL,
       you: 0,
       seats: [{ name: 'Ana_G', connected: true, loadout: LOADOUT }, null],
@@ -353,7 +354,7 @@ describe('dropping and returning', () => {
     expect((await newestState(ana)).seats[1]).toMatchObject({ connected: false });
 
     const back = await open(server, { address: '198.51.100.2' });
-    back.send({ t: 'hello', v: 4, ...VERSIONS, resume: benWelcome.resume, room });
+    back.send({ t: 'hello', v: 5, ...VERSIONS, resume: benWelcome.resume, room });
     const welcome = (await back.next(isWelcome)) as WelcomeMessage;
 
     expect(welcome).toMatchObject({ you: 1, returning: true });
@@ -370,7 +371,7 @@ describe('dropping and returning', () => {
     ben.socket.terminate();
     await ana.next((message) => message.t === 'roster' && message.seats[1] === null, 2000);
     const late = await open(server);
-    late.send({ t: 'hello', v: 4, ...VERSIONS, resume: benWelcome.resume, room });
+    late.send({ t: 'hello', v: 5, ...VERSIONS, resume: benWelcome.resume, room });
 
     expect(await refusedAs(late)).toEqual({
       code: CLOSE_CODES.unauthorized,
@@ -754,6 +755,7 @@ describe('what a client sends', () => {
           'waited',
           'still',
           'longestGapMs',
+          'lookBack',
           'cushion',
           'cushionMost',
           'rttLeastMs',
@@ -945,6 +947,7 @@ describe('each seat’s end', () => {
     'waited',
     'still',
     'longestGapMs',
+    'lookBack',
     'cushionMost',
     'sinceMoveS',
     'rttLeastMs',
@@ -1003,10 +1006,39 @@ describe('each seat’s end', () => {
       frameMostMs: 34,
       network: [3, 9],
       rttLeastMs: expect.any(Number),
+      // Sent before any state was drawn.
+      lookBack: { inputs: expect.any(Number), unseeing: expect.any(Number), medianMs: null },
     });
     expect(Object.keys(ended).sort()).toEqual(ENDED_FIELDS);
     // Ana plays on: hers has no line yet.
     expect(seatsEnded(server)).toHaveLength(1);
+  });
+
+  it('says how far back its inputs asked to look, and how many were held', async () => {
+    const server = await start();
+    const { ana, ben } = await twoInARoom(server);
+    const state = await ben.next((message) => message.t === 'state');
+    const tick = state.t === 'state' ? state.tick : 0;
+    // One that drew the newest state, one no tick has come to, and one from before the first.
+    ben.send(inputAt(1, { seen: tick }));
+    ben.send(inputAt(2, { seen: tick + 10_000 }));
+    ben.send(inputAt(3, { seen: 0 }));
+    await ben.next((message) => message.t === 'state' && (message.seats[1]?.ack ?? 0) >= 3);
+    ben.send({ t: 'leave' });
+    await ben.closed;
+    const ended = await lineOf(server, (each) => each.event === 'seat-ended');
+
+    expect(ended.lookBack).toMatchObject({
+      inputs: 3,
+      unseeing: 0,
+      medianMs: expect.any(Number),
+      p95Ms: expect.any(Number),
+      mostMs: expect.any(Number),
+      ahead: 1,
+    });
+    const { past, back } = ended.lookBack as { past: number; back: number };
+    expect(past + back).toBe(1);
+    ana.close();
   });
 
   it('closed as idle, says what its page reported of the keys in the ten minutes before', async () => {

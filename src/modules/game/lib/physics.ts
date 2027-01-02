@@ -8,6 +8,9 @@ import type { Box, Colliders, Vec3 } from '@/modules/game/lib/level';
 /** The player's collider. `position` is the center of its feet, so `y` is the height it stands at. */
 export const PLAYER_SIZE = { width: 0.8, height: 1.8 } as const;
 
+/** How high above her feet her eyes are, in metres. */
+export const EYES = PLAYER_SIZE.height * 0.9;
+
 /** How the player moves. Run speed is not here: it is the editor's (`CharacterTuning.speed`). */
 export const MOVEMENT = {
   /**

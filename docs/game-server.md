@@ -14,7 +14,7 @@ socket to that server and sends the ticket in its `hello`.
   fires touches the other. What everyone has goes to every page in each state, and the match's
   events with it, once for all. A free seat is stepped as a stand-in nobody is sent.
 - **What it shares with the site is the rules**: `lib/online/` (the protocol, the room and its
-  step, the spawns, the room codes, the versions), the match they step, `engine/physicsWorld.ts`
+  step, where it puts players, where it looks back to, the room codes, the versions), the match they step, `engine/physicsWorld.ts`
   and the content (`infra/content.ts`). Nothing else of the engine, nor React, three.js or the
   browser. `server/imports.test.ts` holds the line: `server/` imports values only from `node:*`,
   `ws`, zod, its own files, the server's files of `lib/online/` (`isServerEntry`), the physics
@@ -31,7 +31,8 @@ socket to that server and sends the ticket in its `hello`.
   may send, a bucket too),
   `arrivals.ts` (`inputArrived`: how each input's arrival compares with when its page sent it),
   `figures.ts` (what the log says of a seat: its round trips, its inputs' arrivals and its page's
-  reports, added up for a report, a minute and a stay), `loop.ts` (`startTickLoop`: 60 ticks a
+  reports, added up for a report, a minute and a stay), `looks.ts` (how far back a seat's inputs
+  asked to look, for the same log), `loop.ts` (`startTickLoop`: 60 ticks a
   second on `performance.now`, catching up at most 5 and dropping the rest), `setups.ts` (what
   a room is played on, for each level), `worlds.ts` (a room's physics worlds: in WebAssembly's
   memory, which nothing frees but the server), `warm.ts` (the rules played by bots before it
@@ -81,7 +82,23 @@ socket to that server and sends the ticket in its `hello`.
   its direction is made one metre long as it is read (`lib/online/playerInput.ts`); the rate of
   fire, the magazine and the reach are the step's. A loadout she may not play becomes her
   character's own, and `welcome` says so (`loadoutRefused`). A player with a number that breaks is
-  put back at her spawn, with a fresh weapon and an empty physics world.
+  put back in the match as one who comes back is, with a fresh weapon and an empty physics world.
+  The line her shots are aimed along starts at most 8 m from her eyes (`AIM_REACH`): from further it
+  is pulled in, by the same code on her page. The moment she says she saw is held within bounds.
+- **Players start, and come back, apart** (`lib/online/spawns.ts`): at a place on a grid of 2 m,
+  clear of blocks, out of the sight of every living opponent (from her eyes, and from her camera at
+  its usual tilt, turned to the place) and at least three quarters of the level's half width from
+  her. With none such, the furthest hidden one; with none hidden, the furthest. Which one is rolled
+  from the room's code, the order she joined in and how many times she came back, so a room played
+  again is the same. Two back in the same tick: whoever joined first is placed first, never by seat.
+  Nobody is placed away from an empty seat's stand-in.
+- **It works out what each player saw** (`lib/online/lookBack.ts`). The room keeps where each player
+  was, and whether she was up, for the last 32 ticks (emptied when she comes back, when her seat is
+  taken and when her numbers break). Each input says which moment its page was drawing (`seen`), and
+  the room works out the others' boxes at it, with the function that draws them on the page
+  (`lib/online/slide.ts`). `seen` is held to 30 ticks back (500 ms) at most, never past the last tick
+  stepped and never before the last one used; an input outside is played all the same. It is logged
+  and hurts nobody yet.
 - **It logs one JSON object a line**, never a ticket, a resume token, the secret, an account, a
   handle or an address: what each line says, and how to read it, is "Its log", below.
   `GET /health` on the same port says its load: rooms, sockets, whether it takes new rooms, its
@@ -183,6 +200,12 @@ logs).
   that page) and `cushion`, now and at most; the round trip's `rttLeastMs`, `rttMedianMs` and
   `rttMostMs`; `upHeldMostMs` and `sendGapMostMs`; and from the page's reports, `frameMostMs`,
   `hiddenMs`, `network`, `rules`, `snaps`, `marks`, and the reports taken, dropped and refused.
+  `lookBack` is how far back her inputs asked to look (`looks.ts`), from the moment her page drew to
+  the tick the input was used in: `medianMs`, `p95Ms` and `mostMs`; of her `inputs`, those her page
+  sent before it had drawn a state (`unseeing`), those with somebody to hit where she was looking
+  back to (`withTarget`), and those held: `past` half a second, `back` before one already used,
+  `ahead` of any tick there is. Inputs the server makes up for a silent page are not counted. Many
+  `past` say that half a second is too little for the links people play on.
 - **`seat-ended`**, as a seat is freed or its room goes: the seat's whole stay, from its first
   `welcome` to its end, across every return. `why` is `left`, `idle`, `lost` (not returned to in
   time), `replaced` (the account took a seat elsewhere), `room_closed`, `room_failed`,

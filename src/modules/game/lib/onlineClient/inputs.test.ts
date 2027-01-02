@@ -14,7 +14,7 @@ const AIM: StepControls['aim'] = {
   direction: { x: 0, y: -1, z: 0 },
   near: 1,
 };
-const STILL: StepControls = { ...NOTHING_PRESSED, yaw: 0, aim: AIM };
+const STILL: StepControls = { ...NOTHING_PRESSED, yaw: 0, aim: AIM, seen: 41.25 };
 
 /** Whether the server would take `input`. */
 const isRead = (input: PlayerInput): boolean =>
@@ -66,6 +66,7 @@ describe('an input as sent', () => {
       swap: false,
       reload: false,
       detonate: false,
+      seen: 41.25,
     });
   });
 });

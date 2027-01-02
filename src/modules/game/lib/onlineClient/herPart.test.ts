@@ -15,18 +15,16 @@ import {
 } from '@/modules/game/lib/online/protocol';
 import {
   createRoom,
-  matchSetupOf,
   queueSeatInput,
   type Room,
-  type RoomSetup,
-  roomSetupOf,
   stepRoom,
   takeSeat,
 } from '@/modules/game/lib/online/room';
+import { matchSetupOf, type RoomSetup, roomSetupOf } from '@/modules/game/lib/online/roomSetup';
 import { predictionSetupOf, sentHers, stepHers } from '@/modules/game/lib/onlineClient/herPart';
 import { type Random, seededRandom } from '@/modules/game/lib/onlineClient/lag';
 import { TEST_LOADOUT, testSeat, testState } from '@/modules/game/lib/onlineClient/testStates';
-import { createPlayerState } from '@/modules/game/lib/physics';
+import { EYES, createPlayerState } from '@/modules/game/lib/physics';
 import type { MatchEvent } from '@/modules/game/lib/step/matchEvents';
 import type { HerThings } from '@/modules/game/lib/step/parts/her';
 import { isAlive } from '@/modules/game/lib/vitals';
@@ -286,6 +284,36 @@ describe('her part', () => {
     const broken = sentHers(testSeat(adrift), testState(1, [testSeat(adrift)]), on);
 
     expect(stepHers(broken, { ...TEST_INPUT, seq: 1 }, on).hers).toBe(on.fresh);
+  });
+
+  it('starts her aim where the server does, however far off the page says it is', () => {
+    const room = roomWithHer(setup, TEST_LOADOUT);
+    const from = room.match.seats[0].player.position;
+    const shots = [0, 20, 500].map((away) => {
+      const input: PlayerInput = {
+        ...TEST_INPUT,
+        seq: 1,
+        aim: {
+          origin: { x: from.x + away, y: from.y + EYES, z: from.z },
+          direction: { x: 0, y: -0.6, z: -0.8 },
+          near: 0,
+        },
+        trigger: { held: true, pressed: true, released: false },
+      };
+      const there = Array.from({ length: 8 }).reduce<Room>(
+        (now) => (now.seats[0]?.queue.last ? now : stepRoom(now, { setup }).room),
+        queueSeatInput(room, { seat: 0, input }),
+      );
+      const here = stepHers(hersIn(room), input, on).hers.her;
+
+      expect(here.aim).toEqual(there.match.seats[0].aim);
+      expect(here.heading).toBe(there.match.seats[0].heading);
+
+      return here.aim;
+    });
+
+    expect(shots[1]).toEqual(shots[2]);
+    expect(shots[0]).not.toEqual(shots[1]);
   });
 
   it('is all of hers a state says, in her own seat', () => {

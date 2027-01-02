@@ -2,7 +2,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { loadPhysics, type RapierModule } from '@/modules/game/engine/physicsWorld';
 import { TEST_CONTENT } from '@/modules/game/lib/fixtures';
-import { roomSetupOf } from '@/modules/game/lib/online/room';
+import { roomSetupOf } from '@/modules/game/lib/online/roomSetup';
 import { createRoomWorlds } from './worlds';
 
 const setup = roomSetupOf(TEST_CONTENT, 'test-level');

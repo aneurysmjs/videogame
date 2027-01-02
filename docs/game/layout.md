@@ -503,10 +503,15 @@ src/modules/game/
                 #   readServerMessage, encodeMessage, CLOSE_CODES), room.ts (a room's seats
                 #   and its step, the whole match's: takeSeat, dropSeat, returnToSeat,
                 #   leaveSeat, queueSeatInput, stepRoom, rosterOf, welcomeOf; TICK_RATE),
+                #   roomSetup.ts (what its match is played on, for the server and the page:
+                #   roomSetupOf, matchSetupOf), lookBack.ts (where the others were at the
+                #   moment an input saw: remembered, stoodAt, heldSeen, lookBack), slide.ts
+                #   (where a player is between two ticks, to draw and to judge by),
                 #   playerInput.ts (an input as the step reads it, for the server and the
-                #   page: gameInputOf, stillInput, withPresses), soundness.ts (isSound,
+                #   page: gameInputOf, stillInput, withPresses, AIM_REACH), soundness.ts (isSound,
                 #   allFinite), inputQueue.ts (a seat's inputs: its cushion, the drain,
-                #   catching up after a stall), spawns.ts,
+                #   catching up after a stall), spawns.ts (where players are put: placesOf,
+                #   isSeen, pickPlace),
                 #   roomCodes.ts (freshRoomCode, isServerCharacter), versions.ts (the rules and
                 #   content hashes a hello carries: rulesFiles, rulesHash, contentHash,
                 #   isServerEntry), interpolation.ts (the site's alone: CLIENT_ONLY)

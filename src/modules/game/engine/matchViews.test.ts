@@ -90,7 +90,7 @@ function playing(you: number) {
     seed: 3,
     loadouts: [TEST_HER_FOUR, TEST_HER_FOUR],
   });
-  let match = createMatchState(setup);
+  let match = createMatchState(setup, [null, { x: 2, y: 0, z: 6 }]);
   const { level } = setup.shared;
   const scene = new THREE.Scene();
   const settings = TEST_CONTENT.camera.settings;

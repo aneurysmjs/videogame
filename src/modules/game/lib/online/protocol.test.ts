@@ -7,6 +7,7 @@ import {
   encodeMessage,
   INPUT_BOUNDS,
   MAX_CLIENT_FRAME,
+  MAX_SEEN,
   PROTOCOL_VERSION,
   readClientMessage,
   readServerMessage,
@@ -20,15 +21,15 @@ const VERSIONS = { rules: '0123456789abcdef', content: 'fedcba9876543210' };
 const LOADOUT = { character: 'player', weapons: ['compact-gun'], drones: ['medic', 'medic'] };
 const MAKE = {
   t: 'hello',
-  v: 4,
+  v: 5,
   ...VERSIONS,
   ticket: 'a.b.c',
   room: null,
   level: 'yard',
   loadout: LOADOUT,
 };
-const JOIN = { t: 'hello', v: 4, ...VERSIONS, ticket: 'a.b.c', room: 'K7QF3M', loadout: LOADOUT };
-const RESUME = { t: 'hello', v: 4, ...VERSIONS, resume: 'r3sume-token', room: 'K7QF3M' };
+const JOIN = { t: 'hello', v: 5, ...VERSIONS, ticket: 'a.b.c', room: 'K7QF3M', loadout: LOADOUT };
+const RESUME = { t: 'hello', v: 5, ...VERSIONS, resume: 'r3sume-token', room: 'K7QF3M' };
 const INPUT = {
   ...TEST_INPUT,
   t: 'input',
@@ -79,7 +80,7 @@ const PLAYER = {
 };
 const WELCOME = {
   t: 'welcome',
-  v: 4,
+  v: 5,
   room: 'K7QF3M',
   level: 'yard',
   seats: [{ name: 'Ana_G', connected: true, loadout: LOADOUT }, null],
@@ -129,9 +130,9 @@ const MISMATCH = { ok: false, reason: 'version_mismatch' };
 describe('readClientMessage', () => {
   it('reads the plan’s own examples of each message', () => {
     const examples = [
-      '{"t":"hello","v":4,"ticket":"…","rules":"3fa9c2d1","content":"5b0e19a4c2f7d6e8","room":"K7QF3M","loadout":{"character":"rin","weapons":["c4","compact-gun"],"drones":["sentinel"]}}',
-      '{"t":"hello","v":4,"ticket":"…","rules":"3fa9c2d1","content":"5b0e19a4c2f7d6e8","room":null,"level":"yard","loadout":{"character":"rin","weapons":["c4","compact-gun"],"drones":["sentinel"]}}',
-      '{"t":"input","seq":1042,"forward":1,"strafe":0,"turn":0,"jump":false,"yaw":1.5708,"run":false,"trigger":{"held":false,"pressed":false,"released":false},"aim":{"origin":{"x":1,"y":2.5,"z":-3},"direction":{"x":0.6,"y":0,"z":-0.8},"near":3.2},"pick":null,"swap":false,"reload":false,"detonate":false,"at":88213}',
+      '{"t":"hello","v":5,"ticket":"…","rules":"3fa9c2d1","content":"5b0e19a4c2f7d6e8","room":"K7QF3M","loadout":{"character":"rin","weapons":["c4","compact-gun"],"drones":["sentinel"]}}',
+      '{"t":"hello","v":5,"ticket":"…","rules":"3fa9c2d1","content":"5b0e19a4c2f7d6e8","room":null,"level":"yard","loadout":{"character":"rin","weapons":["c4","compact-gun"],"drones":["sentinel"]}}',
+      '{"t":"input","seq":1042,"forward":1,"strafe":0,"turn":0,"jump":false,"yaw":1.5708,"run":false,"trigger":{"held":false,"pressed":false,"released":false},"aim":{"origin":{"x":1,"y":2.5,"z":-3},"direction":{"x":0.6,"y":0,"z":-0.8},"near":3.2},"pick":null,"swap":false,"reload":false,"detonate":false,"seen":4711.38,"at":88213}',
       '{"t":"ping","at":88213.5}',
       '{"t":"leave"}',
     ];
@@ -240,6 +241,10 @@ describe('readClientMessage', () => {
       { ...INPUT, swap: null },
       { ...INPUT, reload: 1 },
       { ...INPUT, detonate: undefined },
+      { ...INPUT, seen: undefined },
+      { ...INPUT, seen: '12.5' },
+      { ...INPUT, seen: -0.01 },
+      { ...INPUT, seen: MAX_SEEN + 1 },
       { ...INPUT, aim: null },
       { ...INPUT, aim: { ...INPUT.aim, origin: { x: 0, y: 0 } } },
       { ...INPUT, aim: { ...INPUT.aim, origin: { x: 0, y: 0, z: INPUT_BOUNDS.origin + 1 } } },
@@ -264,7 +269,7 @@ describe('readClientMessage', () => {
 
   it('refuses numbers that are not finite, written as JSON can write them', () => {
     const texts = [
-      ...['seq', 'yaw', 'at'].map((key) => JSON.stringify({ ...INPUT, [key]: 'X' })),
+      ...['seq', 'yaw', 'seen', 'at'].map((key) => JSON.stringify({ ...INPUT, [key]: 'X' })),
       ...['x', 'y', 'z'].flatMap((axis) => [
         JSON.stringify({ ...INPUT, aim: { ...INPUT.aim, origin: { ...ORIGIN, [axis]: 'X' } } }),
         JSON.stringify({ ...INPUT, aim: { ...INPUT.aim, direction: { ...AHEAD, [axis]: 'X' } } }),
@@ -281,6 +286,7 @@ describe('readClientMessage', () => {
   it('takes angles up to a turn either way, and any seq a number holds exactly', () => {
     expect(readClient({ ...INPUT, yaw: ANGLE_LIMIT }).ok).toBe(true);
     expect(readClient({ ...INPUT, yaw: -ANGLE_LIMIT }).ok).toBe(true);
+    expect(readClient({ ...INPUT, seen: null }).ok).toBe(true);
     expect(readClient({ ...INPUT, seq: 0 }).ok).toBe(true);
     expect(readClient({ ...INPUT, seq: Number.MAX_SAFE_INTEGER }).ok).toBe(true);
   });
@@ -402,6 +408,30 @@ describe('a report', () => {
 });
 
 describe('readServerMessage', () => {
+  it('reads what one player did to another, and refuses half of it', () => {
+    const hit = {
+      kind: 'playerHit',
+      seat: 1,
+      by: 0,
+      weapon: 'compact-gun',
+      damage: 12.5,
+      at: { x: 1, y: 1.2, z: -3 },
+    };
+    const down = { kind: 'playerDown', seat: 1, by: 1, weapon: 'c4' };
+    const told = { ...STATE, events: [hit, down] };
+
+    expect(readServer(told)).toEqual({ ok: true, message: told });
+    for (const event of [
+      { ...hit, damage: undefined },
+      { ...hit, at: { x: 1, y: 2 } },
+      { ...hit, by: -1 },
+      { ...down, weapon: 4 },
+      { ...down, seat: 0.5 },
+    ]) {
+      expect(readServer({ ...STATE, events: [event] }), JSON.stringify(event)).toEqual(BAD);
+    }
+  });
+
   it('reads each of the five messages', () => {
     const messages = [
       WELCOME,
@@ -466,8 +496,8 @@ describe('readServerMessage', () => {
 });
 
 describe('the protocol', () => {
-  it('is version 4', () => {
-    expect(PROTOCOL_VERSION).toBe(4);
+  it('is version 5', () => {
+    expect(PROTOCOL_VERSION).toBe(5);
   });
 
   it('closes with the plan’s codes, one each, from 4000', () => {

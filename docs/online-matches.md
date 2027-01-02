@@ -18,26 +18,32 @@ the past: the others, their weapons, and what of hers only the server knows. Run
   not. "Your loadout" says what she will play with, the last pick single-player keeps, and
   "Change loadout" opens its screen ([loadout.md](loadout.md)). A link joins with it as it is.
 - **The connection** (`infra/playConnection.ts`) asks the API for a ticket, opens the socket
-  the ticket names, sends `hello` (protocol version 4, with her loadout) and pings every 2 s once seated. What a close means is
+  the ticket names, sends `hello` (protocol version 5, with her loadout) and pings every 2 s once seated. What a close means is
   `lib/onlineClient/session.ts`'s, by the reason the server gave: a drop returns to the seat
   with the resume token (0.5 s, doubling to 8 s, a quarter either way) while the seat's 30 s
   last, then joins once more with a new ticket, then says "Lost the connection" (Rejoin, Back
   to the lobby). Ten seconds with no state count as a drop, and a second shows the readout's
   "No word from the server…". `replaced`, `1012` (the server restarted), a version that
   differs and the rest end the match with their own line and what can be done
-  (`offersOf`). It sends `leave` on `pagehide`, so a reload joins again at a spawn.
+  (`offersOf`). It sends `leave` on `pagehide`, so a reload joins again at a new place.
 - **The view** (`engine/createOnlineGame.ts`, loaded with `import()` on the first `welcome`,
   so the lobby never loads three.js) is the engine single-player is played in
   (`engine/matchEngine.ts`), its match the server's (`engine/remoteSource.ts`), with a name tag
   over each of the others (`engine/nameTags.ts`). Of the match's step it runs her own part alone
-  (`lib/step/parts/her.ts` and `laser.ts`); the rest (`lib/match.ts`) comes with the room's set-up
-  (`lib/online/room.ts`, which her rolls need) and is never run. What only single-player needs is
-  not loaded: the physics engine, and what the engine has for the enemies, the
+  (`lib/step/parts/her.ts` and `laser.ts`); the room's set-up, which her rolls need, is a file of its
+  own (`lib/online/roomSetup.ts`), so the room and the whole match's step are not loaded. Nor is what
+  only single-player needs: the physics engine, and what the engine has for the enemies, the
   laser's cuts and the lights shots throw. It sends her keys, her trigger and her aim each step
-  (`inputFor`, every angle wrapped to within a turn, since the server refuses one past it).
+  (`inputFor`, every angle wrapped to within a turn, since the server refuses one past it), and with
+  them the moment of the match the frame before it drew (`seen`, a tick to two decimals,
+  `seenMoment`; `null` before the first state): the server works out from it where the others were on
+  her screen ([game-server.md](game-server.md)).
+- **The camera faces the level's middle** as she starts and each time she comes back, since the
+  server may put her anywhere on it (`lookIn`, `engine/remoteSource.ts`). Its tilt stays, and so
+  does all of it when she returns to a seat she still has.
 - **The match it draws** is made of two things (`lib/onlineClient/remoteFrame.ts`): the setup, which
   the page works out from the room's code (its rolls come from it), the level and every seat's
-  loadout, with the server's own `matchSetupOf` (`lib/online/room.ts`), and the states. A
+  loadout, with the server's own `matchSetupOf` (`lib/online/roomSetup.ts`), and the states. A
   test holds the frame made so equal to the server's own match, with no WebGL and no network.
   A roster with another loadout in a seat makes the setup, and that seat's views, again. All but
   her own part is drawn at one moment, a little in the past. An event (a shot, a burst, a step) is

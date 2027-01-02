@@ -3,7 +3,7 @@ import {
   type PhysicsWorld,
   type RapierModule,
 } from '@/modules/game/engine/physicsWorld';
-import type { RoomSetup } from '@/modules/game/lib/online/room';
+import type { RoomSetup } from '@/modules/game/lib/online/roomSetup';
 
 /**
  * A room's physics worlds, one for each seat (what one player fires meets nobody else): where what

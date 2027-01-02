@@ -11,6 +11,7 @@ import { STEP } from '@/modules/game/lib/clock';
 import type { Content, Loadout } from '@/modules/game/lib/content';
 import { applyControls } from '@/modules/game/lib/controls';
 import type { AimTurn } from '@/modules/game/lib/handling';
+import type { Vec3 } from '@/modules/game/lib/level';
 import type { FrameTimes } from '@/modules/game/lib/matchFrame';
 import {
   advanceClock,
@@ -23,6 +24,7 @@ import {
   pruneBuffer,
   type Rates,
   sampleSeats,
+  seenMoment,
   START_VIEW_CLOCK,
   type StateBuffer,
   type ViewClock,
@@ -67,7 +69,7 @@ import type { GameEvent, PlayerFiredEvent } from '@/modules/game/lib/step/events
 import { hearMatch } from '@/modules/game/lib/step/hearing';
 import type { MatchEvent } from '@/modules/game/lib/step/matchEvents';
 import { aimTurnOf } from '@/modules/game/lib/step/readouts';
-import type { Vitals } from '@/modules/game/lib/vitals';
+import { isAlive, type Vitals } from '@/modules/game/lib/vitals';
 
 /** How her prediction is going, for the admin's readout. */
 export interface PredictionStats {
@@ -192,6 +194,8 @@ export function createRemoteSource({
   let code = '';
   let buffer: StateBuffer = EMPTY_BUFFER;
   let clock: ViewClock = START_VIEW_CLOCK;
+  /** The moment of the match the last frame drew, as an input says it: what she aims by. */
+  let seen: number | null = null;
   let rates: Rates = { tickRate: 60, sendRate: 60 };
   /** Her seat, as the last `welcome` said. */
   let you = 0;
@@ -213,6 +217,8 @@ export function createRemoteSource({
    * a correction too far to draw away.
    */
   let cut = true;
+  /** She starts, and has not been seen in a state yet: the camera is then turned (`lookIn`). */
+  let starting = true;
   /** The seats of the last frame. None after a `welcome`: whoever is drawn next has arrived. */
   let drawn: readonly (DrawnSeat | null)[] = [];
   let active = true;
@@ -274,6 +280,17 @@ export function createRemoteSource({
     }
   }
 
+  /**
+   * Turn the camera to the level's middle from `at`, where she starts or has come back: she may be
+   * anywhere on it, and would as likely face a wall.
+   */
+  function lookIn({ x, z }: Vec3) {
+    if (started && Math.hypot(x, z) > 0) {
+      const { mouse } = started;
+      mouse.setOrbit({ ...mouse.orbit(), yaw: Math.atan2(x, z) });
+    }
+  }
+
   /** Play `caused`, as she hears and sees it from where she is. */
   function hearAll(caused: readonly MatchEvent[], from: Listener | null) {
     if (caused.length > 0 && from && started) {
@@ -332,7 +349,7 @@ export function createRemoteSource({
    * says it is sent because a menu is open, for the page's report.
    */
   const still = ({ mouse, follow }: RemoteSourceStart, menu: boolean) =>
-    send({ ...NOTHING_PRESSED, yaw: mouse.orbit().yaw, aim: follow.aimRay(), menu });
+    send({ ...NOTHING_PRESSED, yaw: mouse.orbit().yaw, aim: follow.aimRay(), seen, menu });
   // A hidden tab draws no frames, so it sends no steps: one still input, and the server holds
   // her there. Her prediction goes on from the states that still come.
   const onVisibility = () => {
@@ -385,6 +402,7 @@ export function createRemoteSource({
         swap: keyboard.readSwapKey(),
         reload: keyboard.readReloadKey(),
         detonate: keyboard.readDetonateKey(),
+        seen,
       });
       // The arrow keys turn the camera here as the server turns it, from the same yaw.
       const turned = applyControls(intent, {
@@ -402,6 +420,7 @@ export function createRemoteSource({
       const moment = tick === null ? null : momentAt(buffer, tick);
       const sampled = tick === null ? [] : sampleSeats(buffer, { tick, tickRate: rates.tickRate });
       if (tick !== null) {
+        seen = seenMoment(buffer, tick);
         play(tick);
         buffer = pruneBuffer(buffer, tick);
       }
@@ -438,6 +457,7 @@ export function createRemoteSource({
     welcome(message) {
       buffer = EMPTY_BUFFER;
       clock = START_VIEW_CLOCK;
+      seen = null;
       rates = { tickRate: message.tickRate, sendRate: message.sendRate };
       you = message.you;
       if (message.room !== code) {
@@ -447,6 +467,7 @@ export function createRemoteSource({
       }
       playedBy(message.seats);
       vitals = undefined;
+      starting = !message.returning;
       played = null;
       // A new socket counts its inputs from 1 again: what was predicted on the last one is gone.
       prediction = restartPrediction(prediction);
@@ -469,8 +490,13 @@ export function createRemoteSource({
       if (seat && setup !== null) {
         const taken = takeState(prediction, { state: message, setup });
         prediction = taken.prediction;
+        const back = vitals !== undefined && !isAlive(vitals) && isAlive(seat.vitals);
         ({ vitals } = seat);
-        cut = cut || (taken.correction?.snapped ?? false);
+        cut = cut || back || (taken.correction?.snapped ?? false);
+        if (starting || back) {
+          starting = false;
+          lookIn(seat.player.position);
+        }
         if (taken.correction) {
           events.onCorrection?.(taken.correction);
         }

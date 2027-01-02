@@ -51,10 +51,11 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   - **A match may have several seats** (Phase 2 of the several players plan, videogame-api's
     `docs/engineering/several-players-in-the-rules.md`). Nothing plays one yet: the game server
     will. `createMatchSetup({ content, level, tuning, seed, loadouts })` makes its setup, a seat a
-    loadout, each with a spawn of her own (`SeatSetup.spawn`, from `spawnsOf`), and
-    `createMatchState(setup)` the match as it starts. Whoever takes a loadout from a page checks
-    it first: `playedLoadout` (`lib/loadout.ts`) gives the pick, or her character's own for one she
-    may not play.
+    loadout, and `createMatchState(setup, spawns)` the match as it starts, each at the place given
+    for her seat or else the level's spawn. Who comes back in a step is put at `stepMatch`'s
+    `spawns` the same way: a room picks those places (`lib/online/spawns.ts`). Whoever takes a
+    loadout from a page checks it first: `playedLoadout` (`lib/loadout.ts`) gives the pick, or her
+    character's own for one she may not play.
     - **What one fires touches no other.** Her blasts, her shots, her drones and her beam meet her,
       the level and the enemies. Her rockets, grenades and charges are a list of her own
       (`FiredBySeat`: one a seat), with her own count of ids, in a physics engine's world of her own
