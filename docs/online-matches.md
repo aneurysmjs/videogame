@@ -148,7 +148,8 @@ the past: the others, their weapons, and what of hers only the server knows. Run
   page that stopped sending ([game-server.md](game-server.md), "Its log").
 - **What the players see** (`OnlineMatch`): the room's code, Copy link and the seats; a status
   line (connecting, reconnecting, "… joined", "… is reconnecting", "… is back", "… left");
-  name tags over the others' heads, the account's handle or "Player N"; the round trip in a
+  name tags over the others' heads, the account's handle or "Player N", none over one wholly
+  behind blocks as the camera sees her; the round trip in a
   corner (`NetReadout`), and for the admin the buffer's depth, states a second, KB/s received,
   frames it could not read, how far ahead of the server her character is ("Ahead", in ms),
   and the corrections since the match began, each kind's count and its largest in cm

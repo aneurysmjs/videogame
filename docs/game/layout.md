@@ -559,7 +559,8 @@ src/modules/game/
                    #   (welcome, state, roster), what the page is told (onFrame, onCorrection,
                    #   onMark),
                    #   PredictionStats; no WebGL, so tests run it against the server's own room
-    nameTags.ts    # createNameTags: a name as text over each of the others' heads, online
+    nameTags.ts    # createNameTags: a name as text over each of the others' heads in
+                   #   sight, online
     lightPool.ts   # createLightPool: the lights a game throws (a beam's, a flame's, a
                    #   blast's), as many PointLights as the tier has, made with the game and
                    #   dark until used; the views offer sources, light gives them out by
