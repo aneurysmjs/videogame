@@ -74,6 +74,8 @@ describe('the moment an input is judged at', () => {
   it('never goes back, nor past the last tick stepped', () => {
     expect(heldSeen(84, { tick: 100, last: 85.5 })).toEqual({ seen: 85.5, held: 'back' });
     expect(heldSeen(1e9, { tick: 100, last: 85 })).toEqual({ seen: 99, held: 'ahead' });
+    expect(heldSeen(99.01, { tick: 100, last: 85 })).toEqual({ seen: 99, held: 'ahead' });
+    expect(heldSeen(99, { tick: 100, last: 85 })).toEqual({ seen: 99, held: null });
   });
 });
 
