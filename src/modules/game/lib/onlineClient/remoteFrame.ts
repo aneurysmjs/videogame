@@ -1,11 +1,12 @@
 import { STEP } from '@/modules/game/lib/clock';
-import { type Content, defaultTuning, type Loadout } from '@/modules/game/lib/content';
+import type { Content, Loadout } from '@/modules/game/lib/content';
 import { defaultCharacter, defaultLoadout } from '@/modules/game/lib/loadout';
 import { type FrameTimes, type MatchFrame, matchFrameOf } from '@/modules/game/lib/matchFrame';
 import type { Moment } from '@/modules/game/lib/online/interpolation';
 import type { SentSeat, SentWorld } from '@/modules/game/lib/online/protocol';
+import { matchSetupOf, roomSetupOf } from '@/modules/game/lib/online/room';
 import type { PlayerState } from '@/modules/game/lib/physics';
-import { createMatchSetup, type MatchSetup } from '@/modules/game/lib/step/matchSetup';
+import type { MatchSetup } from '@/modules/game/lib/step/matchSetup';
 import {
   createMatchState,
   type MatchState,
@@ -30,23 +31,29 @@ export interface RemoteMatch {
 
 export interface RemoteMatchParams {
   content: Content;
+  /** The room's code, as `welcome` names it: what the match's rolls come from, on both sides. */
+  code: string;
   /** The level's id, as `welcome` names it. */
   level: string;
   /** What each seat plays, `null` for a free one, as the roster has them. */
   loadouts: readonly (Loadout | null)[];
 }
 
-/** A match of `loadouts`: a free seat's is the first character's, and nobody is drawn in it. */
-export function startRemoteMatch({ content, level, loadouts }: RemoteMatchParams): RemoteMatch {
+/**
+ * The match the room `code` plays with `loadouts`, set up as the server sets it up (`matchSetupOf`,
+ * its room's own): a free seat's is the first character's, and nobody is drawn in it.
+ */
+export function startRemoteMatch({
+  content,
+  code,
+  level,
+  loadouts,
+}: RemoteMatchParams): RemoteMatch {
   const nobody = { ...defaultLoadout(defaultCharacter(content)), drones: [] };
-  const setup = createMatchSetup({
-    content,
-    level,
-    tuning: defaultTuning(content),
-    // Nothing here is rolled from it: the page steps none of this.
-    seed: 0,
-    loadouts: loadouts.map((loadout) => loadout ?? nobody),
-  });
+  const setup = matchSetupOf(
+    { code, loadouts: loadouts.map((loadout) => loadout ?? nobody) },
+    roomSetupOf(content, level),
+  );
 
   return { setup, start: createMatchState(setup) };
 }

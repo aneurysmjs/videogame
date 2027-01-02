@@ -1,28 +1,28 @@
-import { characterTuningOf } from '@/modules/game/lib/character';
 import { STEP } from '@/modules/game/lib/clock';
-import { applyControls, headingToward } from '@/modules/game/lib/controls';
 import type { Vec3 } from '@/modules/game/lib/level';
 import { INTERPOLATION } from '@/modules/game/lib/online/interpolation';
-import { gameInputOf } from '@/modules/game/lib/online/playerInput';
-import type { PlayerInput, SentExplosion, SentSeat } from '@/modules/game/lib/online/protocol';
-import { isSound } from '@/modules/game/lib/online/soundness';
-import { createPlayerState, type PlayerState, stepPlayer } from '@/modules/game/lib/physics';
-import { type MatchSetup, seatSetupOf } from '@/modules/game/lib/step/matchSetup';
-import { crosshairPoint } from '@/modules/game/lib/step/readouts';
-import type { GameSetup } from '@/modules/game/lib/step/setup';
+import type { PlayerInput, SentExplosion, StateMessage } from '@/modules/game/lib/online/protocol';
+import { type PredictionSetup, sentHers, stepHers } from '@/modules/game/lib/onlineClient/herPart';
+import {
+  shotsLeft,
+  shotsSetRight,
+  type StepShots,
+} from '@/modules/game/lib/onlineClient/shotsLeft';
+import type { PlayerState } from '@/modules/game/lib/physics';
+import type { MatchEvent } from '@/modules/game/lib/step/matchEvents';
+import type { HerThings } from '@/modules/game/lib/step/parts/her';
 import { isAlive } from '@/modules/game/lib/vitals';
 
 /**
- * Her own character in an online match, predicted: moved at once by each input the page sends,
- * with the very step the server will take, and set right by each state the server sends back. Pure,
+ * Her own character in an online match, predicted: stepped at once by each input the page
+ * sends, her movement and her weapon, with the very step the server will take, and set right by each
+ * state the server sends back. Pure,
  * and the site's alone (decision 24): the server never imports it, so no version covers it.
  *
- * - **Each input steps her at once** (`predictInput`), as the match's step will (`steer` and
- *   `stepHer`, `lib/step/parts/her.ts`) when the input reaches the server: her heading, to what
- *   the crosshair is on, then her move against the level's blocks, running or walking, then back
- *   to her spawn if a number broke. The input is the one the server reads, so both sides start
- *   from the same digits. Her weapon is not predicted, nor what it does to her: whether she is up,
- *   and the circle of a salvo she turns to, are as the newest state has them (`Footing`).
+ * - **Each input steps her at once** (`predictInput`): her whole part of the match's step
+ *   (`stepHers`, `herPart.ts`), her controls, her movement, her weapon and her beam, on the input as
+ *   the server reads it, so both sides start from the same digits. What only the server knows is as
+ *   the newest state has it: whether she is up, her drones, and where her rockets and grenades are.
  * - **Each state is the server's answer** (`takeState`). It used every input up to its `ack`:
  *   those are dropped, and the rest are stepped again on top of the state. What that moves her by
  *   is a correction.
@@ -41,6 +41,12 @@ import { isAlive } from '@/modules/game/lib/vitals';
  *   `PREDICTION.ahead` inputs late is the network's too, however the server used them: she was
  *   predicted without the newest, and each state lets one more in, moving her by its step.
  *
+ * - **Her shots set right are counted the same way** (`weapon`), by the same three kinds: those the
+ *   page had leave and the server did not fire, or the other way round, and those that left more
+ *   than 0.1° from where they were shown to. One that left an input sooner or later is not counted.
+ *   Her blasts only move her, so they are the match's for a shot that left another way, and not for
+ *   one that never left.
+ *
  * The plan's decisions 37 to 42 and 49 (the API repo's
  * `docs/engineering/two-player-online-multiplayer.md`) set these rules and numbers.
  */
@@ -55,7 +61,7 @@ export const PREDICTION = {
   small: 0.3,
   /** Seconds for a small correction's gap to fall to a third: 95% of it is gone in 0.3 s. */
   smallFadeTime: 0.3 / 3,
-  /** The most inputs predicted past the server's answer: 1 s at 60. Past it she stands. */
+  /** The most inputs predicted past the server's answer: 1 s at 60. Past it she and her weapon stand. */
   ahead: 60,
 } as const;
 
@@ -77,6 +83,9 @@ export interface Corrections {
   match: CorrectionCount;
 }
 
+/** Her shots that states set right, by why: how many. */
+export type ShotsCorrected = Record<CorrectionKind, number>;
+
 /** One correction, as a state made it. */
 export interface Correction {
   kind: CorrectionKind;
@@ -97,31 +106,25 @@ interface Answer {
   ack: number | null;
 }
 
-/** What her step reads of the match, as the newest state has it: nothing here is predicted. */
-export interface Footing {
-  /** Whether she is up: down, she neither moves nor turns. */
-  alive: boolean;
-  /** The circle of a salvo she charges or sends, which she turns to; `null` for none. */
-  salvoAt: Vec3 | null;
-}
-
-const ON_HER_FEET: Footing = { alive: true, salvoAt: null };
-
 export interface Prediction {
-  footing: Footing;
   /** The newest state taken, or `null` before the first. */
   answer: Answer | null;
+  /** All of hers as that state had it, or `null` before the first. */
+  answered: HerThings | null;
   /** Inputs sent that the newest state had not used yet, oldest first. */
   pending: readonly PlayerInput[];
-  /** Her state after the newest input: the server's answer, with `pending` stepped on top. */
-  player: PlayerState | null;
-  /** Her state a step before `player`: she is drawn between the two, as single-player draws. */
-  before: PlayerState | null;
+  /** The shots each of `pending` made leave, for those stepped: the first `PREDICTION.ahead`. */
+  shots: readonly StepShots[];
+  /** Her after the newest input: the server's answer, with `pending` stepped on top. */
+  hers: HerThings | null;
+  /** Her a step before `hers`: she is drawn between the two, as single-player draws. */
+  before: HerThings | null;
   /** How far the drawn position is from where she is predicted: what a correction left, fading. */
   gap: Vec3;
   /** What small corrections left, fading more slowly; drawn on top of `gap`. */
   smallGap: Vec3;
   corrections: Corrections;
+  weapon: ShotsCorrected;
 }
 
 const ZERO: Vec3 = { x: 0, y: 0, z: 0 };
@@ -129,74 +132,24 @@ const ZERO: Vec3 = { x: 0, y: 0, z: 0 };
 const NONE: CorrectionCount = { count: 0, largest: 0 };
 
 export const START_PREDICTION: Prediction = {
-  footing: ON_HER_FEET,
   answer: null,
+  answered: null,
   pending: [],
-  player: null,
+  shots: [],
+  hers: null,
   before: null,
   gap: ZERO,
   smallGap: ZERO,
   corrections: { rules: NONE, network: NONE, match: NONE },
+  weapon: { rules: 0, network: 0, match: 0 },
 };
 
 /**
  * Prediction again from nothing, as each `welcome` needs (a new socket counts its inputs from 1
  * again), keeping the corrections counted so far in the match.
  */
-export function restartPrediction(prediction: Prediction): Prediction {
-  return { ...START_PREDICTION, corrections: prediction.corrections };
-}
-
-/** What she is predicted on: the level, where she comes back, and how fast she runs and walks. */
-export interface PredictionSetup extends Pick<GameSetup, 'level'> {
-  spawn: Vec3;
-  speed: number;
-  walkSpeed: number;
-}
-
-/** What the player in `seat` of `match` is predicted on. */
-export function predictionSetupOf(match: MatchSetup, seat: number): PredictionSetup {
-  const { speed, walkSpeed } = characterTuningOf(seatSetupOf(match, seat));
-
-  return { level: match.shared.level, spawn: match.seats[seat].spawn, speed, walkSpeed };
-}
-
-export interface PredictStepParams {
-  input: PlayerInput;
-  setup: PredictionSetup;
-  footing?: Footing;
-}
-
-/** No one to aim at: online there are no enemies, and no player's shot meets another. */
-const NOBODY = { enemies: [] };
-
-/**
- * One step of her, as the match's step moves her for the same input (`lib/step/parts/her.ts`), with
- * the same calls and the same arguments: a test holds the two to the same digits.
- */
-export function predictStep(
-  player: PlayerState,
-  { input: sent, setup, footing: { alive, salvoAt } = ON_HER_FEET }: PredictStepParams,
-): PlayerState {
-  const { level } = setup;
-  const { intent, cameraYaw, aim, run } = gameInputOf(sent);
-  const pointedAt = alive ? (salvoAt ?? crosshairPoint({ level }, NOBODY, aim)) : null;
-  const controlled = applyControls(
-    alive ? intent : { forward: 0, strafe: 0, turn: intent.turn, jump: false },
-    {
-      aim: { cameraYaw, heading: player.facing },
-      pointing: pointedAt && headingToward(player.position, pointedAt),
-      dt: STEP,
-    },
-  );
-  const next = stepPlayer(player, {
-    input: controlled.move,
-    level,
-    dt: STEP,
-    speed: run ? setup.speed : setup.walkSpeed,
-  });
-
-  return isSound(next, level) ? next : createPlayerState(setup.spawn);
+export function restartPrediction({ corrections, weapon }: Prediction): Prediction {
+  return { ...START_PREDICTION, corrections, weapon };
 }
 
 export interface PredictInputParams {
@@ -204,6 +157,14 @@ export interface PredictInputParams {
   input: PlayerInput;
   setup: PredictionSetup;
 }
+
+export interface InputPredicted {
+  prediction: Prediction;
+  /** What the input caused, in order, as the server will tell it a round trip later. */
+  events: readonly MatchEvent[];
+}
+
+const NO_EVENTS: readonly MatchEvent[] = [];
 
 /**
  * `prediction` with `input` sent: she takes its step at once. Before the first state she has no
@@ -213,42 +174,46 @@ export interface PredictInputParams {
 export function predictInput(
   prediction: Prediction,
   { input, setup }: PredictInputParams,
-): Prediction {
+): InputPredicted {
   const pending = [...prediction.pending, input];
-  const { player } = prediction;
-  if (player === null || prediction.pending.length >= PREDICTION.ahead) {
-    return { ...prediction, pending, before: player };
+  const { hers } = prediction;
+  if (hers === null || prediction.pending.length >= PREDICTION.ahead) {
+    return { prediction: { ...prediction, pending, before: hers }, events: NO_EVENTS };
   }
+  const stepped = stepHers(hers, input, setup);
+  const shots = { seq: input.seq, shots: shotsLeft(hers, stepped.hers) };
 
   return {
-    ...prediction,
-    pending,
-    before: player,
-    player: predictStep(player, { input, setup, footing: prediction.footing }),
+    prediction: {
+      ...prediction,
+      pending,
+      shots: [...prediction.shots, shots],
+      before: hers,
+      hers: stepped.hers,
+    },
+    events: stepped.events,
   };
 }
 
-interface Replayed {
-  player: PlayerState;
-  before: PlayerState;
-}
+type Replayed = Record<'hers' | 'before', HerThings> & Pick<Prediction, 'shots'>;
 
 interface ReplayParams {
   inputs: readonly PlayerInput[];
   setup: PredictionSetup;
-  footing: Footing;
 }
 
-/** `player` stepped by each of `inputs` in turn, and her state a step before the end. */
-function replay(player: PlayerState, { inputs, setup, footing }: ReplayParams): Replayed {
-  let before = player;
-  let now = player;
+/** `answered` stepped by each of `inputs` in turn, and her a step before the end. */
+function replay(answered: HerThings, { inputs, setup }: ReplayParams): Replayed {
+  const shots: StepShots[] = [];
+  let before = answered;
+  let hers = answered;
   for (const input of inputs) {
-    before = now;
-    now = predictStep(now, { input, setup, footing });
+    before = hers;
+    ({ hers } = stepHers(hers, input, setup));
+    shots.push({ seq: input.seq, shots: shotsLeft(before, hers) });
   }
 
-  return { player: now, before };
+  return { hers, before, shots };
 }
 
 function length(v: Vec3): number {
@@ -323,13 +288,26 @@ function counted(corrections: Corrections, { kind, size }: Correction): Correcti
   return { ...corrections, [kind]: { count: was.count + 1, largest: Math.max(was.largest, size) } };
 }
 
+/** Whether the server started her again (a number of hers broke): her shots are counted from 1. */
+function isRestarted(was: HerThings, now: HerThings): boolean {
+  return (
+    now.rockets.nextId < was.rockets.nextId ||
+    now.grenades.nextId < was.grenades.nextId ||
+    now.planted.nextId < was.planted.nextId ||
+    Object.entries(now.her.shots).some(
+      ([weapon, { nextId }]) => nextId < (was.her.shots[weapon]?.nextId ?? 1),
+    )
+  );
+}
+
+/** What of a state her prediction reads: her seat, what is hers in the world, and the blasts. */
+export type AnsweringState = Pick<
+  StateMessage,
+  'tick' | 'seats' | 'rockets' | 'grenades' | 'planted' | 'explosions'
+>;
+
 export interface TakeStateParams {
-  /** Her seat as the state carries it. */
-  seat: Pick<SentSeat, 'ack' | 'player' | 'vitals' | 'salvo'>;
-  /** The state's tick. */
-  tick: number;
-  /** The blasts going off in the state, everyone's. */
-  blasts?: ThrownParams['blasts'];
+  state: AnsweringState;
   setup: PredictionSetup;
 }
 
@@ -341,71 +319,94 @@ export interface StateTaken {
 
 /**
  * `prediction` with a state taken: the inputs it used dropped, and the rest stepped again on top
- * of where it put her. A state no newer than the last one taken changes nothing. Only a change to
- * where she was predicted is a correction: before the first state, and while no input waits for
- * an answer, she is wherever the server says.
+ * of what it says of her. A state no newer than the last one taken, or without her, changes nothing.
+ * Only a change to what was predicted is a correction: before the first state, and while no input
+ * waits for an answer, she is whatever the server says.
  */
-export function takeState(
-  prediction: Prediction,
-  { seat, tick, blasts = [], setup }: TakeStateParams,
-): StateTaken {
+export function takeState(prediction: Prediction, { state, setup }: TakeStateParams): StateTaken {
   const { answer } = prediction;
-  if (answer !== null && tick <= answer.tick) {
+  const { tick, explosions } = state;
+  const seat = state.seats[setup.seat];
+  if (!seat || (answer !== null && tick <= answer.tick)) {
     return { prediction, correction: null };
   }
   const { ack } = seat;
+  const answered = sentHers(seat, state, setup);
   const pending =
     ack === null ? prediction.pending : prediction.pending.filter((input) => input.seq > ack);
-  const footing: Footing = {
-    alive: isAlive(seat.vitals),
-    salvoAt: seat.salvo.phase === 'idle' ? null : seat.salvo.center,
-  };
-  const replayed = replay(seat.player, {
-    inputs: pending.slice(0, PREDICTION.ahead),
-    setup,
-    footing,
-  });
+  const replayed = replay(answered, { inputs: pending.slice(0, PREDICTION.ahead), setup });
   const next: Prediction = {
     ...prediction,
-    footing,
+    ...replayed,
     answer: { tick, ack },
+    answered,
     pending,
-    player: replayed.player,
-    before: replayed.before,
   };
-  const was = prediction.player;
-  if (was === null || prediction.pending.length === 0) {
+  if (
+    answer === null ||
+    prediction.hers === null ||
+    prediction.answered === null ||
+    prediction.pending.length === 0
+  ) {
     return { prediction: next, correction: null };
   }
-  const shift = {
-    x: was.position.x - replayed.player.position.x,
-    y: was.position.y - replayed.player.position.y,
-    z: was.position.z - replayed.player.position.z,
-  };
-  const size = length(shift);
-  if (size <= PREDICTION.tolerance) {
-    return { prediction: next, correction: null };
-  }
-  const snapped = size > PREDICTION.snapDistance;
+
+  const { position } = prediction.hers.her.player;
+  const now = replayed.hers.her.player.position;
+  const shift = { x: position.x - now.x, y: position.y - now.y, z: position.z - now.z };
   // Past `PREDICTION.ahead`, the inputs she was predicted by stopped short of the newest: the
   // step this state lets in is one the answer came too late for, not one the rules disagree on.
   const late = prediction.pending.length > PREDICTION.ahead;
-  const byMatch =
-    footing.alive !== prediction.footing.alive ||
-    wasThrown({ blasts, position: seat.player.position, ticks: tick - (answer?.tick ?? tick) });
+  const why = late ? 'network' : kindOf(answer, { tick, ack });
+  const roseOrFell = isAlive(seat.vitals) !== isAlive(prediction.answered.her.vitals);
+  const moved =
+    roseOrFell ||
+    wasThrown({
+      blasts: explosions.going,
+      position: seat.player.position,
+      ticks: tick - answer.tick,
+    });
+
+  const { missed, astray } = shotsSetRight({
+    shown: prediction.shots,
+    ack,
+    answered: shotsLeft(prediction.answered, answered),
+    again: replayed.shots,
+  });
+  const { weapon } = prediction;
+  const again = roseOrFell || isRestarted(prediction.answered, answered);
+  const shotsSet =
+    missed + astray === 0
+      ? weapon
+      : withShots(withShots(weapon, again ? 'match' : why, missed), moved ? 'match' : why, astray);
+
+  const size = length(shift);
+  if (size <= PREDICTION.tolerance) {
+    return { prediction: { ...next, weapon: shotsSet }, correction: null };
+  }
+  const snapped = size > PREDICTION.snapDistance;
   const correction: Correction = {
-    kind: byMatch ? 'match' : late ? 'network' : kindOf(answer, { tick, ack }),
+    kind: moved ? 'match' : why,
     size,
     snapped,
-    position: was.position,
+    position,
     pending: pending.length,
   };
   const gaps = snapped ? { gap: ZERO, smallGap: ZERO } : withShift(prediction, shift);
 
   return {
-    prediction: { ...next, ...gaps, corrections: counted(prediction.corrections, correction) },
+    prediction: {
+      ...next,
+      ...gaps,
+      corrections: counted(prediction.corrections, correction),
+      weapon: shotsSet,
+    },
     correction,
   };
+}
+
+function withShots(weapon: ShotsCorrected, kind: CorrectionKind, count: number): ShotsCorrected {
+  return { ...weapon, [kind]: weapon[kind] + count };
 }
 
 interface FadeParams {
@@ -448,12 +449,12 @@ function lerp(a: number, b: number, t: number): number {
  * the first state.
  */
 export function drawnPlayer(prediction: Prediction, alpha: number): PlayerState | null {
-  const { player } = prediction;
-  if (player === null) {
+  const player = prediction.hers?.her.player;
+  if (!player) {
     return null;
   }
   const gap = plus(prediction.gap, prediction.smallGap);
-  const from = (prediction.before ?? player).position;
+  const from = (prediction.before?.her.player ?? player).position;
   const to = player.position;
 
   return {

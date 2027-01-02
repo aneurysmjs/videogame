@@ -81,6 +81,7 @@ vi.mock('@/modules/game/engine/createOnlineGame', () => ({
           network: { count: 3, largest: 0.1012 },
           match: { count: 2, largest: 1.5 },
         },
+        weapon: { rules: 0, network: 4, match: 7 },
       }),
       dispose: game.dispose,
     };
@@ -351,6 +352,10 @@ describe('OnlineMatch', () => {
     expect(readout.getByText('1, largest 0.03 cm')).toBeInTheDocument();
     expect(readout.getByText('3, largest 10.12 cm')).toBeInTheDocument();
     expect(readout.getByText('2, largest 150.00 cm')).toBeInTheDocument();
+    const shots = ['rules', 'network', 'match'].map(
+      (why) => readout.getByText(`Shots corrected, ${why}`).nextElementSibling?.textContent,
+    );
+    expect(shots).toEqual(['0', '4', '7']);
   });
 
   it('shows a player only the round trip', async () => {

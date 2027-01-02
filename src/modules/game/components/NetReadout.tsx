@@ -1,7 +1,11 @@
 import { type FC, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
-import type { CorrectionCount, Corrections } from '@/modules/game/lib/onlineClient/prediction';
+import type {
+  CorrectionCount,
+  Corrections,
+  ShotsCorrected,
+} from '@/modules/game/lib/onlineClient/prediction';
 
 /** What the readout shows, read every `READ_EVERY`. */
 export interface Readout {
@@ -21,6 +25,8 @@ export interface Readout {
   ahead: number | null;
   /** What the server set right of her character since the match began; `null` before the game. */
   corrections: Corrections | null;
+  /** Her shots the server set right since the match began; `null` before the game. */
+  weapon: ShotsCorrected | null;
 }
 
 /** How often the readout is read, in ms: often enough to see a stall, not every frame. */
@@ -56,7 +62,8 @@ const Row: FC<RowProps> = ({ label, children }) => (
  * when no state has come for a second; the admin also sees the buffer's depth, what comes in a
  * second, how far ahead of the server her character is, and what the server set right of it, kept
  * apart by why (`lib/onlineClient/prediction.ts`): the rules disagreed, the network made an input
- * late, or the match moved her in a way the page does not predict (a blast, going down). Every player sees "Marked" for a moment after pressing G to mark a glitch. It reads what it shows itself, twice a second, so the page around it is not drawn
+ * late, or the match moved her in a way the page does not predict (a blast, going down); and her shots
+ * it set right, by the same three. Every player sees "Marked" for a moment after pressing G to mark a glitch. It reads what it shows itself, twice a second, so the page around it is not drawn
  * again.
  */
 export const NetReadout: FC<NetReadoutProps> = ({ read, detailed, marked = false, className }) => {
@@ -80,6 +87,7 @@ export const NetReadout: FC<NetReadoutProps> = ({ read, detailed, marked = false
             times: value.count,
             largest: (value.largest * 100).toFixed(2),
           });
+  const shots = (count: number | undefined) => (count === undefined ? '–' : String(count));
 
   return (
     <div
@@ -117,6 +125,9 @@ export const NetReadout: FC<NetReadoutProps> = ({ read, detailed, marked = false
             <Row label={t('online.readout.corrected_match')}>
               {corrected(now.corrections?.match)}
             </Row>
+            <Row label={t('online.readout.shots_rules')}>{shots(now.weapon?.rules)}</Row>
+            <Row label={t('online.readout.shots_network')}>{shots(now.weapon?.network)}</Row>
+            <Row label={t('online.readout.shots_match')}>{shots(now.weapon?.match)}</Row>
           </>
         )}
       </dl>

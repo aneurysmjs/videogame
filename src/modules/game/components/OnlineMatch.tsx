@@ -408,6 +408,7 @@ export const OnlineMatch: FC<OnlineMatchProps> = ({
       unread: stats?.unread ?? 0,
       ahead: predicted?.ahead ?? null,
       corrections: predicted?.corrections ?? null,
+      weapon: predicted?.weapon ?? null,
     };
   }, []);
 
