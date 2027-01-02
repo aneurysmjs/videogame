@@ -248,16 +248,20 @@ export function createMatchViews(
     },
     {
       name: 'planted',
-      draw: ({ frame: { shared: now, alpha, owed } }) =>
-        now.planted.forEach((charges, seat) =>
+      draw: ({ frame, seats }) => {
+        const { shared: now } = frame;
+        now.planted.forEach((charges, seat) => {
+          // At the moment whoever planted them is drawn at: online, her own page has her ahead.
+          const { alpha, owed } = seats[seat] ?? frame;
           planted.sync({
             planted: charges,
             before: now.before.planted[seat],
             enemies: now.enemies,
             alpha,
             ahead: owed,
-          }),
-        ),
+          });
+        });
+      },
       dispose: () => planted.dispose(),
     },
     {

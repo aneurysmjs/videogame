@@ -104,8 +104,8 @@ export interface CreateOnlineGameParams {
  * Browser-only (WebGL, unless `drawer` gives three.js's new renderer, which starts after this
  * returns and tells `events.onFailure` if it cannot). Everything it creates is released by
  * `dispose()`. Her sounds, her scope, the camera's shake and kick and what the HUD is told are
- * single-player's own. The server steps the match, so what only a single-player game runs is not
- * loaded: the rules' step (`lib/match.ts`), the physics engine, and what the engine has for the
+ * single-player's own. The server steps the match, and the page her own part of it alone, so what only
+ * a single-player game needs is not loaded: the physics engine, and what the engine has for the
  * enemies, the laser's cuts and the lights thrown.
  */
 export function createOnlineGame(
@@ -286,7 +286,13 @@ export function createOnlineGame(
         scopeView.draw({
           drawer: stage.drawer,
           scene,
-          camera: drawn.turn({ camera, real, alpha, strength: follow.lens().shake }),
+          camera: drawn.turn({
+            camera,
+            real,
+            // Her aim's turn is her own weapon's, between her own two steps.
+            alpha: hers?.alpha ?? alpha,
+            strength: follow.lens().shake,
+          }),
           ...scope.drawn(),
           width: stage.width(),
           height: stage.height(),

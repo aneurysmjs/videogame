@@ -12,7 +12,7 @@ import { type MatchSetup, seatSetupOf } from '@/modules/game/lib/step/matchSetup
 import { createMatchState, type SeatState } from '@/modules/game/lib/step/matchState';
 import { type HerThings, steer, stepHer } from '@/modules/game/lib/step/parts/her';
 import { stepLaser } from '@/modules/game/lib/step/parts/laser';
-import type { StepScene } from '@/modules/game/lib/step/parts/scene';
+import type { FiredBackblast, StepScene } from '@/modules/game/lib/step/parts/scene';
 import type { GameSetup } from '@/modules/game/lib/step/setup';
 import { fighterTablesOf, weaponTablesOf } from '@/modules/game/lib/step/tables';
 import { isAlive } from '@/modules/game/lib/vitals';
@@ -120,6 +120,8 @@ function isPartSound(after: HerThings, before: HerThings, { setup }: PredictionS
 export interface HerStep {
   hers: HerThings;
   events: readonly MatchEvent[];
+  /** The backblasts of the rockets she fired, to be drawn: whom they hurt is the server's. */
+  backblasts: readonly FiredBackblast[];
 }
 
 /**
@@ -183,5 +185,9 @@ export function stepHers(hers: HerThings, sent: PlayerInput, on: PredictionSetup
     planted: turn.planted,
   };
 
-  return { hers: isPartSound(next, hers, on) ? next : on.fresh, events };
+  return {
+    hers: isPartSound(next, hers, on) ? next : on.fresh,
+    events,
+    backblasts: turn.backblasts,
+  };
 }

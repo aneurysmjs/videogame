@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { loadPhysics, type RapierModule } from '@/modules/game/engine/physicsWorld';
 import { CONTENT, GAME_LEVEL } from '@/modules/game/infra/content';
+import { NO_BACKBLASTS } from '@/modules/game/lib/backblast';
 import { STEP } from '@/modules/game/lib/clock';
 import type { Loadout } from '@/modules/game/lib/content';
 import { TEST_CONTENT, TEST_INPUT } from '@/modules/game/lib/fixtures';
@@ -25,12 +26,17 @@ import {
   takeSeat,
 } from '@/modules/game/lib/online/room';
 import {
+  type PredictedPart,
   remoteFrameOf,
   type RemotePlayer,
   startRemoteMatch,
 } from '@/modules/game/lib/onlineClient/remoteFrame';
 import { TEST_LOADOUT, testSeat, testState } from '@/modules/game/lib/onlineClient/testStates';
 import { createPlayerState } from '@/modules/game/lib/physics';
+import { NO_PLANTED } from '@/modules/game/lib/planted';
+import { playerId } from '@/modules/game/lib/seats';
+import { EMPTY_SHOTS } from '@/modules/game/lib/shooting';
+import type { SeatState } from '@/modules/game/lib/step/matchState';
 import { herPlanted } from '@/modules/game/lib/step/readouts';
 import type { GameState } from '@/modules/game/lib/step/state';
 import { createRoomWorlds } from '../../../../../server/worlds';
@@ -121,6 +127,71 @@ describe('remoteFrameOf', () => {
 
     expect(seats[0]?.state.vitals).toBe(hurt);
     expect(seats[1]?.state.vitals).toEqual(vitals);
+  });
+
+  /** Seat 0's own part as her page predicts it, with `her` changed, drawn a third of a step on. */
+  const predictedWith = (her: Partial<SeatState>, rest: Partial<PredictedPart> = {}) => {
+    const [start] = match.start.seats;
+
+    return {
+      hers: { her: { ...start, ...her }, planted: NO_PLANTED },
+      before: { her: start },
+      backblasts: NO_BACKBLASTS,
+      alpha: 0.3,
+      owed: 0.3 * STEP,
+      ...rest,
+    } satisfies PredictedPart;
+  };
+
+  it('has her weapon as her page predicts it, at its own moment, and her drones as the states do', () => {
+    const shots = { rifle: { ...EMPTY_SHOTS, nextId: 9 } };
+    const beam = { origin: at(1).player.position, end: at(2).player.position, striking: false };
+    const predicted = predictedWith({ armed: 2, shots, beam, drones: [] });
+    const players = [{ ...at(1), predicted }, at(2)];
+    const moment = momentOf(players);
+    const frame = remoteFrameOf(match, { ...TIMES, moment, players, you: 0, cut: false });
+    const [hers, other] = frame.seats;
+
+    expect(hers?.state).toMatchObject({ armed: 2, shots, beam, player: players[0].player });
+    expect(hers?.state.drones).toBe(moment?.to.seats[0]?.drones);
+    expect(hers).toMatchObject({ alpha: 0.3, owed: 0.3 * STEP });
+    expect(hers?.dronesAt).toEqual({ alpha: frame.alpha, owed: frame.owed });
+    expect(other).toMatchObject({ alpha: frame.alpha, owed: frame.owed });
+    expect(other?.state.armed).toBe(1);
+    expect(other?.dronesAt).toBeUndefined();
+  });
+
+  it('has her own backblast for the server’s, as old as at her own moment, and the other’s', () => {
+    const blast = (id: number, seat: number, age: number) => ({
+      id,
+      weapon: 'rocket-launcher',
+      by: playerId(seat),
+      from: { x: 0, y: 1, z: 0 },
+      way: { x: 0, y: 0, z: 1 },
+      reach: 4,
+      angle: 60,
+      age,
+    });
+    const own = blast(1000, 0, 0.1);
+    const predicted = predictedWith({}, { backblasts: { going: [own], nextId: 1001 } });
+    const players = [{ ...at(1), predicted }, at(2)];
+    const sent = { going: [blast(1, 0, 0.05), blast(2, 1, 0.05)], nextId: 3 };
+    const seats = players.map(({ player }) => testSeat(player));
+    const moment = momentAt(
+      bufferState(EMPTY_BUFFER, testState(5, seats, { backblasts: sent })),
+      5,
+    );
+    const { owed, shared } = remoteFrameOf(match, {
+      ...TIMES,
+      moment,
+      players,
+      you: 0,
+      cut: false,
+    });
+
+    expect(shared.backblasts.going.map(({ id }) => id)).toEqual([2, 1000]);
+    // Drawn `owed` older, like all the shared things: as old as at her own moment.
+    expect((shared.backblasts.going[1].age ?? 0) + owed).toBeCloseTo(0.1 + 0.3 * STEP, 12);
   });
 });
 

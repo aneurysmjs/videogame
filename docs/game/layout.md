@@ -523,8 +523,10 @@ src/modules/game/
                 #   each input and set right by each state: predictInput, takeState, fadeGap,
                 #   drawnPlayer; PREDICTION; corrections by kind, the small ones drawn away
                 #   slowly), shotsLeft.ts (the shots an input made leave, and how many a state
-                #   set right: shotsLeft, shotsSetRight), remoteFrame.ts (a frame of the server's match, from
-                #   its states and the seats' loadouts: startRemoteMatch, remoteFrameOf),
+                #   set right: shotsLeft, shotsSetRight), playedAhead.ts (what her prediction
+                #   played already, so the server's word of it is not played again: playAhead,
+                #   tellPlayed), remoteFrame.ts (a frame of the server's match, from its states,
+                #   the seats' loadouts and her predicted part: startRemoteMatch, remoteFrameOf),
                 #   report.ts (what the page tells the server
                 #   for its log: startReport, frameDrawn, inputSent, visibilityChanged,
                 #   corrected, pongHeard, stateRead, socketOpened, reportOf; REPORT_EVERY,
@@ -545,9 +547,10 @@ src/modules/game/
                    #   what it caused told), the physics engine fetched, pause, slow motion and
                    #   the setters that change a game going on; no WebGL, so tests run it
     remoteSource.ts # createRemoteSource: a match the server steps (online): her input sent each
-                   #   step (onInput) and her whole part predicted from it (prediction.ts), the
-                   #   rest from the states through the interpolation buffer (remoteFrame.ts),
-                   #   each event played once as its moment is drawn; what the server says
+                   #   step (onInput) and her whole part predicted from it (prediction.ts), drawn
+                   #   and heard at once; the rest from the states through the interpolation
+                   #   buffer (remoteFrame.ts), each event played once as its moment is drawn
+                   #   (playedAhead.ts drops those of hers played already); what the server says
                    #   (welcome, state, roster), what the page is told (onFrame, onCorrection,
                    #   onMark),
                    #   PredictionStats; no WebGL, so tests run it against the server's own room

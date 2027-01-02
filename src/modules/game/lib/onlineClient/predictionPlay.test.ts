@@ -495,12 +495,16 @@ describe('a fight over a slow link, with every weapon she may carry', () => {
     rapier = await loadPhysics();
   });
 
-  function fight(weapons: readonly string[], link: Pick<PlayParams, 'profile' | 'frameTime'>) {
+  /** Half a minute of it: long enough that both weapons fire, reload and are swapped back to. */
+  function fight(
+    weapons: readonly string[],
+    { seed, ...link }: Pick<PlayParams, 'profile' | 'frameTime'> & { seed: number },
+  ) {
     const worlds = createRoomWorlds(rapier, { setup: YARD, seats: 2 });
     const { corrections, weapon } = play({
       ...link,
-      keys: fighting(3),
-      seconds: 60,
+      keys: fighting(seed),
+      seconds: 30,
       server: YARD,
       loadout: { character: hero.id, weapons, drones: ['sentinel', 'medic'] },
       bodies: worlds.bodies,
@@ -510,18 +514,33 @@ describe('a fight over a slow link, with every weapon she may carry', () => {
     return { corrections, weapon };
   }
 
-  it.each([
-    [['compact-gun', 'rocket-launcher']],
-    [['grenade-launcher', 'laser']],
-    [['ptr41', 'frag-grenade']],
-    [['c4', 'compact-gun']],
-  ])('%j: only what the match did is set right when it is even, and never the rules', (weapons) => {
-    const even = fight(weapons, { profile: LAG_PROFILES.steady });
-    expect([even.corrections.rules.count, even.corrections.network.count]).toEqual([0, 0]);
-    expect([even.weapon.rules, even.weapon.network]).toEqual([0, 0]);
+  // Each fight is a test of its own: together they ran past Vitest's 5 s on a slow runner.
+  const FIGHTS = [
+    ['compact-gun', 'rocket-launcher'],
+    ['grenade-launcher', 'laser'],
+    ['ptr41', 'frag-grenade'],
+    ['c4', 'compact-gun'],
+  ].flatMap((weapons) => [3, 4].map((seed) => ({ weapons, seed })));
 
-    const uneven = fight(weapons, { profile: LAG_PROFILES.phone, frameTime: browserFrames });
-    expect(uneven.corrections.rules.count).toBe(0);
-    expect(uneven.weapon.rules).toBe(0);
-  });
+  it.each(FIGHTS)(
+    '$weapons, fight $seed: only what the match did is set right over an even link',
+    ({ weapons, seed }) => {
+      const { corrections, weapon } = fight(weapons, { profile: LAG_PROFILES.steady, seed });
+      expect([corrections.rules.count, corrections.network.count]).toEqual([0, 0]);
+      expect([weapon.rules, weapon.network]).toEqual([0, 0]);
+    },
+  );
+
+  it.each(FIGHTS)(
+    '$weapons, fight $seed: the rules set nothing right over a phone’s connection',
+    ({ weapons, seed }) => {
+      const { corrections, weapon } = fight(weapons, {
+        profile: LAG_PROFILES.phone,
+        frameTime: browserFrames,
+        seed,
+      });
+      expect(corrections.rules.count).toBe(0);
+      expect(weapon.rules).toBe(0);
+    },
+  );
 });

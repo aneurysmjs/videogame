@@ -173,12 +173,12 @@ export function createSquadViews(
 
   return {
     drones: named('drones', {
-      sync: ({ state: now, setup: on, alpha, elapsed, camera }) => {
+      sync: ({ state: now, setup: on, alpha, dronesAt, elapsed, camera }) => {
         const her = characterTuningOf(on);
         drones.sync({
           previous: now.before.drones,
           current: now.drones,
-          alpha,
+          alpha: dronesAt?.alpha ?? alpha,
           frameTime: elapsed,
           camera,
           fade: follow.lens(),
@@ -200,7 +200,8 @@ export function createSquadViews(
     }),
     shots: armedDrones.map(({ type }, index) =>
       named('shots', {
-        sync: ({ state: now, owed }) => droneShotViews[index].sync(now.droneShots[type], owed),
+        sync: ({ state: now, owed, dronesAt }) =>
+          droneShotViews[index].sync(now.droneShots[type], dronesAt?.owed ?? owed),
         dispose: () => droneShotViews[index].dispose(),
       }),
     ),
