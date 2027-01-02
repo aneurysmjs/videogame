@@ -9,7 +9,7 @@ import {
 import { CONTENT, GAME_LEVEL } from '@/modules/game/infra/content';
 import { NO_BACKBLASTS } from '@/modules/game/lib/backblast';
 import { STEP } from '@/modules/game/lib/clock';
-import { type Content, levelOf, type Loadout } from '@/modules/game/lib/content';
+import type { Content, Loadout } from '@/modules/game/lib/content';
 import { TEST_CONTENT } from '@/modules/game/lib/fixtures';
 import type { Vec3 } from '@/modules/game/lib/level';
 import type { FrameTimes } from '@/modules/game/lib/matchFrame';
@@ -34,7 +34,6 @@ import type { SeatState } from '@/modules/game/lib/step/matchState';
 import type { GameState } from '@/modules/game/lib/step/state';
 import { READY_WEAPON } from '@/modules/game/lib/weaponState';
 
-const LEVEL = levelOf(TEST_CONTENT, 'test-level');
 const TIMES: FrameTimes = { alpha: 1, elapsed: STEP, real: STEP, owed: 0, step: 1 };
 
 /** What a test has her press: nothing but forward, at a run, unless it says otherwise. */

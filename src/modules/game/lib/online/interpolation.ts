@@ -1,4 +1,3 @@
-import type { Vec3 } from '@/modules/game/lib/level';
 import type { SentSeat, StateMessage } from '@/modules/game/lib/online/protocol';
 import { nearerFirst, SLIDE, slide, lerpVec } from '@/modules/game/lib/online/slide';
 import { wrapAngle } from '@/modules/game/lib/orbit';
