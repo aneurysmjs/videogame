@@ -7,6 +7,7 @@ import { ageExplosions } from '@/modules/game/lib/explosions';
 import { type CutPiece, stepFragments } from '@/modules/game/lib/fragments';
 import { inHand } from '@/modules/game/lib/inventory';
 import { beamEnd } from '@/modules/game/lib/laser';
+import type { Vec3 } from '@/modules/game/lib/level';
 import { leftPlanted } from '@/modules/game/lib/planted';
 import { playerId } from '@/modules/game/lib/seats';
 import { clankLoudness, paceClatter } from '@/modules/game/lib/sound';
@@ -84,6 +85,11 @@ export interface StepMatchParams<S, P extends CutPiece> {
    * up (`lib/online/inputQueue.ts`).
    */
   inputs: readonly (readonly GameInput[])[];
+  /**
+   * Where each player comes back if she does in this step, in seat order: her seat's own spawn for
+   * `null`, and for all of them when not given, as in single-player.
+   */
+  spawns?: readonly (Vec3 | null)[];
   /** Seconds: the fixed step (`STEP`). */
   dt: number;
   setup: MatchSetup;
@@ -211,7 +217,7 @@ export function stepMatch<S, P extends CutPiece>(
   params: StepMatchParams<S, P>,
 ): MatchStep {
   check(match, params);
-  const { inputs, dt, setup: matchSetup, ports } = params;
+  const { inputs, spawns, dt, setup: matchSetup, ports } = params;
   const { seats, shared } = match;
   const { level, tuning, world } = matchSetup.shared;
   /** What this step causes outside itself, in order: whose each is, and where. */
@@ -375,7 +381,7 @@ export function stepMatch<S, P extends CutPiece>(
   });
 
   // 10. Enemy bolts fly, and hurt the player when they land: seat 0, as part 2 has it. Then what her
-  // drones repair, her own healing, her going down and her respawn, at her seat's spawn.
+  // drones repair, her own healing, her going down and her respawn, where she is told to.
   const shotAt = stepBolts(
     { bolts, vitals: fields[0].vitals },
     { scene: scenes[0], player: fields[0].player, enemies },
@@ -396,7 +402,7 @@ export function stepMatch<S, P extends CutPiece>(
         charging: turn.charging,
         before: { player: her.player.position, drones: her.drones, targeting: her.targeting },
       },
-      { scene: scenes[seat], spawn: matchSetup.seats[seat].spawn },
+      { scene: scenes[seat], spawn: spawns?.[seat] ?? matchSetup.seats[seat].spawn },
     );
 
     return {

@@ -1,6 +1,6 @@
 import type { Content } from '@/modules/game/lib/content';
-import { type RoomSetup, roomSetupOf } from '@/modules/game/lib/online/room';
-import { spawnsOf } from '@/modules/game/lib/online/spawns';
+import { type RoomSetup, roomSetupOf } from '@/modules/game/lib/online/roomSetup';
+import { placesOf } from '@/modules/game/lib/online/spawns';
 
 /**
  * What a room is played on, for each shipped level: the content and its own tuning, worked out once
@@ -11,11 +11,11 @@ import { spawnsOf } from '@/modules/game/lib/online/spawns';
 /** Seats in a room, in this milestone. */
 export const ROOM_SEATS = 2;
 
-/** Each level a room can be played on, by its id: those with a spawn for every seat. */
+/** Each level a room can be played on, by its id: those with a place for every seat. */
 export function roomSetups(content: Content, seats: number = ROOM_SEATS): Map<string, RoomSetup> {
   return new Map(
     content.levels
-      .filter((level) => spawnsOf(level, seats).length === seats)
+      .filter((level) => placesOf(level).length >= seats)
       .map(({ id }) => [id, roomSetupOf(content, id)]),
   );
 }

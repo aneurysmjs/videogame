@@ -240,6 +240,7 @@ export function createOnlineGame(
   const tags = createNameTags(container, {
     camera,
     canvas: renderer.domElement,
+    blocks: level.blocks,
   });
 
   engine.run({

@@ -8,14 +8,8 @@ import {
 } from '@/modules/game/lib/fixtures';
 import type { Level, Vec3 } from '@/modules/game/lib/level';
 import type { PlayerInput, SentSeat, StateMessage } from '@/modules/game/lib/online/protocol';
-import {
-  createRoom,
-  matchSetupOf,
-  type Room,
-  type RoomSetup,
-  roomSetupOf,
-  takeSeat,
-} from '@/modules/game/lib/online/room';
+import { createRoom, type Room, takeSeat } from '@/modules/game/lib/online/room';
+import { matchSetupOf, type RoomSetup, roomSetupOf } from '@/modules/game/lib/online/roomSetup';
 import {
   type PredictionSetup,
   predictionSetupOf,

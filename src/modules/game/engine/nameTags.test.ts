@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { createNameTags } from '@/modules/game/engine/nameTags';
+import type { Box } from '@/modules/game/lib/level';
 
 /** Tags over a view seen from three metres back, looking at the origin. */
-function tagged() {
+function tagged(blocks: readonly Box[] = []) {
   const container = document.createElement('div');
   const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 100);
   camera.position.set(0, 1.5, 3);
@@ -11,7 +12,7 @@ function tagged() {
   const canvas = document.createElement('canvas');
   // The page lays nothing out in a test: it is as large as a view would be.
   Object.defineProperties(canvas, { clientWidth: { value: 800 }, clientHeight: { value: 600 } });
-  const tags = createNameTags(container, { camera, canvas });
+  const tags = createNameTags(container, { camera, canvas, blocks });
   const root = new THREE.Object3D();
 
   return { container, tags, root, shown: () => [...(container.firstElementChild?.children ?? [])] };
@@ -68,6 +69,30 @@ describe('createNameTags', () => {
     tags.setLabels([null]);
     place();
     expect(hidden()).toBe(true);
+  });
+
+  it('hides one wholly behind a wall, and shows her as soon as any of her is out', () => {
+    // A wall between the camera and her, as wide as it is told and up to `top`.
+    const wall = (top: number, right = 5): Box => ({
+      min: { x: -5, y: 0, z: 1 },
+      max: { x: right, y: top, z: 1.2 },
+    });
+    const isShown = (blocks: readonly Box[], x = 0) => {
+      const { tags, root, shown } = tagged(blocks);
+      root.position.x = x;
+      tags.setLabels(['Ana']);
+      tags.place(0, { root, height: 1.7, seated: true, connected: true });
+
+      return (shown()[0] as HTMLElement).style.display !== 'none';
+    };
+
+    expect(isShown([wall(3)])).toBe(false);
+    // Only the tag would clear this one, not her head.
+    expect(isShown([wall(1.65)])).toBe(false);
+    expect(isShown([wall(1)])).toBe(true);
+    // Her middle is behind its end, and her right side is not.
+    expect(isShown([wall(3, 0.1)])).toBe(true);
+    expect(isShown([{ min: { x: -5, y: 0, z: -2 }, max: { x: 5, y: 3, z: -1 } }])).toBe(true);
   });
 
   it('takes its tags away', () => {

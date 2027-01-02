@@ -88,7 +88,7 @@ export function stepBolts(
 
 export interface StepSurvivalParams {
   scene: StepScene;
-  /** Where she comes back: her seat's spawn. */
+  /** Where she comes back, if she does in this step. */
   spawn: Vec3;
 }
 

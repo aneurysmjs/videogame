@@ -5,7 +5,6 @@ import { TEST_CONTENT, TEST_LEVEL_DEFINITION } from '@/modules/game/lib/fixtures
 import { stepGame } from '@/modules/game/lib/game';
 import { defaultLoadout } from '@/modules/game/lib/loadout';
 import { stepMatch } from '@/modules/game/lib/match';
-import { spawnsOf } from '@/modules/game/lib/online/spawns';
 import type { GameInput } from '@/modules/game/lib/step/input';
 import { createMatchSetup, matchSetupOf, seatSetupOf } from '@/modules/game/lib/step/matchSetup';
 import { createMatchState, gameOfMatch, matchOfGame } from '@/modules/game/lib/step/matchState';
@@ -125,22 +124,19 @@ describe('a match of several, as it starts', () => {
     });
   };
 
-  it('has a spawn for each seat, the level’s own first, and no enemies', () => {
+  it('starts each seat where it is told, at the level’s own spawn if nowhere, with no enemies', () => {
     const setup = make(4);
-    const { seats, shared } = createMatchState(setup);
-    const spawns = spawnsOf(TEST_LEVEL_DEFINITION, 4);
+    const { spawn } = TEST_LEVEL_DEFINITION;
+    const told = { x: 2, y: 0, z: 3 };
+    const { seats, shared } = createMatchState(setup, [null, told]);
 
-    expect(setup.seats.map(({ spawn }) => spawn)).toEqual(spawns);
-    expect(seats.map(({ player }) => player.position)).toEqual(spawns);
+    expect(seats.map(({ player }) => player.position)).toEqual([spawn, told, spawn, spawn]);
     expect(seats.every(({ drones }) => drones.length === 4)).toBe(true);
     expect(shared.enemies).toEqual([]);
     expect(TEST_LEVEL_DEFINITION.enemies.length).toBeGreaterThan(0);
   });
 
-  it('is refused on a level with no room for everyone, and with no one', () => {
-    expect(() => make(2, { halfExtent: 1, spawn: { x: 0, y: 0, z: 0 }, blocks: [] })).toThrow(
-      /has room for 1, not 2/,
-    );
-    expect(() => make(0)).toThrow(/not 0/);
+  it('is refused with no one in it', () => {
+    expect(() => make(0)).toThrow(/needs a player/);
   });
 });

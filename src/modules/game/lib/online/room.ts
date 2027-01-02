@@ -1,9 +1,7 @@
 import type { BodiesPort } from '@/modules/game/lib/bodies';
 import { STEP } from '@/modules/game/lib/clock';
-import { type Content, defaultTuning, type Loadout } from '@/modules/game/lib/content';
-import { chance } from '@/modules/game/lib/hash';
-import { keptForEach } from '@/modules/game/lib/kept';
-import type { Colliders } from '@/modules/game/lib/level';
+import { levelOf, type Loadout } from '@/modules/game/lib/content';
+import type { Colliders, Vec3 } from '@/modules/game/lib/level';
 import { defaultCharacter, defaultLoadout, playedLoadout } from '@/modules/game/lib/loadout';
 import { stepMatch } from '@/modules/game/lib/match';
 import { NO_LASER_PORT } from '@/modules/game/lib/noLaserPort';
@@ -15,6 +13,14 @@ import {
   type TakenInput,
   takeInput,
 } from '@/modules/game/lib/online/inputQueue';
+import {
+  type History,
+  type Look,
+  lookBack,
+  NO_HISTORY,
+  remembered,
+  type Seeable,
+} from '@/modules/game/lib/online/lookBack';
 import { asksAnything, gameInputOf, stillInput } from '@/modules/game/lib/online/playerInput';
 import {
   encodeMessage,
@@ -26,11 +32,12 @@ import {
   type StateMessage,
   type WelcomeMessage,
 } from '@/modules/game/lib/online/protocol';
+import { matchSetupOf, type RoomSetup, seedOf } from '@/modules/game/lib/online/roomSetup';
 import { allFinite, isSound } from '@/modules/game/lib/online/soundness';
+import { pickPlace } from '@/modules/game/lib/online/spawns';
 import type { PlayerState } from '@/modules/game/lib/physics';
 import type { GameInput } from '@/modules/game/lib/step/input';
 import type { MatchEvent } from '@/modules/game/lib/step/matchEvents';
-import { createMatchSetup, type MatchSetup } from '@/modules/game/lib/step/matchSetup';
 import {
   type BySeat,
   createMatchState,
@@ -38,7 +45,7 @@ import {
   type MatchState,
   type SeatState,
 } from '@/modules/game/lib/step/matchState';
-import type { Tuning } from '@/modules/game/lib/tuning';
+import { comesBack, isAlive } from '@/modules/game/lib/vitals';
 
 /**
  * One match, as plain data: its code, its level, its tick, its seats, and the match itself
@@ -50,14 +57,19 @@ import type { Tuning } from '@/modules/game/lib/tuning';
  * it catches up after a stall, none while it waits for hers, `lib/online/inputQueue.ts`), then one
  * step of the whole match with them (`stepMatch`), on the shipped content and tuning: the step
  * single-player runs. Every number of a seat that comes out must be finite, and its player inside
- * the level, or that seat starts again at its spawn. Then the tick is counted and the room's state
- * encoded once: the same bytes for every seat.
+ * the level, or that seat starts again. Then the tick is counted and the room's state encoded once:
+ * the same bytes for every seat.
  *
  * - **Seats are a list**, as many as the room has. Nothing assumes two.
  * - **Players pass through each other, and nothing one fires touches another**: a seat in a match is
  *   a match of her alone (`lib/match.ts`).
  * - **The match steps every seat**, so a free one is played by a stand-in with no drones, who asks
  *   nothing and is told to no page. A player who takes the seat starts it afresh, with her loadout.
+ * - **Players start, and come back, apart**: the room picks each a place out of her living
+ *   opponents' sight and far from them (`lib/online/spawns.ts`), from the match's seed.
+ * - **It remembers where each player was** for half a second, and works out for each input where the
+ *   others were on the screen of whoever sent it (`lib/online/lookBack.ts`). Nobody is hurt by it
+ *   yet: it is for the server's log.
  * - **A dropped seat is kept**: she stands still until her player returns, or the server frees it.
  *   What she fired flies on meanwhile; once the seat is freed, all of hers is gone.
  */
@@ -67,20 +79,6 @@ export const TICK_RATE = Math.round(1 / STEP);
 
 /** States a second (the plan's decision 10): one every tick. `welcome` tells the client. */
 export const SEND_RATE = TICK_RATE;
-
-/** What rooms on a level are played on: worked out once for each level, as the server starts. */
-export interface RoomSetup {
-  content: Content;
-  /** The shipped tuning: nobody's own settings are played online. */
-  tuning: Tuning;
-  /** The level's id. */
-  level: string;
-}
-
-/** What a room on `level` is played on, with `content` as it is shipped. */
-export function roomSetupOf(content: Content, level: string): RoomSetup {
-  return { content, level, tuning: defaultTuning(content) };
-}
 
 /** A seat with someone in it. */
 export interface Seat {
@@ -93,6 +91,14 @@ export interface Seat {
   queue: InputQueue;
   /** The tick of the last input that asked for anything (`asksAnything`): how long she is idle. */
   movedAt: number;
+  /** Which of the room's arrivals she was, from 1: who is placed first when two are at once. */
+  arrival: number;
+  /** Times she was put back in the match: she came back, or a number of hers broke. */
+  returns: number;
+  /** Where she has been, for the others' shots. */
+  history: History;
+  /** The last moment an input of hers was judged at (`PlayerInput.seen`), or `null` for none. */
+  seen: number | null;
 }
 
 export interface Room {
@@ -104,33 +110,12 @@ export interface Room {
   tick: number;
   /** Every seat, `null` where it is free. */
   seats: readonly (Seat | null)[];
+  /** Players seated since it was made, those who have left too. */
+  arrivals: number;
   /** What each seat plays with, a free one's stand-in too. Another list as soon as one changes. */
   loadouts: BySeat<Loadout>;
   /** The match, every seat's: a free one's is its stand-in's. */
   match: MatchState;
-}
-
-/** What the match's rolls come from: the room's code, so a room logged is a room played again. */
-function seedOf(code: string): number {
-  return Math.floor(chance([...code].map((character) => character.charCodeAt(0))) * 2 ** 32);
-}
-
-/** Each room setup's match setups, by the loadouts played: made once for as long as they are. */
-const matchSetups = keptForEach((_setup: RoomSetup) => new WeakMap<BySeat<Loadout>, MatchSetup>());
-
-/** What `room`'s match is played on: the same object until someone takes or frees a seat. */
-export function matchSetupOf(
-  { code, loadouts }: Pick<Room, 'code' | 'loadouts'>,
-  setup: RoomSetup,
-): MatchSetup {
-  const kept = matchSetups(setup);
-  let made = kept.get(loadouts);
-  if (!made) {
-    made = createMatchSetup({ ...setup, seed: seedOf(code), loadouts });
-    kept.set(loadouts, made);
-  }
-
-  return made;
 }
 
 /** What the stand-in of a free seat plays with: the first character, and no drones. */
@@ -154,6 +139,7 @@ export function createRoom({ code, setup, seats }: CreateRoomParams): Room {
     level: setup.level,
     tick: 0,
     seats: loadouts.map(() => null),
+    arrivals: 0,
     loadouts,
     match: createMatchState(matchSetupOf({ code, loadouts }, setup)),
   };
@@ -192,14 +178,57 @@ interface PlayedByParams {
   index: number;
   loadout: Loadout;
   setup: RoomSetup;
+  /** Where she starts: the level's spawn for `null`, which a stand-in has. */
+  spawn: Vec3 | null;
 }
 
 /** `room` with seat `index` started afresh, playing `loadout`. */
-function playedBy(room: Room, { index, loadout, setup }: PlayedByParams): Room {
+function playedBy(room: Room, { index, loadout, setup, spawn }: PlayedByParams): Room {
   const loadouts = room.loadouts.map((each, at) => (at === index ? loadout : each));
-  const fresh = createMatchState(matchSetupOf({ code: room.code, loadouts }, setup));
+  const fresh = createMatchState(
+    matchSetupOf({ code: room.code, loadouts }, setup),
+    loadouts.map(() => spawn),
+  );
 
   return { ...room, loadouts, match: restarted(room.match, index, fresh) };
+}
+
+/** A player to be put in the match: her seat, and what her place is rolled from. */
+interface Placed extends Pick<Seat, 'arrival' | 'returns'> {
+  index: number;
+}
+
+/**
+ * Where each of `placed` is put, by seat, `null` for the rest: out of sight of every living player,
+ * and far from them (`pickPlace`). Several at once, whoever came to the room first is placed first,
+ * and the next out of her sight too: never by seat, which would give one of them her pick of places.
+ */
+function placesFor(
+  { code, seats, match }: Pick<Room, 'code' | 'seats' | 'match'>,
+  placed: readonly Placed[],
+  { content, level: id }: RoomSetup,
+): (Vec3 | null)[] {
+  const level = levelOf(content, id);
+  const put: (Vec3 | null)[] = seats.map(() => null);
+  const standing = match.seats.flatMap(({ player, vitals }, index) =>
+    seats[index] && isAlive(vitals) && placed.every((each) => each.index !== index)
+      ? [player.position]
+      : [],
+  );
+  for (const { index, arrival, returns } of [...placed].sort((a, b) => a.arrival - b.arrival)) {
+    const place = pickPlace({
+      level,
+      lens: content.camera.settings,
+      foes: standing,
+      roll: [seedOf(code), arrival, returns],
+    });
+    put[index] = place;
+    if (place) {
+      standing.push(place);
+    }
+  }
+
+  return put;
 }
 
 /** `room` with seat `index` changed by `change`; the same room when it is free. */
@@ -239,8 +268,8 @@ export interface SeatTaken {
 
 /**
  * Seat `account` in `room`: in the seat it holds already, connected again where she stands and
- * with the loadout she has, or else in the first free seat, at its spawn, with `loadout` if she may
- * play it. `null` when the room is full.
+ * with the loadout she has, or else in the first free seat, placed apart from whoever is there, with
+ * `loadout` if she may play it. `null` when the room is full.
  */
 export function takeSeat(
   room: Room,
@@ -254,19 +283,34 @@ export function takeSeat(
   if (free < 0) {
     return null;
   }
+  const arrivals = room.arrivals + 1;
   const seat: Seat = {
     account,
     name,
     connected: true,
     queue: EMPTY_QUEUE,
     movedAt: room.tick,
+    arrival: arrivals,
+    returns: 0,
+    history: NO_HISTORY,
+    seen: null,
   };
 
   const played = playedLoadout(loadout, setup.content);
-  const started = playedBy(room, { index: free, loadout: played.loadout, setup });
+  const spawns = placesFor(room, [{ index: free, arrival: arrivals, returns: 0 }], setup);
+  const started = playedBy(room, {
+    index: free,
+    loadout: played.loadout,
+    setup,
+    spawn: spawns[free],
+  });
 
   return {
-    room: { ...started, seats: room.seats.map((each, at) => (at === free ? seat : each)) },
+    room: {
+      ...started,
+      arrivals,
+      seats: room.seats.map((each, at) => (at === free ? seat : each)),
+    },
     seat: free,
     returning: false,
     refused: played.problems.length > 0,
@@ -306,7 +350,7 @@ export function leaveSeat(room: Room, { seat, setup }: LeaveSeatParams): Room {
   }
 
   return withSeat(
-    playedBy(room, { index: seat, loadout: standIn(setup), setup }),
+    playedBy(room, { index: seat, loadout: standIn(setup), setup, spawn: null }),
     seat,
     () => null,
   );
@@ -329,12 +373,13 @@ export type RoomEvent = PlayerReset;
 
 /**
  * A seat came out of a step with a number not finite, or its player outside the level, and was
- * started again. Whoever keeps the room's physics worlds makes that seat's again.
+ * started again, placed as one who comes back is. Whoever keeps the room's physics worlds makes
+ * that seat's again.
  */
 export interface PlayerReset {
   kind: 'reset';
   seat: number;
-  /** Her movement as the step left it, before she was put back on her spawn. */
+  /** Her movement as the step left it, before she was put back. */
   player: PlayerState;
   /** The input the step used last. */
   input: PlayerInput | null;
@@ -346,6 +391,11 @@ export interface RoomStep {
   state: string;
   /** How each seat's input came this tick, by seat (`null` for a free one): for the log. */
   uses: (InputUse | null)[];
+  /**
+   * What each input each seat used was judged by, in the order they were used (none for a free seat,
+   * nor for an input her page did not send): for the log.
+   */
+  looks: (readonly Look[])[];
   events: RoomEvent[];
 }
 
@@ -431,6 +481,48 @@ export interface StepRoomParams {
   bodies?: readonly BodiesPort[];
 }
 
+/** What a seat's inputs of a tick were judged by, and the last moment they used. */
+interface SeatLooks {
+  looks: Look[];
+  seen: number | null;
+}
+
+/**
+ * What the inputs seat `index` used in `tick` are judged by: everyone else where its player saw them.
+ * Only inputs her page sent: what she does for want of one was made by nobody who saw anything.
+ */
+function looksOf(
+  { seats, match }: Pick<Room, 'seats' | 'match'>,
+  { index, tick, taken }: { index: number; tick: number; taken: TakenInput | null },
+): SeatLooks {
+  let seen = seats[index]?.seen ?? null;
+  if (taken?.use !== 'fresh') {
+    return { looks: [], seen };
+  }
+  const others = seats.flatMap((seat, at): Seeable[] =>
+    seat && at !== index
+      ? [{ seat: at, history: seat.history, up: isAlive(match.seats[at].vitals) }]
+      : [],
+  );
+  const looks = taken.inputs.map((input) => {
+    const looked = lookBack(input.seen, { tick, last: seen, others });
+    seen = looked.last;
+
+    return looked.look;
+  });
+
+  return { looks, seen };
+}
+
+/** Those of `room` who come back in this step, and what their places are rolled from. */
+function returning({ seats, match }: Room): Placed[] {
+  return seats.flatMap((seat, index) =>
+    seat && comesBack(match.seats[index].vitals, STEP)
+      ? [{ index, arrival: seat.arrival, returns: seat.returns + 1 }]
+      : [],
+  );
+}
+
 /** One tick of `room`: the match stepped once, the tick counted, and the state encoded once. */
 export function stepRoom(room: Room, { setup, bodies }: StepRoomParams): RoomStep {
   const tick = room.tick + 1;
@@ -438,8 +530,11 @@ export function stepRoom(room: Room, { setup, bodies }: StepRoomParams): RoomSte
   const taken = room.seats.map(
     (seat) => seat && (seat.connected ? takeInput(seat.queue) : takeNone(seat.queue)),
   );
+  const judged = taken.map((each, index) => looksOf(room, { index, tick, taken: each }));
+  const back = returning(room);
   const step = stepMatch(room.match, {
     inputs: taken.map((each, index) => (each ? inputsOf(each, room.match.seats[index]) : [])),
+    spawns: back.length > 0 ? placesFor(room, back, setup) : undefined,
     dt: STEP,
     setup: played,
     ports: { laser: NO_LASER_PORT, bodies },
@@ -447,13 +542,22 @@ export function stepRoom(room: Room, { setup, bodies }: StepRoomParams): RoomSte
 
   const events: RoomEvent[] = [];
   let { match } = step;
-  for (const [index, each] of taken.entries()) {
-    if (each && !isSeatSound({ match, index }, played.shared.level)) {
+  const broken: Placed[] = [];
+  for (const [index, seat] of room.seats.entries()) {
+    if (seat && !isSeatSound({ match, index }, played.shared.level)) {
       const { player } = match.seats[index];
-      events.push({ kind: 'reset', seat: index, player, input: each.inputs.at(-1) ?? null });
-      match = restarted(match, index, createMatchState(played));
+      const input = taken[index]?.inputs.at(-1) ?? null;
+      events.push({ kind: 'reset', seat: index, player, input });
+      broken.push({ index, arrival: seat.arrival, returns: seat.returns + 1 });
     }
   }
+  if (broken.length > 0) {
+    const fresh = createMatchState(played, placesFor({ ...room, match }, broken, setup));
+    for (const { index } of broken) {
+      match = restarted(match, index, fresh);
+    }
+  }
+  const again = new Set([...back, ...broken].map(({ index }) => index));
   const seats = room.seats.map((seat, index) => {
     const used = taken[index];
     if (!seat || !used) {
@@ -461,7 +565,20 @@ export function stepRoom(room: Room, { setup, bodies }: StepRoomParams): RoomSte
     }
     const asked = used.use === 'fresh' && used.inputs.some(asksAnything);
 
-    return { ...seat, queue: used.queue, movedAt: asked ? tick : seat.movedAt };
+    const { player, vitals } = match.seats[index];
+    const started = again.has(index);
+
+    return {
+      ...seat,
+      queue: used.queue,
+      movedAt: asked ? tick : seat.movedAt,
+      returns: seat.returns + Number(started),
+      history: remembered(started ? NO_HISTORY : seat.history, tick, {
+        position: player.position,
+        up: isAlive(vitals),
+      }),
+      seen: judged[index].seen,
+    };
   });
   const next: Room = { ...room, tick, seats, match };
 
@@ -469,6 +586,7 @@ export function stepRoom(room: Room, { setup, bodies }: StepRoomParams): RoomSte
     room: next,
     state: encodeMessage(stateOf(next, step.events)),
     uses: taken.map((each) => each && each.use),
+    looks: judged.map(({ looks }) => looks),
     events,
   };
 }

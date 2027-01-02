@@ -67,5 +67,33 @@ export type SeatEvent = (
 /** One of the world's events, the same for every seat: an enemy's muzzle, the score, a blast. */
 export type WorldEvent = EnemyFiredEvent | EnemiesDownEvent | ExplodedEvent;
 
+/** Who did something to a player, and with what. */
+interface Done {
+  /** The seat it was done to, and the seat of whoever did it: her own, if she did it herself. */
+  seat: number;
+  by: number;
+  /** The id of the weapon, or of the type of drone, that did it. */
+  weapon: string;
+}
+
+/** A player was hurt by a player, herself too: told to both pages, and not sounded yet. */
+export interface PlayerHitEvent extends Done {
+  kind: 'playerHit';
+  /** The points of health it took. */
+  damage: number;
+  at: Vec3;
+}
+
+/** A player was brought down. */
+export interface PlayerDownEvent extends Done {
+  kind: 'playerDown';
+}
+
+/**
+ * What one player did to another. Their shape is the protocol's from its version 5; no step makes
+ * any yet (the combat plan's Phase 2 does).
+ */
+export type CombatEvent = PlayerHitEvent | PlayerDownEvent;
+
 /** What a match's step caused outside itself, in the order it happened. */
-export type MatchEvent = MadeSound | MadeFile | SeatEvent | WorldEvent;
+export type MatchEvent = MadeSound | MadeFile | SeatEvent | WorldEvent | CombatEvent;

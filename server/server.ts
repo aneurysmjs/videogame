@@ -32,7 +32,6 @@ import {
   queueSeatInput,
   returnToSeat,
   type Room,
-  type RoomSetup,
   type RoomStep,
   rosterOf,
   seatOf,
@@ -44,6 +43,7 @@ import {
   welcomeOf,
 } from '@/modules/game/lib/online/room';
 import { freshRoomCode } from '@/modules/game/lib/online/roomCodes';
+import type { RoomSetup } from '@/modules/game/lib/online/roomSetup';
 import { type Arrivals, inputArrived, NO_ARRIVALS } from './arrivals';
 import type { PlayConfig } from './config';
 import {
@@ -62,6 +62,14 @@ import {
   windowFields,
 } from './figures';
 import type { Log } from './log';
+import {
+  clearLooks,
+  countLook,
+  type LookFields,
+  lookFields,
+  type LookTally,
+  newLookTally,
+} from './looks';
 import { startTickLoop } from './loop';
 import {
   type Allowance,
@@ -356,6 +364,8 @@ interface LiveRoom {
   windows: Fold[];
   /** Each seat's stay so far, or `null` once it is free. */
   stays: (SeatStay | null)[];
+  /** How far back each seat's inputs asked to look, since the last minute's report and in all. */
+  looks: SeatLooks[];
   madeAt: number;
   /** Since when nobody has been connected, or `null`. */
   emptySince: number | null;
@@ -412,6 +422,12 @@ interface SeatStay {
   recent: RecentReport[];
 }
 
+/** How far back a seat's inputs asked to look: in the minute, and in its stay. */
+interface SeatLooks {
+  minute: LookTally;
+  stay: LookTally;
+}
+
 /** Why a seat ended: a close's reason, `left`, `lost`, or what ended its room. */
 type SeatEnd = string;
 
@@ -428,6 +444,8 @@ export interface SeatReport extends MinuteFields {
   /** Her cushion now, and the largest it was in the minute, in inputs. */
   cushion: number;
   cushionMost: number;
+  /** How far back her inputs asked to look. */
+  lookBack: LookFields;
 }
 
 /** Whether two tokens are the same, in a time that does not say how much of them matched. */
@@ -665,9 +683,11 @@ export function createPlayServer({
       cushionMost: counts.cushionMost,
       sinceMoveS: held ? Math.round((live.room.tick - held.movedAt) / TICK_RATE) : null,
       ...stayFields(counts.fold),
+      lookBack: lookFields(live.looks[index].stay),
       ...(why === 'idle' ? { lastTenMinutes: recentFields(stay.recent, at) } : {}),
     });
     live.stays[index] = null;
+    clearLooks(live.looks[index].stay);
   };
 
   /** The line of every seat of `live` still held, as its room ends. */
@@ -690,6 +710,7 @@ export function createPlayServer({
     live.counted[index] = NOTHING_COUNTED;
     live.minutes[index] = QUIET_MINUTE;
     live.windows[index] = EMPTY_FOLD;
+    clearLooks(live.looks[index].minute);
   };
 
   /** Take `conn` out of its seat, which then goes as `fate` says. */
@@ -866,6 +887,10 @@ export function createPlayServer({
       minutes: Array.from({ length: ROOM_SEATS }, () => QUIET_MINUTE),
       windows: Array.from({ length: ROOM_SEATS }, () => EMPTY_FOLD),
       stays: Array.from({ length: ROOM_SEATS }, () => null),
+      looks: Array.from({ length: ROOM_SEATS }, () => ({
+        minute: newLookTally(),
+        stay: newLookTally(),
+      })),
       madeAt: now(),
       emptySince: null,
     };
@@ -1239,6 +1264,10 @@ export function createPlayServer({
       if (held) {
         const use = stepped.uses[index] ?? null;
         countSeat(live, index, (counts) => withTick(counts, { use, queue: held.queue }));
+        for (const look of stepped.looks[index]) {
+          countLook(live.looks[index].minute, look);
+          countLook(live.looks[index].stay, look);
+        }
       }
     });
     for (const event of stepped.events) {
@@ -1378,6 +1407,7 @@ export function createPlayServer({
             cushion: seat.queue.cushion,
             cushionMost: Math.max(cushionMost, seat.queue.cushion),
             ...minuteFields(fold),
+            lookBack: lookFields(live.looks[index].minute),
           },
         ];
       }),
@@ -1407,6 +1437,7 @@ export function createPlayServer({
     });
     for (const live of rooms.values()) {
       live.minutes = live.minutes.map(() => QUIET_MINUTE);
+      live.looks.forEach(({ minute }) => clearLooks(minute));
     }
     reported = { ...totals };
     reportedAt = now();

@@ -9,7 +9,7 @@ import {
 import { CONTENT, GAME_LEVEL } from '@/modules/game/infra/content';
 import { NO_BACKBLASTS } from '@/modules/game/lib/backblast';
 import { STEP } from '@/modules/game/lib/clock';
-import { type Content, levelOf, type Loadout } from '@/modules/game/lib/content';
+import type { Content, Loadout } from '@/modules/game/lib/content';
 import { TEST_CONTENT } from '@/modules/game/lib/fixtures';
 import type { Vec3 } from '@/modules/game/lib/level';
 import type { FrameTimes } from '@/modules/game/lib/matchFrame';
@@ -20,13 +20,12 @@ import {
   leaveSeat,
   queueSeatInput,
   type Room,
-  roomSetupOf,
   rosterOf,
   stepRoom,
   takeSeat,
   welcomeOf,
 } from '@/modules/game/lib/online/room';
-import { spawnsOf } from '@/modules/game/lib/online/spawns';
+import { roomSetupOf } from '@/modules/game/lib/online/roomSetup';
 import { inputFor, NOTHING_PRESSED } from '@/modules/game/lib/onlineClient/inputs';
 import { PREDICTION } from '@/modules/game/lib/onlineClient/prediction';
 import { TEST_LOADOUT } from '@/modules/game/lib/onlineClient/testStates';
@@ -35,8 +34,6 @@ import type { SeatState } from '@/modules/game/lib/step/matchState';
 import type { GameState } from '@/modules/game/lib/step/state';
 import { READY_WEAPON } from '@/modules/game/lib/weaponState';
 
-const LEVEL = levelOf(TEST_CONTENT, 'test-level');
-const SPAWNS = spawnsOf(LEVEL, 2);
 const TIMES: FrameTimes = { alpha: 1, elapsed: STEP, real: STEP, owed: 0, step: 1 };
 
 /** What a test has her press: nothing but forward, at a run, unless it says otherwise. */
@@ -163,6 +160,7 @@ function online({
     fireOther: (who: number) => {
       const input = inputFor(1, {
         ...NOTHING_PRESSED,
+        seen: null,
         yaw: 0,
         menu: false,
         aim: { origin: { x: 0, y: 2, z: 0 }, direction: DOWN, near: 0 },
@@ -227,6 +225,7 @@ function online({
       return frame;
     },
     hers: () => room.match.seats[seat].player,
+    mouse,
   };
 }
 
@@ -277,13 +276,13 @@ describe('createRemoteSource', () => {
 
   it('draws her where her prediction has her, with the server and nothing to set right', () => {
     const { source, welcome, play, hers, onInput } = online();
+    const { x, z } = hers().position;
     welcome();
     const frame = play(30);
 
     expect(onInput).toHaveBeenCalledTimes(30);
     const drawn = frame.seats[0]?.state.player;
     expect(drawn?.position).toEqual(hers().position);
-    const { x, z } = SPAWNS[0];
     expect(Math.hypot((drawn?.position.x ?? x) - x, (drawn?.position.z ?? z) - z)).toBeGreaterThan(
       1,
     );
@@ -313,13 +312,71 @@ describe('createRemoteSource', () => {
 
   it('cuts to her, and tells of it, when the server has her somewhere else', () => {
     const onCorrection = vi.fn<NonNullable<RemoteSourceEvents['onCorrection']>>();
-    const { welcome, play, move } = online({ events: { onCorrection } });
+    const { welcome, play, move, hers } = online({ events: { onCorrection } });
     welcome();
     play(10);
-    move(SPAWNS[0].x + 20);
+    move(hers().position.x > 0 ? -10 : 10);
 
     expect(play(1).seats[0]).toMatchObject({ respawned: true, arrived: false });
     expect(onCorrection).toHaveBeenCalledWith(expect.objectContaining({ snapped: true }));
+  });
+
+  it('turns the camera to the level’s middle as she starts and as she comes back', () => {
+    const { mouse, welcome, play, hers, change } = online();
+    /** How far off the camera's yaw is from the one that looks from her to the middle. */
+    const off = () => {
+      const { x, z } = hers().position;
+      const ahead = { x: -Math.sin(mouse.orbit().yaw), z: -Math.cos(mouse.orbit().yaw) };
+      return Math.acos(-(ahead.x * x + ahead.z * z) / Math.hypot(x, z));
+    };
+    welcome();
+    const { pitch } = mouse.orbit();
+    play(1);
+    expect(off()).toBeCloseTo(0, 1);
+    expect(mouse.orbit().pitch).toBe(pitch);
+
+    mouse.setOrbit({ ...mouse.orbit(), yaw: 1.234 });
+    play(5);
+    expect(mouse.orbit().yaw).toBe(1.234);
+
+    change(({ vitals }) => ({ vitals: { ...vitals, health: 0, downFor: 2.9 } }));
+    play(2);
+    expect(mouse.orbit().yaw).toBe(1.234);
+    expect(play(6).seats[0]?.state.vitals.downFor).toBeNull();
+    expect(off()).toBeLessThan(0.1);
+  });
+
+  it('leaves the camera as it is when she returns to the seat she has', () => {
+    const { mouse, welcome, play } = online();
+    welcome();
+    play(5);
+    mouse.setOrbit({ ...mouse.orbit(), yaw: 1.234 });
+    welcome(true);
+    play(5);
+
+    expect(mouse.orbit().yaw).toBe(1.234);
+  });
+
+  it('says with each input which moment the frame before it drew', () => {
+    const { welcome, play, source, onInput } = online();
+    const seen = () => onInput.mock.calls.map(([controls]) => controls.seen);
+    welcome();
+    play(10);
+
+    // None before the first state; then the clock's, a few ticks behind the newest.
+    expect(seen()[0]).toBeNull();
+    expect(
+      seen()
+        .slice(1)
+        .every((each) => each !== null),
+    ).toBe(true);
+    expect(seen().at(-1)).toBeGreaterThan(seen()[1] ?? Infinity);
+    expect(seen().at(-1)).toBeLessThan(10);
+    expect(source.bufferDepth()).not.toBeNull();
+
+    welcome(true);
+    source.step();
+    expect(seen().at(-1)).toBeNull();
   });
 
   it('has another player as she joins, drops, leaves and comes back', () => {

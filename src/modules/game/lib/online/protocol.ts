@@ -10,7 +10,7 @@ import type { MatchEvent } from '@/modules/game/lib/step/matchEvents';
 import type { FiredBySeat, SeatState } from '@/modules/game/lib/step/matchState';
 
 /**
- * The online game's protocol, version 4: JSON text frames over one WebSocket, with full names.
+ * The online game's protocol, version 5: JSON text frames over one WebSocket, with full names.
  * What each side sends, and the readers that check every message that arrives. The server
  * (Phase 3) reads what clients send with `readClientMessage`; the site (Phase 4) reads what the
  * server sends with `readServerMessage`. The plan is `docs/engineering/two-player-online-
@@ -30,10 +30,15 @@ import type { FiredBySeat, SeatState } from '@/modules/game/lib/step/matchState'
  * the weapon keys; a `hello` carries the loadout she picked, and the `welcome` and the roster what
  * each seat plays; a `state` carries each seat's whole part of the match, what everyone has fired,
  * the blasts going off, and what the tick caused (its events).
+ *
+ * Version 5 (Phase 1 of `docs/engineering/combat-between-players.md` there) is what combat between
+ * players needs: an `input` says which moment of the match its page was drawing (`seen`), and a
+ * `state`'s events have two more kinds, a player hurt by a player and one brought down. Nothing
+ * sends those two yet.
  */
 
 /** The protocol's version: `hello`'s and `welcome`'s `v`. */
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 
 /**
  * The most a client's frame may hold, in bytes. The server closes a socket that sends a longer
@@ -66,6 +71,9 @@ export const INPUT_BOUNDS = {
 
 /** The most a ping's `at` may be: milliseconds since the page opened, for 30 years. */
 export const MAX_PING_AT = 1e12;
+
+/** The most an input's `seen` may be: a tick no room lives to see (half a year). */
+export const MAX_SEEN = 1e9;
 
 /** Why the server closed a connection: each reason's close code, sent with an `error` first. */
 export const CLOSE_CODES = {
@@ -121,6 +129,12 @@ export interface PlayerInput {
   swap: boolean;
   reload: boolean;
   detonate: boolean;
+  /**
+   * The moment of the match she saw as she aimed: the tick, to two decimals, the others were drawn
+   * at in the frame before this step (`seenMoment`). `null` before her page has drawn a state. The
+   * server holds it within bounds (`heldSeen`).
+   */
+  seen: number | null;
 }
 
 /** The versions a client and a server must share, or the server closes with `version_mismatch`. */
@@ -447,6 +461,7 @@ const clientMessage: z.ZodType<ClientMessage> = z.union([
     swap: z.boolean(),
     reload: z.boolean(),
     detonate: z.boolean(),
+    seen: z.number().min(0).max(MAX_SEEN).nullable(),
     at: z.number().min(0).max(MAX_PING_AT),
   }),
   z.strictObject({ t: z.literal('ping'), at: z.number().min(0).max(MAX_PING_AT) }),
@@ -520,6 +535,21 @@ const sentSeat = z.looseObject({
   weapons: z.looseObject({}),
   drones: z.array(z.looseObject({})),
 });
+const seatIndex = z.int().min(0);
+/** The events a player's combat makes, by kind: read whole, where the rest are taken as they are. */
+const combatEvents: Partial<Record<string, z.ZodType>> = {
+  playerHit: z.looseObject({
+    seat: seatIndex,
+    by: seatIndex,
+    weapon: z.string(),
+    damage: z.number(),
+    at: vec3,
+  }),
+  playerDown: z.looseObject({ seat: seatIndex, by: seatIndex, weapon: z.string() }),
+};
+const matchEvent = z
+  .looseObject({ kind: z.string() })
+  .refine((event) => combatEvents[event.kind]?.safeParse(event).success ?? true);
 const inFlight = z.looseObject({});
 const going = z.looseObject({ going: z.array(z.looseObject({})) });
 const tick = z.int().min(0);
@@ -551,7 +581,7 @@ const serverMessage = z.discriminatedUnion('t', [
     planted: z.array(inFlight),
     explosions: going,
     backblasts: going,
-    events: z.array(z.looseObject({ kind: z.string() })),
+    events: z.array(matchEvent),
   }),
   z.object({ t: z.literal('roster'), seats: z.array(rosterSeat).min(1) }),
   z.object({ t: z.literal('pong'), at: z.number() }),

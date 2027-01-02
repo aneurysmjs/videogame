@@ -281,6 +281,7 @@ export function inputAt(
     swap: false,
     reload: false,
     detonate: false,
+    seen: null,
     at: Math.round(performance.now()),
     ...change,
   };
@@ -322,6 +323,9 @@ export function reportAt(
   };
 }
 
+/** How far behind the newest state a page draws on a steady link, in ticks: a driven client too. */
+const DRAWN_BEHIND = 3;
+
 export interface DriveParams {
   /** Inputs a second for each client. */
   rate?: number;
@@ -357,8 +361,10 @@ export function drive({ rate = 60, pingEvery = 2000 }: DriveParams = {}): Driver
           continue;
         }
         const due = Math.floor(((at - each.since) * rate) / 1000) - each.sent;
+        const { tick } = each.client.counts;
+        const seen = tick < 0 ? null : Math.max(0, tick - DRAWN_BEHIND);
         for (let sent = 0; sent < Math.min(due, 8); sent++) {
-          each.client.send({ t: 'input', ...each.walk(), at: Math.round(at) });
+          each.client.send({ t: 'input', ...each.walk(), seen, at: Math.round(at) });
         }
         each.sent += due;
         if (at - each.pinged >= pingEvery) {

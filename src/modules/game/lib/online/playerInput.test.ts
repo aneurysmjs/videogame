@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { TEST_INPUT } from '@/modules/game/lib/fixtures';
+import { STEP } from '@/modules/game/lib/clock';
+import { TEST_CONTENT, TEST_INPUT, TEST_LEVEL } from '@/modules/game/lib/fixtures';
+import { stepMatch } from '@/modules/game/lib/match';
+import { NO_LASER_PORT } from '@/modules/game/lib/noLaserPort';
 import {
+  AIM_REACH,
   asksAnything,
   gameInputOf,
   pressesOf,
@@ -8,6 +12,12 @@ import {
   withPresses,
 } from '@/modules/game/lib/online/playerInput';
 import type { PlayerInput } from '@/modules/game/lib/online/protocol';
+import { createRoom, takeSeat } from '@/modules/game/lib/online/room';
+import { matchSetupOf, roomSetupOf } from '@/modules/game/lib/online/roomSetup';
+import { TEST_LOADOUT } from '@/modules/game/lib/onlineClient/testStates';
+import { EYES } from '@/modules/game/lib/physics';
+import { aimWithin, type GameInput } from '@/modules/game/lib/step/input';
+import { createMatchState } from '@/modules/game/lib/step/matchState';
 
 /** An input that asks for nothing, unless `change` says otherwise. */
 const input = (change: Partial<PlayerInput> = {}): PlayerInput => ({
@@ -34,6 +44,51 @@ describe('an input as the step reads it', () => {
       direction: { x: 0, y: 0, z: -1 },
       near: 1,
     });
+  });
+});
+
+describe('where an aim starts', () => {
+  const setup = roomSetupOf(TEST_CONTENT, 'test-level');
+  const empty = createRoom({ code: 'K7QF3M', setup, seats: 1 });
+  const seat = takeSeat(empty, { account: 'ana', name: 'Ana', loadout: TEST_LOADOUT, setup });
+  const match = matchSetupOf(seat?.room ?? empty, setup);
+  const eyes = { ...TEST_LEVEL.spawn, y: TEST_LEVEL.spawn.y + EYES };
+  /** The shot fired on `input`, from the level's spawn. */
+  const shotOf = (input: GameInput) =>
+    stepMatch(createMatchState(match), {
+      inputs: [[input]],
+      dt: STEP,
+      setup: match,
+      ports: { laser: NO_LASER_PORT },
+    }).match.seats[0].shots;
+  const fired = (away: number) =>
+    input({
+      aim: {
+        // Level with her eyes, to her side; it points at the floor ahead of her.
+        origin: { x: eyes.x + away, y: eyes.y, z: eyes.z },
+        direction: { x: 0, y: -0.6, z: -0.8 },
+        near: 0,
+      },
+      trigger: { held: true, pressed: true, released: false },
+    });
+
+  it('is where the page says, up to the reach, and pulled in to it from further', () => {
+    const from = { from: eyes, reach: AIM_REACH };
+    const { aim } = gameInputOf(fired(AIM_REACH - 0.01));
+
+    expect(aimWithin(aim, from)).toBe(aim);
+    expect(aimWithin(gameInputOf(fired(20)).aim, from).origin.x).toBeCloseTo(eyes.x + AIM_REACH);
+  });
+
+  it('makes one from across the level the shot of one from the reach', () => {
+    expect(shotOf(gameInputOf(fired(200)))).toEqual(shotOf(gameInputOf(fired(AIM_REACH))));
+    expect(shotOf(gameInputOf(fired(4)))).not.toEqual(shotOf(gameInputOf(fired(AIM_REACH))));
+  });
+
+  it('is left as it is in single-player, whose step is not asked to hold it', () => {
+    const { aimReach: _reach, ...free } = gameInputOf(fired(20));
+
+    expect(shotOf(free)).not.toEqual(shotOf(gameInputOf(fired(20))));
   });
 });
 

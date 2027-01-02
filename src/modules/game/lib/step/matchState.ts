@@ -1,4 +1,5 @@
 import type { Grenades } from '@/modules/game/lib/grenades';
+import type { Vec3 } from '@/modules/game/lib/level';
 import type { PlantedCharges } from '@/modules/game/lib/planted';
 import type { Rockets } from '@/modules/game/lib/rockets';
 import { type MatchSetup, seatSetupOf } from '@/modules/game/lib/step/matchSetup';
@@ -189,12 +190,13 @@ export function gameOfMatch({ seats: [her], shared }: MatchState): GameState {
 }
 
 /**
- * A match as it starts: everyone at her seat's spawn, with all her health, her drones round her and
- * nothing in flight.
+ * A match as it starts: everyone at her seat's spawn, or where `spawns` puts her, with all her
+ * health, her drones round her and nothing in flight.
  */
-export function createMatchState(setup: MatchSetup): MatchState {
-  const alone = setup.seats.map(({ spawn }, seat) => {
+export function createMatchState(setup: MatchSetup, spawns: BySeat<Vec3 | null> = []): MatchState {
+  const alone = setup.seats.map((each, seat) => {
     const played = seatSetupOf(setup, seat);
+    const spawn = spawns[seat] ?? each.spawn;
 
     return matchOfGame(createGameState({ ...played, level: { ...played.level, spawn } }));
   });

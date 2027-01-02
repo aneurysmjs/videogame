@@ -46,7 +46,7 @@ function worldOf({ level }: Pick<GameSetup, 'level'>): PhysicsWorld {
 /** A match of two, both firing their launcher since it began. */
 function twoFiring(steps: number) {
   const setup = createMatchSetup({ ...LEVEL, loadouts: [TEST_HER_FOUR, TEST_HER_FOUR] });
-  let match = createMatchState(setup);
+  let match = createMatchState(setup, [null, { x: 2, y: 0, z: 6 }]);
   const ports = {
     laser: createBoxLaserPort(),
     bodies: [worldOf(setup.shared), worldOf(setup.shared)],

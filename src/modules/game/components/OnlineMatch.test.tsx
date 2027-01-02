@@ -194,6 +194,7 @@ describe('OnlineMatch', () => {
     events().onState?.(state);
     const controls: StepControls = {
       ...NOTHING_PRESSED,
+      seen: null,
       yaw: 0,
       aim: { origin: { x: 0, y: 2, z: 0 }, direction: { x: 0, y: 0, z: -1 }, near: 1 },
     };

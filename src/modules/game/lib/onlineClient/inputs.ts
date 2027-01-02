@@ -13,9 +13,11 @@ import type { AimRay, GameInput } from '@/modules/game/lib/step/input';
  */
 
 /** What one step reads of the player: her keys, the camera, her trigger and her aim. */
-export interface StepControls extends Required<Omit<GameInput, 'cameraYaw'>> {
+export interface StepControls extends Required<Omit<GameInput, 'cameraYaw' | 'aimReach'>> {
   /** The camera's yaw as the step began, before the step's turn: the server applies the turn. */
   yaw: number;
+  /** The moment of the match drawn as she aimed (`seenMoment`), or `null` before any state. */
+  seen: number | null;
   /** Sent still because a menu is open: counted in the page's report, never sent. */
   menu?: boolean;
 }
@@ -59,7 +61,7 @@ export function sentAim({ origin, direction, near }: AimRay): AimRay {
 /** Step `seq`'s input, from what the step read. */
 export function inputFor(
   seq: number,
-  { intent, yaw, run, trigger, aim, pick, swap, reload, detonate }: StepControls,
+  { intent, yaw, run, trigger, aim, pick, swap, reload, detonate, seen }: StepControls,
 ): PlayerInput {
   const { held, pressed, released } = trigger;
 
@@ -77,6 +79,7 @@ export function inputFor(
     swap,
     reload,
     detonate,
+    seen,
   };
 }
 
@@ -87,7 +90,7 @@ const LET_GO: Trigger = { held: false, pressed: false, released: false };
  * Nothing pressed: what is read while the page is not playing (a menu, the tab hidden). A trigger
  * she held is taken away, not let go of: a charge is called off, and sends nothing.
  */
-export const NOTHING_PRESSED: Omit<StepControls, 'yaw' | 'aim'> = {
+export const NOTHING_PRESSED: Omit<StepControls, 'yaw' | 'aim' | 'seen'> = {
   intent: UP,
   run: false,
   trigger: LET_GO,

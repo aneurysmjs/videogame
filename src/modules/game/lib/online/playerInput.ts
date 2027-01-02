@@ -16,7 +16,15 @@ const DOWN_NOTHING: Required<Trigger> = Object.freeze({
 });
 
 /**
- * `input` as the step reads it. Its aim's direction is made a unit vector here and nowhere else:
+ * How far from her eyes her aim's ray may start, in metres. The camera's own is at most 4.24 m off
+ * (measured 2027-01-02, running, turning and jumping), her page may have her up to 3 m from where
+ * the server does before she is put right, and the rest is margin.
+ */
+export const AIM_REACH = 8;
+
+/**
+ * `input` as the step reads it. Where its aim's ray starts is held near her as she is stepped by it
+ * (`AIM_REACH`), on both sides alike. Its aim's direction is made a unit vector here and nowhere else:
  * the page sends one, a page that lies may not, and a longer one would reach further. Made one
  * twice, the last digit can change, so a page predicts from what it sent, as the server reads it.
  */
@@ -29,6 +37,7 @@ export function gameInputOf(input: PlayerInput): GameInput {
     cameraYaw: yaw,
     trigger,
     aim: { ...aim, direction: unit(aim.direction) ?? { x: 0, y: 0, z: -1 } },
+    aimReach: AIM_REACH,
     pick,
     swap,
     reload,
@@ -55,7 +64,7 @@ export function stillInput({ position }: PlayerState): GameInput {
   };
 }
 
-/** `input` with every key up: where she looks stays, and nothing else. */
+/** `input` with every key up: where she looks stays, and nothing else. She saw nothing by it. */
 export function stillAs(input: PlayerInput): PlayerInput {
   return {
     ...input,
@@ -69,6 +78,7 @@ export function stillAs(input: PlayerInput): PlayerInput {
     swap: false,
     reload: false,
     detonate: false,
+    seen: null,
   };
 }
 

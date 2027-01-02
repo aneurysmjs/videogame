@@ -1,8 +1,9 @@
 // @vitest-environment node
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { loadPhysics, type RapierModule } from '@/modules/game/engine/physicsWorld';
-import type { Loadout } from '@/modules/game/lib/content';
+import { levelOf, type Loadout } from '@/modules/game/lib/content';
 import { TEST_CONTENT } from '@/modules/game/lib/fixtures';
+import type { Vec3 } from '@/modules/game/lib/level';
 import { defaultLoadout } from '@/modules/game/lib/loadout';
 import {
   CLOSE_CODES,
@@ -11,7 +12,9 @@ import {
   type Versions,
   type WelcomeMessage,
 } from '@/modules/game/lib/online/protocol';
-import { type RoomSetup, roomSetupOf, stepRoom } from '@/modules/game/lib/online/room';
+import { stepRoom } from '@/modules/game/lib/online/room';
+import { type RoomSetup, roomSetupOf } from '@/modules/game/lib/online/roomSetup';
+import { clearLine } from '@/modules/game/lib/ray';
 import { connect, helloWith, inputAt, reportAt, type ScriptedClient, ticketFor } from './client';
 import type { PlayConfig } from './config';
 import {
@@ -34,6 +37,7 @@ const SERVER = 'test1';
 const VERSIONS: Versions = { rules: '0123456789abcdef', content: 'fedcba9876543210' };
 const LEVEL = 'test-level';
 const SETUP: RoomSetup = roomSetupOf(TEST_CONTENT, LEVEL);
+const FLOOR = levelOf(TEST_CONTENT, LEVEL);
 /** What everyone asks to play with unless a test says otherwise: the test player's own. */
 const LOADOUT = defaultLoadout(TEST_CONTENT.characters[0]);
 
@@ -201,6 +205,36 @@ async function newestState(client: ScriptedClient): Promise<StateMessage> {
   return client.messages.filter(isState).at(-1) as StateMessage;
 }
 
+/**
+ * The way to run from `from` with nothing in front for 4 m, as an input's `yaw`: a room starts its
+ * players out of each other's sight, often with a wall close by, and somewhere else each time.
+ */
+function openWay(from: Vec3 | undefined): number {
+  const ways = Array.from({ length: 16 }, (_, at) => (at * Math.PI) / 8);
+  const way = ways.find((yaw) => {
+    const ahead = { x: -Math.sin(yaw), z: -Math.cos(yaw) };
+
+    return [-0.6, 0, 0.6].every((side) => {
+      const at = (along: number, y: number) => ({
+        x: (from?.x ?? 0) + ahead.x * along - ahead.z * side,
+        y: (from?.y ?? 0) + y,
+        z: (from?.z ?? 0) + ahead.z * along + ahead.x * side,
+      });
+      const end = at(4, 0);
+
+      return (
+        Math.max(Math.abs(end.x), Math.abs(end.z)) < FLOOR.halfExtent &&
+        [0.1, 1, 1.7].every((y) => clearLine(at(0, y), at(4, y), FLOOR.blocks))
+      );
+    });
+  });
+  if (way === undefined) {
+    throw new Error('No way is open from where she starts.');
+  }
+
+  return way;
+}
+
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 type Line = Record<string, unknown>;
@@ -228,7 +262,7 @@ describe('two players', () => {
 
     expect(room).toMatch(/^T[2-9A-HJ-NP-Z]{5}$/);
     expect(anaWelcome).toMatchObject({
-      v: 4,
+      v: 5,
       level: LEVEL,
       you: 0,
       seats: [{ name: 'Ana_G', connected: true, loadout: LOADOUT }, null],
@@ -260,8 +294,9 @@ describe('two players', () => {
     const server = await start();
     const { ana, ben } = await twoInARoom(server);
     const before = await newestState(ben);
+    const yaw = openWay(before.seats[0]?.player.position);
     for (let seq = 1; seq <= 30; seq++) {
-      ana.send(inputAt(seq, { forward: 1 }));
+      ana.send(inputAt(seq, { forward: 1, yaw }));
       await pause(1000 / 60);
     }
     await pause(100);
@@ -353,7 +388,7 @@ describe('dropping and returning', () => {
     expect((await newestState(ana)).seats[1]).toMatchObject({ connected: false });
 
     const back = await open(server, { address: '198.51.100.2' });
-    back.send({ t: 'hello', v: 4, ...VERSIONS, resume: benWelcome.resume, room });
+    back.send({ t: 'hello', v: 5, ...VERSIONS, resume: benWelcome.resume, room });
     const welcome = (await back.next(isWelcome)) as WelcomeMessage;
 
     expect(welcome).toMatchObject({ you: 1, returning: true });
@@ -370,7 +405,7 @@ describe('dropping and returning', () => {
     ben.socket.terminate();
     await ana.next((message) => message.t === 'roster' && message.seats[1] === null, 2000);
     const late = await open(server);
-    late.send({ t: 'hello', v: 4, ...VERSIONS, resume: benWelcome.resume, room });
+    late.send({ t: 'hello', v: 5, ...VERSIONS, resume: benWelcome.resume, room });
 
     expect(await refusedAs(late)).toEqual({
       code: CLOSE_CODES.unauthorized,
@@ -652,10 +687,11 @@ describe('what a client sends', () => {
     const server = await start();
     const { ana, ben } = await twoInARoom(server);
     const before = await newestState(ben);
+    const yaw = openWay(before.seats[0]?.player.position);
     let seq = 0;
     const send = (count: number) => {
       for (let sent = 0; sent < count; sent++) {
-        ana.send(inputAt((seq += 1), { forward: 1 }));
+        ana.send(inputAt((seq += 1), { forward: 1, yaw }));
       }
     };
     // A bad connection: inputs held back, then let go at once, for 0.9 s. The first burst is more
@@ -666,7 +702,7 @@ describe('what a client sends', () => {
       send(20);
     }
     await ben.next((message) => isState(message) && message.seats[0]?.ack === 100, 3000);
-    // Her 20th input, before the barricade ahead of her stops her, 3.3 m on.
+    // Her 20th input, before anything ahead of her can stop her.
     const twentieth = ben.messages
       .filter(isState)
       .find((state) => (state.seats[0]?.ack ?? 0) >= 20) as StateMessage;
@@ -754,6 +790,7 @@ describe('what a client sends', () => {
           'waited',
           'still',
           'longestGapMs',
+          'lookBack',
           'cushion',
           'cushionMost',
           'rttLeastMs',
@@ -945,6 +982,7 @@ describe('each seat’s end', () => {
     'waited',
     'still',
     'longestGapMs',
+    'lookBack',
     'cushionMost',
     'sinceMoveS',
     'rttLeastMs',
@@ -1003,10 +1041,39 @@ describe('each seat’s end', () => {
       frameMostMs: 34,
       network: [3, 9],
       rttLeastMs: expect.any(Number),
+      // Sent before any state was drawn.
+      lookBack: { inputs: expect.any(Number), unseeing: expect.any(Number), medianMs: null },
     });
     expect(Object.keys(ended).sort()).toEqual(ENDED_FIELDS);
     // Ana plays on: hers has no line yet.
     expect(seatsEnded(server)).toHaveLength(1);
+  });
+
+  it('says how far back its inputs asked to look, and how many were held', async () => {
+    const server = await start();
+    const { ana, ben } = await twoInARoom(server);
+    const state = await ben.next((message) => message.t === 'state');
+    const tick = state.t === 'state' ? state.tick : 0;
+    // One that drew the newest state, one no tick has come to, and one from before the first.
+    ben.send(inputAt(1, { seen: tick }));
+    ben.send(inputAt(2, { seen: tick + 10_000 }));
+    ben.send(inputAt(3, { seen: 0 }));
+    await ben.next((message) => message.t === 'state' && (message.seats[1]?.ack ?? 0) >= 3);
+    ben.send({ t: 'leave' });
+    await ben.closed;
+    const ended = await lineOf(server, (each) => each.event === 'seat-ended');
+
+    expect(ended.lookBack).toMatchObject({
+      inputs: 3,
+      unseeing: 0,
+      medianMs: expect.any(Number),
+      p95Ms: expect.any(Number),
+      mostMs: expect.any(Number),
+      ahead: 1,
+    });
+    const { past, back } = ended.lookBack as { past: number; back: number };
+    expect(past + back).toBe(1);
+    ana.close();
   });
 
   it('closed as idle, says what its page reported of the keys in the ten minutes before', async () => {

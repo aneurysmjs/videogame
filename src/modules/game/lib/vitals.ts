@@ -79,6 +79,11 @@ export interface StepVitalsParams {
   maxHealth: number;
 }
 
+/** Whether she comes back in a step of `dt`: she has then been down for `respawnDelay`. */
+export function comesBack({ downFor }: Vitals, dt: number): boolean {
+  return downFor !== null && downFor + dt >= VITALS.respawnDelay;
+}
+
 /**
  * One fixed step: timers run down, health comes back after a quiet spell, up to `maxHealth` and
  * never past it, and a player who has been down for `respawnDelay` comes back with all of it
@@ -88,7 +93,7 @@ export function stepVitals(vitals: Vitals, { dt, maxHealth }: StepVitalsParams):
   if (vitals.downFor !== null) {
     const downFor = vitals.downFor + dt;
 
-    return downFor >= VITALS.respawnDelay
+    return comesBack(vitals, dt)
       ? { vitals: freshVitals(maxHealth), respawned: true }
       : { vitals: { ...vitals, downFor, hurt: Math.max(0, vitals.hurt - dt) }, respawned: false };
   }

@@ -1,7 +1,19 @@
 import * as THREE from 'three';
+import type { Box } from '@/modules/game/lib/level';
+import { PLAYER_SIZE } from '@/modules/game/lib/physics';
+import { clearLine } from '@/modules/game/lib/ray';
 
 /** How far over her head a name tag sits, past her height, in metres. */
 const TAG_ABOVE = 0.35;
+
+/**
+ * The parts of a character looked for to tell whether any of her is in view: shares of her height,
+ * and how far to each side of her middle as the camera sees her, in metres.
+ */
+const LOOKED_FOR = {
+  heights: [0.1, 0.5, 0.95],
+  sides: [0, -PLAYER_SIZE.width / 2, PLAYER_SIZE.width / 2],
+} as const;
 
 /** How a name tag looks: drawn as text, over the view, never taking the pointer. */
 const TAG_STYLE: Partial<CSSStyleDeclaration> = {
@@ -23,6 +35,8 @@ export interface NameTagsParams {
   camera: THREE.Camera;
   /** The view's canvas: how large it is shown. */
   canvas: HTMLCanvasElement;
+  /** The level's blocks: a character wholly behind them has no tag. */
+  blocks: readonly Box[];
 }
 
 /** What a name tag is placed by: the character's root, and how its player is. */
@@ -46,7 +60,7 @@ export interface NameTags {
 /** The name tags over the players of a match: over the view, each over its character's head. */
 export function createNameTags(
   container: HTMLElement,
-  { camera, canvas }: NameTagsParams,
+  { camera, canvas, blocks }: NameTagsParams,
 ): NameTags {
   const layer = document.createElement('div');
   Object.assign(layer.style, {
@@ -70,13 +84,30 @@ export function createNameTags(
     return tag;
   };
   const head = new THREE.Vector3();
+  const eye = new THREE.Vector3();
+
+  /** Whether the camera sees any of a character: her tag over a wall would say where she hides. */
+  const inSight = ({ position }: THREE.Object3D, height: number): boolean => {
+    eye.setFromMatrixPosition(camera.matrixWorld);
+    const across = { x: position.z - eye.z, z: eye.x - position.x };
+    const length = Math.hypot(across.x, across.z) || 1;
+
+    return LOOKED_FOR.sides.some((side) => {
+      const x = position.x + (across.x / length) * side;
+      const z = position.z + (across.z / length) * side;
+
+      return LOOKED_FOR.heights.some((share) =>
+        clearLine(eye, { x, y: position.y + height * share, z }, blocks),
+      );
+    });
+  };
 
   return {
     setLabels(next) {
       labels = next;
     },
 
-    /** Hidden where there is no label, or the head is off the view. */
+    /** Hidden where there is no label, the head is off the view, or blocks hide all of her. */
     place(seat, { root, height, seated, connected }) {
       const label = labels[seat] ?? null;
       if (label === null && !tags[seat]) {
@@ -86,7 +117,12 @@ export function createNameTags(
       head.set(root.position.x, root.position.y + height + TAG_ABOVE, root.position.z);
       head.project(camera);
       const shown =
-        label !== null && seated && root.visible && head.z < 1 && Math.abs(head.x) <= 1.2;
+        label !== null &&
+        seated &&
+        root.visible &&
+        head.z < 1 &&
+        Math.abs(head.x) <= 1.2 &&
+        inSight(root, height);
       tag.style.display = shown ? '' : 'none';
       if (!shown) {
         return;

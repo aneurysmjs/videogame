@@ -35,12 +35,9 @@ import {
   createRoom,
   dropSeat,
   leaveSeat,
-  matchSetupOf,
   queueSeatInput,
   returnToSeat,
   type Room,
-  type RoomSetup,
-  roomSetupOf,
   rosterOf,
   SEND_RATE,
   seatOf,
@@ -49,8 +46,9 @@ import {
   takeSeat,
   welcomeOf,
 } from '@/modules/game/lib/online/room';
+import { matchSetupOf, type RoomSetup, roomSetupOf } from '@/modules/game/lib/online/roomSetup';
 import { isSound } from '@/modules/game/lib/online/soundness';
-import { spawnsOf } from '@/modules/game/lib/online/spawns';
+import { placesOf } from '@/modules/game/lib/online/spawns';
 import { cameraYawBehind } from '@/modules/game/lib/orbit';
 import {
   createPlayerState,
@@ -61,6 +59,7 @@ import {
 } from '@/modules/game/lib/physics';
 import { seatSetupOf } from '@/modules/game/lib/step/matchSetup';
 import { createMatchState } from '@/modules/game/lib/step/matchState';
+import { add } from '@/modules/game/lib/vec3';
 
 const SPEED = TEST_TUNING.characters['test-player'].speed;
 
@@ -74,9 +73,11 @@ function setupOn(level: Level): RoomSetup {
   return roomSetupOf({ ...TEST_CONTENT, levels: [{ ...TEST_LEVEL_DEFINITION, ...level }] }, id);
 }
 
-/** Where seat `index` of a room on `setup` starts. */
+/** Where `seated` starts seat `index`: on the level's spawn, then 2 m right, left and behind. */
 function spawnOf({ content, level }: RoomSetup, index: number): Vec3 {
-  return spawnsOf(levelOf(content, level), index + 1)[index];
+  const beside = [at3(0, 0, 0), at3(2, 0, 0), at3(-2, 0, 0), at3(0, 0, 2)];
+
+  return add(levelOf(content, level).spawn, beside[index]);
 }
 
 const SETUP = setupOn(TEST_LEVEL);
@@ -91,17 +92,25 @@ function yawToward(heading: number): number {
   return cameraYawBehind(heading);
 }
 
-/** A room on `setup` with a player in each seat, `ana` and then `ben`, `cy`…. */
-function seated(setup: RoomSetup = SETUP, loadouts: readonly Loadout[] = [HERS, HERS]): Room {
+/** A room on `setup` with a player in each seat, `ana` and then `ben`, `cy`…, where it put them. */
+function taken(setup: RoomSetup = SETUP, loadouts: readonly Loadout[] = [HERS, HERS]): Room {
   let room = createRoom({ code: 'K7QF3M', setup, seats: loadouts.length });
   for (const [seat, loadout] of loadouts.entries()) {
     const account = ['ana', 'ben', 'cy', 'dee'][seat];
     const name = account === 'ben' ? null : account;
-    const taken = takeSeat(room, { account, name, loadout, setup });
-    room = taken ? taken.room : room;
+    const next = takeSeat(room, { account, name, loadout, setup });
+    room = next ? next.room : room;
   }
 
   return room;
+}
+
+/** The same, each started at a place known beforehand (`spawnOf`). */
+function seated(setup: RoomSetup = SETUP, loadouts?: readonly Loadout[]): Room {
+  const room = taken(setup, loadouts);
+  const spots = room.seats.map((_, index) => spawnOf(setup, index));
+
+  return { ...room, match: createMatchState(matchSetupOf(room, setup), spots) };
 }
 
 interface PlacedParams {
@@ -230,12 +239,10 @@ describe('a room', () => {
     expect(room.match.seats.map(({ drones }) => drones)).toEqual([[], []]);
   });
 
-  it('seats players in turn, each at their seat’s spawn, until it is full', () => {
+  it('seats players in turn until it is full', () => {
     const room = seated();
 
     expect(room.seats.map((seat) => seat?.account)).toEqual(['ana', 'ben']);
-    expect(playerOf(room, 0)).toEqual(createPlayerState(spawnOf(SETUP, 0)));
-    expect(playerOf(room, 1)).toEqual(createPlayerState(spawnOf(SETUP, 1)));
     expect(room.seats[1]?.name).toBeNull();
     expect(takeSeat(room, { account: 'cy', name: 'cy', loadout: HERS, setup: SETUP })).toBeNull();
     expect(seatOf(room, 'ben')).toBe(1);
@@ -267,7 +274,7 @@ describe('a room', () => {
       inputs: (tick, seat) => wander(tick, seat),
     });
     const setup = matchSetupOf(seated(), SETUP);
-    let match = createMatchState(setup);
+    let match = createMatchState(setup, [spawnOf(SETUP, 0), spawnOf(SETUP, 1)]);
     for (const [at, room] of rooms.entries()) {
       ({ match } = stepMatch(match, {
         inputs: [0, 1].map((seat) => wander(at + 1, seat).map(gameInputOf)),
@@ -464,7 +471,7 @@ describe('a room', () => {
     expect(playerOf(walked.room, 0).position).not.toEqual(stood.position);
   });
 
-  it('frees a seat when its player leaves, for the next to start at its spawn', () => {
+  it('frees a seat when its player leaves, for the next to start afresh', () => {
     const played = play(seated(), { ticks: 30, inputs: (tick) => [input(tick, { forward: 1 })] });
     const left = leaveSeat(played.room, { seat: 1, setup: SETUP });
     const next = takeSeat(left, { account: 'cy', name: 'Cy', loadout: HERS, setup: SETUP });
@@ -473,16 +480,21 @@ describe('a room', () => {
     expect(stepRoom(left, { setup: SETUP }).room.seats[1]).toBeNull();
     expect(next?.seat).toBe(1);
     expect(next?.returning).toBe(false);
-    expect(next && playerOf(next.room, 1)).toEqual(createPlayerState(spawnOf(SETUP, 1)));
+    const fresh = next && playerOf(next.room, 1);
+    expect(fresh).toEqual(createPlayerState(fresh?.position ?? TEST_LEVEL.spawn));
+    expect(fresh?.position).not.toEqual(playerOf(played.room, 1).position);
   });
 
-  it('puts a player whose numbers break back on her spawn, alone, and says so', () => {
+  it('puts a player whose numbers break back in the match, alone, and says so', () => {
     const room = seated();
     const ana = playerOf(room, 0);
     const broken = moved(room, 0, { ...ana, position: { ...ana.position, x: Number.NaN } });
     const step = stepRoom(broken, { setup: SETUP });
 
-    expect(playerOf(step.room, 0)).toEqual(createPlayerState(spawnOf(SETUP, 0)));
+    const again = playerOf(step.room, 0);
+    expect(again).toEqual(createPlayerState(again.position));
+    expect(placesOf(levelOf(SETUP.content, SETUP.level))).toContainEqual(again.position);
+    expect(step.room.seats.map((seat) => seat?.returns)).toEqual([1, 0]);
     expect(step.events).toHaveLength(1);
     expect(step.events[0]).toMatchObject({ kind: 'reset', seat: 0, input: null });
     expect(Number.isNaN(step.events[0].player.position.x)).toBe(true);
@@ -833,7 +845,9 @@ describe('what each player fires', () => {
     const step = stepRoom(broken, { setup });
 
     expect(step.events).toMatchObject([{ kind: 'reset', seat: 0 }]);
-    expect(step.room.match.seats[0]).toEqual(createMatchState(matchSetupOf(room, setup)).seats[0]);
+    const { position } = playerOf(step.room, 0);
+    const fresh = createMatchState(matchSetupOf(room, setup), [position]);
+    expect(step.room.match.seats[0]).toEqual(fresh.seats[0]);
     expect(step.room.match.seats[1]).toEqual(stepRoom(room, { setup }).room.match.seats[1]);
   });
 

@@ -29,7 +29,7 @@ import {
 } from '@/modules/game/lib/fixtures';
 import { chance } from '@/modules/game/lib/hash';
 import { WEAPON_KEYS, type WeaponKey } from '@/modules/game/lib/inventory';
-import type { Vec3 } from '@/modules/game/lib/level';
+import { at, type Vec3 } from '@/modules/game/lib/level';
 import { stepMatch } from '@/modules/game/lib/match';
 import { NO_LASER_PORT } from '@/modules/game/lib/noLaserPort';
 import { overlaps, playerBox } from '@/modules/game/lib/physics';
@@ -83,13 +83,25 @@ const LOADOUTS: readonly Loadout[] = [
   { ...TEST_HER_FOUR, drones: [] },
 ];
 
-const SETUP = createMatchSetup({
-  content: SEVERAL,
-  level: TEST_LEVEL_DEFINITION.id,
-  tuning: defaultTuning(SEVERAL),
-  seed: 7,
-  loadouts: LOADOUTS,
-});
+/** `setup` with its seats round the level's spawn, two metres from it: on it, right, left, behind. */
+function apart({ shared, seats }: MatchSetup): MatchSetup {
+  const beside = [at(0, 0), at(2, 0), at(-2, 0), at(0, 2)];
+
+  return {
+    shared,
+    seats: seats.map((seat, index) => ({ ...seat, spawn: add(seat.spawn, beside[index]) })),
+  };
+}
+
+const SETUP = apart(
+  createMatchSetup({
+    content: SEVERAL,
+    level: TEST_LEVEL_DEFINITION.id,
+    tuning: defaultTuning(SEVERAL),
+    seed: 7,
+    loadouts: LOADOUTS,
+  }),
+);
 
 let rapier: RapierModule;
 

@@ -2,7 +2,6 @@ import { levelOf, type Loadout } from '@/modules/game/lib/content';
 import { createEnemyWorld } from '@/modules/game/lib/enemies';
 import { keptForEach } from '@/modules/game/lib/kept';
 import type { Vec3 } from '@/modules/game/lib/level';
-import { spawnsOf } from '@/modules/game/lib/online/spawns';
 import { type GameSetup, type GameSetupParams, loadedOf } from '@/modules/game/lib/step/setup';
 
 /**
@@ -24,7 +23,7 @@ export type SharedSetup = Pick<
 
 /**
  * What a seat plays with: her character, her weapons and her drones, all from her loadout, and
- * where she starts and comes back.
+ * where she starts and comes back when nobody says where (an online room does, each time).
  */
 export interface SeatSetup extends Pick<GameSetup, 'character' | 'carried' | 'drones'> {
   spawn: Vec3;
@@ -90,10 +89,9 @@ export interface MatchSetupParams extends Pick<
 }
 
 /**
- * The setup for a match of several players on the level `level`: a seat for each of `loadouts`, each
- * with a spawn of her own (`spawnsOf`, the level's own for seat 0), and no enemies, whoever the
- * level has: whom they would chase of several players is no rule yet. A level with no room for a
- * spawn for every seat throws.
+ * The setup for a match of several players on the level `level`: a seat for each of `loadouts`, and
+ * no enemies, whoever the level has: whom they would chase of several players is no rule yet. Every
+ * seat's spawn is the level's: whoever runs the match puts the players apart (`lib/online/room.ts`).
  */
 export function createMatchSetup({
   content,
@@ -103,9 +101,8 @@ export function createMatchSetup({
   loadouts,
 }: MatchSetupParams): MatchSetup {
   const level = { ...levelOf(content, id), enemies: [] };
-  const spawns = spawnsOf(level, loadouts.length);
-  if (loadouts.length === 0 || spawns.length < loadouts.length) {
-    throw new Error(`The level "${id}" has room for ${spawns.length}, not ${loadouts.length}.`);
+  if (loadouts.length === 0) {
+    throw new Error(`A match on "${id}" needs a player.`);
   }
 
   return {
@@ -117,9 +114,9 @@ export function createMatchSetup({
       mode: 'fighting',
       untouchable: false,
     },
-    seats: loadouts.map((loadout, seat) => ({
+    seats: loadouts.map((loadout) => ({
       ...loadedOf(content, loadout),
-      spawn: spawns[seat],
+      spawn: level.spawn,
     })),
   };
 }

@@ -503,10 +503,15 @@ src/modules/game/
                 #   readServerMessage, encodeMessage, CLOSE_CODES), room.ts (a room's seats
                 #   and its step, the whole match's: takeSeat, dropSeat, returnToSeat,
                 #   leaveSeat, queueSeatInput, stepRoom, rosterOf, welcomeOf; TICK_RATE),
+                #   roomSetup.ts (what its match is played on, for the server and the page:
+                #   roomSetupOf, matchSetupOf), lookBack.ts (where the others were at the
+                #   moment an input saw: remembered, stoodAt, heldSeen, lookBack), slide.ts
+                #   (where a player is between two ticks, to draw and to judge by),
                 #   playerInput.ts (an input as the step reads it, for the server and the
-                #   page: gameInputOf, stillInput, withPresses), soundness.ts (isSound,
+                #   page: gameInputOf, stillInput, withPresses, AIM_REACH), soundness.ts (isSound,
                 #   allFinite), inputQueue.ts (a seat's inputs: its cushion, the drain,
-                #   catching up after a stall), spawns.ts,
+                #   catching up after a stall), spawns.ts (where players are put: placesOf,
+                #   isSeen, pickPlace),
                 #   roomCodes.ts (freshRoomCode, isServerCharacter), versions.ts (the rules and
                 #   content hashes a hello carries: rulesFiles, rulesHash, contentHash,
                 #   isServerEntry), interpolation.ts (the site's alone: CLIENT_ONLY)
@@ -554,7 +559,8 @@ src/modules/game/
                    #   (welcome, state, roster), what the page is told (onFrame, onCorrection,
                    #   onMark),
                    #   PredictionStats; no WebGL, so tests run it against the server's own room
-    nameTags.ts    # createNameTags: a name as text over each of the others' heads, online
+    nameTags.ts    # createNameTags: a name as text over each of the others' heads in
+                   #   sight, online
     lightPool.ts   # createLightPool: the lights a game throws (a beam's, a flame's, a
                    #   blast's), as many PointLights as the tier has, made with the game and
                    #   dark until used; the views offer sources, light gives them out by

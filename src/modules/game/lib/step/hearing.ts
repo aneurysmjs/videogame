@@ -61,6 +61,10 @@ export function hearMatch(
       case 'exploded':
         heard.push(event);
         break;
+      case 'playerHit':
+      case 'playerDown':
+        // Nothing is played of them yet.
+        break;
       default:
         if (event.seat === seat) {
           heard.push(played(event));

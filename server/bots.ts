@@ -48,6 +48,8 @@ const CAMERA = { back: 3, up: 1.8 } as const;
  * sent), looks up and down, changes weapons every five seconds or so, and sets off what she
  * planted. Angles are sent wrapped to within a turn, as the site sends them.
  *
+ * She sees nothing (`seen`): whoever plays her says what, if anything is to be.
+ *
  * She does not know where she is, so she aims as if she stood at the level's middle.
  */
 export function randomWalk(seed: number): Walk {
@@ -104,6 +106,7 @@ export function randomWalk(seed: number): Walk {
       swap: random() < 1 / 300,
       reload: random() < 1 / 600,
       detonate: random() < 1 / 120,
+      seen: null,
     };
   };
 }

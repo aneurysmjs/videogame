@@ -3,8 +3,8 @@ import type { PlayerState } from '@/modules/game/lib/physics';
 
 /**
  * Whether a player came out of a step sound: the server starts her again at her spawn when she did
- * not (`lib/online/room.ts`), and her page's prediction does the same. Apart from the room, so the
- * page that asks it loads none of the match's step.
+ * not (`lib/online/room.ts`), and her page's prediction does the same. Apart from the room, whose
+ * file brings the whole match's step: the page steps her part of it alone.
  */
 
 /** Whether every number anywhere in `value` is finite. */

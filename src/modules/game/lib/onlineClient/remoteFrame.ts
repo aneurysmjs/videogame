@@ -5,7 +5,7 @@ import { defaultCharacter, defaultLoadout } from '@/modules/game/lib/loadout';
 import { type FrameTimes, type MatchFrame, matchFrameOf } from '@/modules/game/lib/matchFrame';
 import type { Moment } from '@/modules/game/lib/online/interpolation';
 import type { SentSeat, SentWorld } from '@/modules/game/lib/online/protocol';
-import { matchSetupOf, roomSetupOf } from '@/modules/game/lib/online/room';
+import { matchSetupOf, roomSetupOf } from '@/modules/game/lib/online/roomSetup';
 import type { PlayerState } from '@/modules/game/lib/physics';
 import type { PlantedCharges } from '@/modules/game/lib/planted';
 import { playerId } from '@/modules/game/lib/seats';
@@ -44,8 +44,7 @@ export interface RemoteMatchParams {
 }
 
 /**
- * The match the room `code` plays with `loadouts`, set up as the server sets it up (`matchSetupOf`,
- * its room's own): a free seat's is the first character's, and nobody is drawn in it.
+ * The match the room `code` plays with `loadouts`, set up as the server sets it up (`matchSetupOf`): a free seat's is the first character's, and nobody is drawn in it.
  */
 export function startRemoteMatch({
   content,

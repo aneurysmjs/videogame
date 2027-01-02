@@ -3,7 +3,7 @@ import { loadPhysics, type RapierModule } from '@/modules/game/engine/physicsWor
 import { CONTENT, GAME_LEVEL } from '@/modules/game/infra/content';
 import type { BodiesPort } from '@/modules/game/lib/bodies';
 import { type Clock, START_CLOCK, STEP, tick } from '@/modules/game/lib/clock';
-import type { Loadout } from '@/modules/game/lib/content';
+import { levelOf, type Loadout } from '@/modules/game/lib/content';
 import {
   TEST_CONTENT,
   TEST_INPUT,
@@ -18,14 +18,12 @@ import {
 } from '@/modules/game/lib/online/protocol';
 import {
   createRoom,
-  matchSetupOf,
   queueSeatInput,
   type Room,
-  type RoomSetup,
-  roomSetupOf,
   stepRoom,
   takeSeat,
 } from '@/modules/game/lib/online/room';
+import { matchSetupOf, type RoomSetup, roomSetupOf } from '@/modules/game/lib/online/roomSetup';
 import { predictionSetupOf } from '@/modules/game/lib/onlineClient/herPart';
 import {
   inputFor,
@@ -55,7 +53,7 @@ import {
   takeState,
 } from '@/modules/game/lib/onlineClient/prediction';
 import { TEST_LOADOUT } from '@/modules/game/lib/onlineClient/testStates';
-import type { PlayerState } from '@/modules/game/lib/physics';
+import { createPlayerState, type PlayerState } from '@/modules/game/lib/physics';
 import { createRoomWorlds } from '../../../../../server/worlds';
 
 /**
@@ -128,6 +126,14 @@ function anaOf(room: Room): PlayerState {
   return room.match.seats[0].player;
 }
 
+/** `room` with Ana at the level's spawn, where the walls of a test are set round her. */
+function atSpawn(room: Room, { content, level }: RoomSetup): Room {
+  const player = createPlayerState(levelOf(content, level).spawn);
+  const seats = room.match.seats.map((her, seat) => (seat === 0 ? { ...her, player } : her));
+
+  return { ...room, match: { ...room.match, seats } };
+}
+
 /** A match of one player, Ana, in seat 0, over `profile`. */
 function play({
   profile,
@@ -159,7 +165,7 @@ function play({
     loadout,
     setup: server,
   });
-  let room = taken ? taken.room : empty;
+  let room = taken ? atSpawn(taken.room, server) : empty;
   const setup = predictionSetupOf(matchSetupOf(room, client), 0);
   const up: Delivery[] = [];
   const down: Delivery[] = [];
@@ -228,7 +234,13 @@ function play({
   return { frames, corrections, prediction, ahead };
 }
 
-const STILL: StepControls = { ...NOTHING_PRESSED, yaw: 0, run: true, aim: TEST_INPUT.aim };
+const STILL: StepControls = {
+  ...NOTHING_PRESSED,
+  yaw: 0,
+  run: true,
+  aim: TEST_INPUT.aim,
+  seen: null,
+};
 const FORWARD: StepControls = {
   ...STILL,
   intent: { forward: 1, strafe: 0, turn: 0, jump: false },

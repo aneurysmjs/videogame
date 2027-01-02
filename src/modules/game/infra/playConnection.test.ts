@@ -37,6 +37,7 @@ interface FakeSocket {
 
 const STILL: StepControls = {
   ...NOTHING_PRESSED,
+  seen: null,
   yaw: 0,
   aim: { origin: { x: 0, y: 2, z: 0 }, direction: { x: 0, y: -1, z: 0 }, near: 0 },
 };

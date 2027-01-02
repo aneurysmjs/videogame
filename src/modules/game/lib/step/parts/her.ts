@@ -4,11 +4,11 @@ import type { Enemy, Target } from '@/modules/game/lib/enemies';
 import type { Burst } from '@/modules/game/lib/explosions';
 import type { Grenades } from '@/modules/game/lib/grenades';
 import { inHand } from '@/modules/game/lib/inventory';
-import { jumped, type PlayerState, stepPlayer } from '@/modules/game/lib/physics';
+import { EYES, jumped, type PlayerState, stepPlayer } from '@/modules/game/lib/physics';
 import { plantedBy, type PlantedCharges } from '@/modules/game/lib/planted';
 import type { Rockets } from '@/modules/game/lib/rockets';
 import { NO_SALVO } from '@/modules/game/lib/salvo';
-import type { AimRay, GameInput } from '@/modules/game/lib/step/input';
+import { type AimRay, aimWithin, type GameInput } from '@/modules/game/lib/step/input';
 import type { SeatState } from '@/modules/game/lib/step/matchState';
 import { hearArmed, moveHerCharges, setOffCharges } from '@/modules/game/lib/step/parts/planted';
 import {
@@ -53,14 +53,29 @@ export interface SteerParams {
   enemies: Enemy[];
 }
 
+/** `input` with its aim's ray held near her eyes, if it is one to be (`GameInput.aimReach`). */
+function heldAim(input: GameInput, { position }: PlayerState): GameInput {
+  const { aim, aimReach } = input;
+  if (aimReach === undefined) {
+    return input;
+  }
+  const held = aimWithin(aim, {
+    from: { x: position.x, y: position.y + EYES, z: position.z },
+    reach: aimReach,
+  });
+
+  return held === aim ? input : { ...input, aim: held };
+}
+
 /**
  * Part 1 of the step: the weapon she picks, and the switch to it (`stepArming`). Then ←/→ turn the
  * camera like the mouse does, and she turns to what the crosshair is on (an enemy, else a block or
  * the floor), or to the circle of a salvo she charges or sends, walking or standing. While down, she
  * can still look around, but not move or turn.
  */
-export function steer(her: Steering, { scene, input, enemies }: SteerParams): Steered {
+export function steer(her: Steering, { scene, input: asked, enemies }: SteerParams): Steered {
   const { setup, alive, armoury, dt, log } = scene;
+  const input = heldAim(asked, her.player);
   const arming = stepArming(her, { setup, input, alive, armoury, dt, log });
   const { intent } = input;
   const pointedAt = alive
@@ -179,8 +194,8 @@ export function stepHer(
   let burstInHand: readonly Burst[] = NO_BURSTS;
   let chargeBursts = charges.bursts;
   for (let n = 0; n < inputs.length; n++) {
-    const input = inputs[n];
-    const { arming, controlled } = n === 0 ? first : steer(now, { scene, input, enemies });
+    const steered = n === 0 ? first : steer(now, { scene, input: inputs[n], enemies });
+    const { input, arming, controlled } = steered;
     const moved: PlayerState = stepPlayer(now.player, {
       input: controlled.move,
       level,

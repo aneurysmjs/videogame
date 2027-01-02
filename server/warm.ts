@@ -4,10 +4,10 @@ import {
   createRoom,
   queueSeatInput,
   type Room,
-  type RoomSetup,
   stepRoom,
   takeSeat,
 } from '@/modules/game/lib/online/room';
+import type { RoomSetup } from '@/modules/game/lib/online/roomSetup';
 import { botLoadouts, randomWalk } from './bots';
 import { ROOM_SEATS } from './setups';
 import { createRoomWorlds } from './worlds';
@@ -22,6 +22,9 @@ import { createRoomWorlds } from './worlds';
 
 /** Ticks stepped in all: two minutes of a match, past which nothing more is compiled. */
 export const WARM_TICKS = 7200;
+
+/** How far behind the room's tick a page on a good link draws, in ticks: the bots see so. */
+const DRAWN_BEHIND = 11;
 
 export interface WarmUpParams {
   rapier: RapierModule;
@@ -56,8 +59,9 @@ export function warmUp({ rapier, setups, content, ticks = WARM_TICKS }: WarmUpPa
       room = takeSeat(room, { account: `bot-${seat}`, name: null, loadout, setup })?.room ?? room;
     }
     for (let tick = 0; tick < each; tick++) {
+      const seen = Math.max(0, room.tick - DRAWN_BEHIND);
       for (const [seat, walk] of walks.entries()) {
-        room = queueSeatInput(room, { seat, input: walk() });
+        room = queueSeatInput(room, { seat, input: { ...walk(), seen } });
       }
       const step = stepRoom(room, { setup, bodies: worlds.bodies });
       step.events.forEach((event) => worlds.renew(event.seat));

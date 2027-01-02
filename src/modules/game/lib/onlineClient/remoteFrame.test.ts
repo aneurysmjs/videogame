@@ -18,13 +18,12 @@ import {
 import { type PlayerInput, readServerMessage } from '@/modules/game/lib/online/protocol';
 import {
   createRoom,
-  matchSetupOf,
   queueSeatInput,
   type Room,
-  roomSetupOf,
   stepRoom,
   takeSeat,
 } from '@/modules/game/lib/online/room';
+import { matchSetupOf, roomSetupOf } from '@/modules/game/lib/online/roomSetup';
 import {
   type PredictedPart,
   remoteFrameOf,
